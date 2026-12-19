@@ -11,8 +11,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "mock": "node src/mock.js",
-    "test": "node --test",
-    "telegram": "node src/adapters/telegram.js"
+    "test": "node --test"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^6.7.18",
