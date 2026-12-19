@@ -1,0 +1,185 @@
+// Router: interpreta comandos e despacha para o jogo certo.
+// Não conhece Baileys — recebe um `ctx` já montado pela camada de conexão (ou pelo mock):
+//   { transport, groupJid, senderJid, senderName, text, key, isGroup }
+import { log, errMsg } from './logger.js';
+import { formatRanking, formatRecord } from './utils.js';
+
+export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs = 2000 }) {
+  const byType = new Map(games.map((g) => [g.type, g]));
+  const startCommands = new Map(); // comandos que iniciam partida -> jogo
+  const gameCommands = new Map(); // comandos usados durante a partida -> lista de jogos (vários jogos podem compartilhar !dica, !pular...)
+  for (const g of games) {
+    g.startCommands.forEach((c) => startCommands.set(c, g));
+    g.commands.forEach((c) => gameCommands.set(c, [...(gameCommands.get(c) ?? []), g]));
+  }
+
+  // Anti-flood de comandos: 1 comando a cada `cooldownMs` por usuário/grupo.
+  const lastCommandAt = new Map();
+  function rateLimited(ctx) {
+    const now = Date.now();
+    const key = `${ctx.groupJid}|${ctx.senderJid}`;
+    if (now - (lastCommandAt.get(key) ?? 0) < cooldownMs) return true;
+    lastCommandAt.set(key, now);
+    if (lastCommandAt.size > 5000) {
+      for (const [k, t] of lastCommandAt) if (now - t > 60_000) lastCommandAt.delete(k);
+    }
+    return false;
+  }
+
+  const say = (ctx, text) => ctx.transport.sendText(ctx.groupJid, text);
+
+  /** 98765 -> "1d 3h 26min 5s"; unidades zeradas são omitidas (mínimo "0s"). */
+  function formatUptime(totalSeconds) {
+    let s = Math.max(0, Math.floor(totalSeconds));
+    const d = Math.floor(s / 86400);
+    s %= 86400;
+    const h = Math.floor(s / 3600);
+    s %= 3600;
+    const m = Math.floor(s / 60);
+    s %= 60;
+    const parts = [d && `${d}d`, h && `${h}h`, m && `${m}min`, s && `${s}s`].filter(Boolean);
+    return parts.length ? parts.join(' ') : '0s';
+  }
+
+  // Cooldown curto por grupo para respostas a menções (evita spam).
+  const mentionCooldownMs = 15_000;
+  const lastMentionAt = new Map();
+  async function introduce(ctx) {
+    const now = Date.now();
+    if (now - (lastMentionAt.get(ctx.groupJid) ?? 0) < mentionCooldownMs) return;
+    lastMentionAt.set(ctx.groupJid, now);
+    await say(
+      ctx,
+      `👋 Oi! Eu sou o *Adalberto*, o bot de minigames do grupo. 🎮\n` +
+        `Mande *${prefix}ajuda* para ver meus comandos e jogos.`,
+    );
+  }
+
+  // ---- Comandos globais ----
+  const globalCommands = {
+    async jogos(ctx) {
+      const lines = games.map((g) => `• *${g.name}* — ${g.description} (${prefix}${g.startCommands[0]})`);
+      await say(ctx, `🎮 *Jogos disponíveis no ZapGames*\n\n${lines.join('\n')}`);
+    },
+    async ranking(ctx) {
+      await say(ctx, formatRanking(db.getRanking(ctx.groupJid, 10)));
+    },
+    async recorde(ctx) {
+      await say(ctx, formatRecord(db.getRecord(ctx.groupJid)));
+    },
+    async parar(ctx) {
+      const session = gameManager.get(ctx.groupJid);
+      if (!session) return say(ctx, 'Não há nenhuma partida em andamento. 🙂');
+
+      // Só admins do grupo podem encerrar (ctx.isAdmin é fornecido pela conexão/mock).
+      const allowed = ctx.isAdmin ? await ctx.isAdmin() : false;
+      if (!allowed) return say(ctx, '🔒 Só admins do grupo podem encerrar a partida.');
+
+      const game = byType.get(session.type);
+      if (game?.onStop) return game.onStop(ctx, session); // o jogo fecha a partida (ranking final, recorde...)
+      session.end();
+      await say(ctx, '🛑 Partida encerrada.');
+    },
+    async ajuda(ctx) {
+      const jogos = games.map((g) => `• ${prefix}${g.startCommands[0]} — ${g.description}`).join('\n');
+      await say(
+        ctx,
+        `📖 *Ajuda do Adalberto*\n\n` +
+          `*🎮 Jogos*\n${jogos}\n\n` +
+          `*🕹️ Durante a partida*\n` +
+          `• ${prefix}dica — pede a próxima dica\n` +
+          `• ${prefix}pular — pula a rodada\n` +
+          `• ${prefix}parar — encerra a partida (só admins)\n\n` +
+          `*📊 Ranking & Estatísticas*\n` +
+          `• ${prefix}ranking — top 10 do grupo\n` +
+          `• ${prefix}recorde — recorde do grupo\n\n` +
+          `*⚙️ Utilidades*\n` +
+          `• ${prefix}ping — status do bot\n` +
+          `• ${prefix}ajuda (${prefix}help / ${prefix}menu) — esta mensagem`,
+      );
+    },
+    async ping(ctx) {
+      const latency = Math.max(0, Date.now() - (ctx.startedAt ?? Date.now()));
+      await say(ctx, `🏓 Pong! *${latency}ms* • Online há *${formatUptime(process.uptime())}*`);
+    },
+  };
+
+  // Aliases de !ajuda
+  globalCommands.help = globalCommands.ajuda;
+  globalCommands.menu = globalCommands.ajuda;
+
+  async function handleCommand(ctx, text) {
+    const [raw = '', ...args] = text.slice(prefix.length).trim().split(/\s+/);
+    const cmd = raw.toLowerCase();
+
+    const global = globalCommands[cmd];
+    const startGame = startCommands.get(cmd);
+    const candidates = gameCommands.get(cmd) ?? [];
+    const activeNow = gameManager.get(ctx.groupJid);
+    // Escolhe o jogo da partida ativa; sem partida, usa o primeiro (só para a mensagem de "não há partida").
+    const inGame = candidates.find((g) => g.type === activeNow?.type) ?? candidates[0];
+    if (!global && !startGame && !inGame) {
+    // Permite palpitar usando "!palavra" (útil para testar no próprio número com ALLOW_SELF_COMMANDS)
+     const active = gameManager.get(ctx.groupJid);
+     if (active) {
+      const guessText = text.slice(prefix.length).trim();
+       if (guessText) {
+        await byType.get(active.type)?.onMessage?.({ ...ctx, text: guessText }, active);
+    }
+  }
+  return;
+}
+    if (rateLimited(ctx)) return;
+
+    if (global) return global(ctx);
+
+    const active = gameManager.get(ctx.groupJid);
+
+    // Comando que inicia partida (ex.: !gartic)
+    if (startGame) {
+      if (active) {
+        const name = byType.get(active.type)?.name ?? active.type;
+        return say(ctx, `⚠️ Já existe uma partida de *${name}* em andamento. Use *${prefix}parar* para encerrar.`);
+      }
+      const session = gameManager.create(ctx.groupJid, startGame.type);
+      try {
+        await startGame.start(ctx, session, args);
+      } catch (e) {
+        log.error(`[${ctx.groupJid}] falha ao iniciar ${startGame.type}: ${errMsg(e)}`);
+        session.end();
+        await say(ctx, '😕 Ocorreu um erro ao iniciar o jogo. Tente novamente.');
+      }
+      return;
+    }
+
+    // Comando de jogo em andamento (ex.: !dica, !pular)
+    if (!active || active.type !== inGame.type) {
+      return say(ctx, `Não há partida de *${inGame.name}* em andamento. Use *${prefix}${inGame.startCommands[0]}* para começar.`);
+    }
+    await inGame.onCommand(ctx, cmd, active, args);
+  }
+
+  /** Ponto de entrada: chamado para cada mensagem de texto recebida. */
+  async function handle(rawCtx) {
+    const startedAt = Date.now();
+    try {
+      // if (!rawCtx.isGroup) return; // v1: apenas grupos
+      const ctx = { ...rawCtx, db, gameManager, prefix, startedAt };
+      const text = (ctx.text ?? '').trim();
+      if (!text) return;
+
+      if (text.startsWith(prefix)) return await handleCommand(ctx, text);
+
+      // Mensagem comum: se há partida ativa, é um possível palpite.
+      const session = gameManager.get(ctx.groupJid);
+      if (session) await byType.get(session.type)?.onMessage?.(ctx, session);
+
+      // Menção ao bot (que não seja reply para uma partida ativa): apresenta-se.
+      if (ctx.isBotMentioned && !(session && ctx.isReplyToBot)) await introduce(ctx);
+    } catch (e) {
+      log.error(`erro no router: ${errMsg(e)}`);
+    }
+  }
+
+  return { handle };
+}

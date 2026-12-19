@@ -1,0 +1,141 @@
+// Testes do modo sobrevivência (tempos acelerados). O env precisa ser definido ANTES do import do Gartic.
+process.env.GARTIC_TIME_SCALE = '0.02'; // rodada = 1,2s · intervalo = 60ms · pausa = 16ms
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const { createDatabase } = await import('../src/db/database.js');
+const { GameManager } = await import('../src/core/gameManager.js');
+const { createRouter } = await import('../src/core/router.js');
+const { games } = await import('../src/games/index.js');
+
+function setup(group) {
+  const db = createDatabase(':memory:');
+  const gameManager = new GameManager();
+  const router = createRouter({ games, gameManager, db, prefix: '!', cooldownMs: 0 });
+  const sent = [];
+  const reactions = [];
+  const transport = {
+    sendText: async (_j, text) => (sent.push(text), true),
+    sendImage: async (_j, _p, caption) => void sent.push(`[img] ${caption}`),
+    react: async (_j, _k, emoji) => (reactions.push(emoji), true),
+  };
+  let id = 0;
+  const say = (user, text, { admin = false } = {}) =>
+    router.handle({
+      transport,
+      groupJid: group,
+      senderJid: `${user}@s.whatsapp.net`,
+      senderName: user,
+      text,
+      key: { id: ++id },
+      isGroup: true,
+      isAdmin: async () => admin,
+    });
+  const waitFor = async (cond, ms = 3000) => {
+    const t0 = Date.now();
+    while (!cond()) {
+      if (Date.now() - t0 > ms) throw new Error('timeout no teste');
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  const round = () => gameManager.get(group)?.data.round;
+  const readyRound = async (prevId = 0) => {
+    await waitFor(() => round()?.ready && round().id > prevId);
+    return round();
+  };
+  return { db, gameManager, sent, reactions, say, waitFor, round, readyRound };
+}
+
+test('dois acertos simultâneos pontuam uma vez e avançam uma rodada', async () => {
+  const t = setup('g1@g.us');
+  await t.say('ana', '!gartic');
+  const r1 = await t.readyRound();
+  await Promise.all([t.say('ana', r1.entry.resposta), t.say('bia', r1.entry.resposta)]);
+  assert.equal(t.gameManager.get('g1@g.us').data.solved, 1);
+  assert.equal(t.db.getRanking('g1@g.us').length, 1); // só um jogador pontuou
+  const r2 = await t.readyRound(r1.id); // exatamente uma próxima rodada
+  assert.equal(r2.id, r1.id + 1);
+  assert.notEqual(r2.entry.id, r1.entry.id);
+  await t.say('ana', '!parar', { admin: true });
+});
+
+test('!parar: não-admin é recusado; admin encerra e funciona na transição entre rodadas', async () => {
+  const t = setup('g2@g.us');
+  await t.say('ana', '!gartic');
+  const r1 = await t.readyRound();
+  await t.say('ana', r1.entry.resposta);
+  await t.say('bia', '!parar', { admin: false });
+  assert.ok(t.sent.some((s) => s.includes('Só admins')));
+  assert.ok(t.gameManager.has('g2@g.us'));
+  // ainda na transição (rodada fechada): admin consegue parar e nenhuma rodada nova nasce
+  await t.say('ana', '!parar', { admin: true });
+  assert.equal(t.gameManager.has('g2@g.us'), false);
+  const count = t.sent.filter((s) => s.startsWith('[img]')).length;
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(t.sent.filter((s) => s.startsWith('[img]')).length, count);
+  assert.ok(t.sent.some((s) => s.includes('FIM DA PARTIDA')));
+  assert.equal(t.db.getRecord('g2@g.us').best_rounds, 1);
+});
+
+test('limites: 3 dicas e 3 pulos por partida; pular não encerra a partida', async () => {
+  const t = setup('g3@g.us');
+  await t.say('ana', '!gartic');
+  let r = await t.readyRound();
+  for (let i = 1; i <= 3; i++) {
+    await t.say('ana', '!pular');
+    r = await t.readyRound(r.id);
+  }
+  assert.ok(t.gameManager.has('g3@g.us'));
+  await t.say('ana', '!pular');
+  assert.ok(t.sent.some((s) => s.includes('Não há mais pulos')));
+  assert.equal(round(t).id, r.id); // continua na mesma rodada
+
+  await t.say('ana', '!dica');
+  await t.say('ana', '!dica'); // 2 dicas na rodada atual
+  assert.equal(t.gameManager.get('g3@g.us').data.hintsLeft, 1);
+  await t.say('ana', '!parar', { admin: true });
+});
+function round(t) {
+  return t.round();
+}
+
+test('tempo esgotado encerra a partida, revela a resposta e salva o recorde', async () => {
+  const t = setup('g4@g.us');
+  await t.say('ana', '!gartic');
+  const r1 = await t.readyRound();
+  await t.say('ana', r1.entry.resposta);
+  const r2 = await t.readyRound(r1.id);
+  await t.waitFor(() => t.sent.some((m) => m.includes('FIM DA PARTIDA')), 4000); // r2 estoura o tempo
+  assert.ok(t.sent.some((s) => s.includes('Tempo esgotado') && s.includes(r2.entry.resposta.toUpperCase())));
+  const rec = t.db.getRecord('g4@g.us');
+  assert.equal(rec.best_rounds, 1);
+  assert.ok(t.sent.some((s) => s.includes('NOVO RECORDE')));
+});
+
+test('banco acabou: embaralha e continua sem repetir dentro do ciclo', async () => {
+  const t = setup('g5@g.us');
+  await t.say('ana', '!gartic');
+  const seen = [];
+  let r = await t.readyRound();
+  for (let i = 0; i < 13; i++) { // 12 desenhos + 1 -> força o reset
+    seen.push(r.entry.id);
+    await t.say('ana', r.entry.resposta);
+    if (i < 12) r = await t.readyRound(r.id);
+  }
+  assert.equal(new Set(seen.slice(0, 12)).size, 12); // sem repetição no primeiro ciclo
+  assert.ok(t.sent.some((s) => s.includes('Embaralhando')));
+  await t.say('ana', '!parar', { admin: true });
+});
+
+test('recordes no banco: só sobe, nunca desce', () => {
+  const db = createDatabase(':memory:');
+  assert.equal(db.saveMatchResult('g', 5, 9).newRoundsRecord, true);
+  const lower = db.saveMatchResult('g', 3, 12);
+  assert.equal(lower.newRoundsRecord, false);
+  assert.equal(lower.newPointsRecord, true);
+  assert.deepEqual(db.getRecord('g').best_rounds, 5);
+  assert.equal(db.getRecord('g').best_points, 12);
+  assert.equal(db.saveMatchResult('vazio', 0, 0).newRoundsRecord, false);
+  assert.equal(db.getRecord('vazio'), null);
+});

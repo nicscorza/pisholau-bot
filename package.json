@@ -1,0 +1,25 @@
+{
+  "name": "zapgames",
+  "version": "1.0.0",
+  "description": "Bot de minigames para grupos de WhatsApp (pt-BR) — Gartic por imagem",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "mock": "node src/mock.js",
+    "test": "node --test",
+    "telegram": "node src/adapters/telegram.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.18",
+    "better-sqlite3": "^12.2.0",
+    "dotenv": "^16.4.7",
+    "grammy": "^1.48.0",
+    "pino": "^9.6.0",
+    "qrcode-terminal": "^0.12.0"
+  }
+}
