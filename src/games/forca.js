@@ -21,6 +21,8 @@ function getImage(name) {
 }
 
 const MAX_ERRORS = 6;
+const INACTIVITY_TIMEOUT_MS = 3 * 60 * 1000;
+const INACTIVITY_WARNING_MS = INACTIVITY_TIMEOUT_MS - 30 * 1000;
 
 function normalize(str) {
   return str
@@ -80,6 +82,31 @@ async function saveWin(ctx, name) {
   }
 }
 
+function clearInactivityTimers(session, state) {
+  if (state.warningTimer) session.clearTimer(state.warningTimer);
+  if (state.timeoutTimer) session.clearTimer(state.timeoutTimer);
+  state.warningTimer = null;
+  state.timeoutTimer = null;
+}
+
+function resetInactivityTimers(ctx, session, state) {
+  clearInactivityTimers(session, state);
+  state.warningTimer = session.setTimeout(
+    () => ctx.transport.sendText(ctx.groupJid, '⏳ Faltam 30 segundos para você enviar seu próximo palpite na Forca!'),
+    INACTIVITY_WARNING_MS,
+  );
+  state.timeoutTimer = session.setTimeout(async () => {
+    if (state.over || session.ended) return;
+    state.over = true;
+    clearInactivityTimers(session, state);
+    session.end();
+    await ctx.transport.sendText(
+      ctx.groupJid,
+      `⏰ Partida de Forca encerrada por inatividade. A palavra era *${state.word.toUpperCase()}*.`,
+    );
+  }, INACTIVITY_TIMEOUT_MS);
+}
+
 export const forcaGame = {
   type: 'forca',
   mode: 'solo',
@@ -99,18 +126,23 @@ export const forcaGame = {
       wrongLetters: new Set(),
       processing: false,
       hintUsed: false,
+      over: false,
+      warningTimer: null,
+      timeoutTimer: null,
     };
 
     const caption =
       buildCaption(session.state, '🎮 *Jogo da Forca iniciado!*') +
-      `\n\nSó quem iniciou a partida pode jogar. Envie *1 letra* para tentar, ou digite a *palavra inteira* para arriscar.`;
+      `\n\nSó quem iniciou a partida pode jogar. Envie *1 letra* para tentar, ou digite a *palavra inteira* para arriscar.\n` +
+      `⏳ Você tem até *3 minutos por palpite*.`;
 
     await ctx.transport.sendImage(ctx.groupJid, getImage('stage_0'), caption);
+    resetInactivityTimers(ctx, session, session.state);
   },
 
   async onCommand(ctx, cmd, session, args) {
     const state = session.state;
-    if (!state || state.processing) return;
+    if (!state || state.over || state.processing) return;
 
     if (cmd === 'dica') {
       if (state.hintUsed) {
@@ -127,6 +159,8 @@ export const forcaGame = {
 
       try {
         if (isWordSolved(state.word, state.guessedLetters)) {
+          state.over = true;
+          clearInactivityTimers(session, state);
           await ctx.transport.sendImage(
             ctx.groupJid,
             getImage('win'),
@@ -145,6 +179,10 @@ export const forcaGame = {
       } catch (err) {
         state.guessedLetters.delete(reveal);
         state.hintUsed = false;
+        if (state.over && !session.ended) {
+          state.over = false;
+          resetInactivityTimers(ctx, session, state);
+        }
         throw err;
       }
       return;
@@ -153,7 +191,7 @@ export const forcaGame = {
 
   async onMessage(ctx, session) {
     const state = session.state;
-    if (!state || state.processing) return;
+    if (!state || state.over || state.processing || ctx.senderJid !== session.ownerId) return;
 
     const raw = (ctx.text ?? '').trim();
     const norm = normalize(raw);
@@ -163,14 +201,14 @@ export const forcaGame = {
       return this.handleGuess(ctx, session, norm, false);
     }
 
-    if (norm === state.normalizedWord) {
+    if (/^[a-z]+$/.test(norm) && norm.length > 1) {
       return this.handleGuess(ctx, session, raw, true);
     }
   },
 
   async handleGuess(ctx, session, rawInput, isFullWord) {
     const state = session.state;
-    if (!state || state.processing) return;
+    if (!state || state.over || state.processing) return;
 
     state.processing = true;
     try {
@@ -186,10 +224,13 @@ export const forcaGame = {
           return;
         }
 
+        resetInactivityTimers(ctx, session, state);
         if (state.normalizedWord.includes(input)) {
           state.guessedLetters.add(input);
           try {
             if (isWordSolved(state.word, state.guessedLetters)) {
+              state.over = true;
+              clearInactivityTimers(session, state);
               await ctx.transport.sendImage(
                 ctx.groupJid,
                 getImage('win'),
@@ -207,12 +248,18 @@ export const forcaGame = {
             );
           } catch (err) {
             state.guessedLetters.delete(input);
+            if (!session.ended) {
+              state.over = false;
+              resetInactivityTimers(ctx, session, state);
+            }
             throw err;
           }
         } else {
           state.wrongLetters.add(input);
           try {
             if (state.wrongLetters.size >= MAX_ERRORS) {
+              state.over = true;
+              clearInactivityTimers(session, state);
               await ctx.transport.sendImage(
                 ctx.groupJid,
                 getImage('stage_6'),
@@ -229,15 +276,22 @@ export const forcaGame = {
             );
           } catch (err) {
             state.wrongLetters.delete(input);
+            if (!session.ended) {
+              state.over = false;
+              resetInactivityTimers(ctx, session, state);
+            }
             throw err;
           }
         }
       } else {
+        resetInactivityTimers(ctx, session, state);
         if (input === state.normalizedWord) {
           const prevGuessed = new Set(state.guessedLetters);
           for (const ch of state.normalizedWord) {
             if (/[a-z]/.test(ch)) state.guessedLetters.add(ch);
           }
+          state.over = true;
+          clearInactivityTimers(session, state);
           try {
             await ctx.transport.sendImage(
               ctx.groupJid,
@@ -249,6 +303,10 @@ export const forcaGame = {
             return;
           } catch (err) {
             state.guessedLetters = prevGuessed;
+            if (!session.ended) {
+              state.over = false;
+              resetInactivityTimers(ctx, session, state);
+            }
             throw err;
           }
         }
@@ -259,6 +317,10 @@ export const forcaGame = {
   },
 
   async onStop(ctx, session) {
+    if (session.state) {
+      session.state.over = true;
+      clearInactivityTimers(session, session.state);
+    }
     const word = session.state?.word?.toUpperCase() ?? '?';
     session.end();
     await ctx.transport.sendText(ctx.groupJid, `🛑 Partida de Forca encerrada! A palavra era *${word}*.`);
