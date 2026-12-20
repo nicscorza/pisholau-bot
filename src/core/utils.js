@@ -5,6 +5,12 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** '5511999999999:12@s.whatsapp.net' -> '5511999999999' */
 export const jidToNumber = (jid = '') => String(jid).split('@')[0].split(':')[0];
 
+/** Formata texto e metadados para uma menção do WhatsApp/Baileys. */
+export function formatMention(jid, text, label = '') {
+  const prefix = label ? `${label}: ` : '';
+  return { text: `${prefix}@${jidToNumber(jid)}\n\n${text}`, mentions: [jid] };
+}
+
 export const plural = (n, singular, pluralForm) => (n === 1 ? singular : pluralForm);
 
 const MEDALS = ['🥇', '🥈', '🥉'];

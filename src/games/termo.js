@@ -1,6 +1,7 @@
 // Termo — estilo Wordle em português. Todo o grupo compartilha as 6 tentativas.
 import { termoWords } from './termoWords.js';
 import { log, errMsg } from '../core/logger.js';
+import { formatMention } from '../core/utils.js';
 
 const MAX_TRIES = 6;
 const INACTIVITY_TIMEOUT_MS = 3 * 60 * 1000;
@@ -69,6 +70,11 @@ async function say(ctx, text) {
   return ctx.transport.sendText(ctx.groupJid, text);
 }
 
+function sayOwner(ctx, session, text, label = 'Jogador') {
+  const message = formatMention(session.ownerId, text, label);
+  return ctx.transport.sendText(ctx.groupJid, message.text, message.mentions);
+}
+
 function clearInactivityTimers(session, state) {
   if (state.warningTimer) session.clearTimer(state.warningTimer);
   if (state.timeoutTimer) session.clearTimer(state.timeoutTimer);
@@ -79,7 +85,7 @@ function clearInactivityTimers(session, state) {
 function resetInactivityTimers(ctx, session, state) {
   clearInactivityTimers(session, state);
   state.warningTimer = session.setTimeout(
-    () => say(ctx, '⏳ Faltam 30 segundos para você enviar seu próximo palpite no Termo!'),
+    () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite no Termo!'),
     INACTIVITY_WARNING_MS,
   );
   state.timeoutTimer = session.setTimeout(async () => {
@@ -87,8 +93,9 @@ function resetInactivityTimers(ctx, session, state) {
     state.over = true;
     clearInactivityTimers(session, state);
     session.end();
-    await say(
+    await sayOwner(
       ctx,
+      session,
       `⏰ Partida de Termo encerrada por inatividade.\n\n💡 A palavra era *${state.secret.display.toUpperCase()}*`,
     );
   }, INACTIVITY_TIMEOUT_MS);
@@ -101,7 +108,7 @@ export const termoGame = {
   rankingLabels: ['vitória', 'vitórias'],
   description: 'Adivinhe a palavra de 5 letras em 6 tentativas',
   startCommands: ['termo'],
-  commands: ['chute', 't'],
+  commands: [],
 
   async start(ctx, session) {
     const secret = WORDS[Math.floor(Math.random() * WORDS.length)];
@@ -117,27 +124,17 @@ export const termoGame = {
       warningTimer: null,
       timeoutTimer: null,
     });
-    await say(
+    await sayOwner(
       ctx,
+      session,
       `🟩 *TERMO* 🟨\n\n` +
         `Descubra a palavra de *5 letras* em *${MAX_TRIES} tentativas*. Só quem iniciou a partida pode jogar.\n` +
-        `Envie sua palavra diretamente no chat ou use *${ctx.prefix ?? '!'}chute <palavra>*.\n\n` +
+        `Envie sua palavra diretamente no chat. Só serão consideradas palavras de 5 letras; outras mensagens serão ignoradas.\n\n` +
         `🧩 Palavra: _ _ _ _ _\n📝 Tentativas restantes: ${MAX_TRIES}/${MAX_TRIES}\n\n` +
         `${GREEN} letra certa no lugar certo\n${YELLOW} letra existe, mas em outro lugar\n${BLACK} letra não existe (ou já usada)\n\n` +
         `Use *${ctx.prefix ?? '!'}parar* para encerrar (admins).`,
     );
     resetInactivityTimers(ctx, session, states.get(session));
-  },
-
-  // !chute <palavra> / !t <palavra>
-  async onCommand(ctx, cmd, session, args = []) {
-    if (cmd !== 'chute' && cmd !== 't') return;
-    const state = states.get(session);
-    if (!state || state.over) return;
-    const p = ctx.prefix ?? '!';
-    if (!args[0]) return say(ctx, `Use *${p}${cmd} <palavra>* com uma palavra de 5 letras.`);
-    if (!/^[a-z]{5}$/.test(normalize(args[0]))) return say(ctx, '✏️ Mande uma palavra com exatamente *5 letras*.');
-    await processGuess(ctx, session, args[0]);
   },
 
   // Mensagens comuns do jogador só valem quando contêm uma palavra válida de 5 letras.
@@ -157,7 +154,7 @@ export const termoGame = {
     }
     session.end();
     const reveal = state ? `\n\n💡 A palavra era *${state.secret.display.toUpperCase()}*` : '';
-    await say(ctx, `🛑 Partida de Termo encerrada.${reveal}`);
+    await sayOwner(ctx, session, `🛑 Partida de Termo encerrada.${reveal}`);
   },
 };
 
@@ -204,8 +201,9 @@ async function processGuess(ctx, session, raw) {
           log.error(`[${ctx.groupJid}] falha ao salvar vitória do termo: ${errMsg(e)}`);
         }
         session.end();
-        await say(
+        await sayOwner(
           ctx,
+          session,
           render(state, '🎉 *ACERTOU!*') +
             `\n\n🏆 A palavra era *${secretName}*\n` +
             `⭐ ${ctx.senderName ?? 'Jogador'} ganhou *${points}* ponto${points > 1 ? 's' : ''} (${tries}/${MAX_TRIES}).`,
@@ -217,11 +215,11 @@ async function processGuess(ctx, session, raw) {
         state.over = true;
         clearInactivityTimers(session, state);
         session.end();
-        await say(ctx, render(state, '😕 *Fim das tentativas!*') + `\n\n💡 A palavra era *${secretName}*`);
+        await sayOwner(ctx, session, render(state, '😕 *Fim das tentativas!*') + `\n\n💡 A palavra era *${secretName}*`);
         return;
       }
 
-      await say(ctx, render(state));
+      await sayOwner(ctx, session, render(state), 'Jogador');
     } catch (e) {
       log.error(`[${ctx.groupJid}] erro no termo: ${errMsg(e)}`);
     } finally {

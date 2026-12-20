@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { log, errMsg } from '../core/logger.js';
+import { formatMention } from '../core/utils.js';
 
 const DATA_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/questions.json');
 const QUESTIONS = JSON.parse(fs.readFileSync(DATA_PATH, 'utf8'));
@@ -19,10 +20,11 @@ const DIFFICULTIES = ['easy', 'easy', 'easy', 'easy', 'easy', 'medium', 'medium'
 
 const say = (ctx, state, text, quoteCtx = null) => {
   const quoted = quoteCtx?.msg ?? quoteCtx?.raw ?? quoteCtx?.quoted ?? null;
+  const message = formatMention(state.startedBy, text, 'Jogador');
   return ctx.transport.sendText(
     ctx.groupJid,
-    `@${String(state.startedBy).split('@')[0]} ${text}`,
-    [state.startedBy],
+    message.text,
+    message.mentions,
     quoted,
   );
 };

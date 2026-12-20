@@ -29,9 +29,11 @@ export function createWhatsAppTransport(getSock) {
         return false;
       }
     },
-    async sendImage(jid, filePath, caption) {
+    async sendImage(jid, filePath, caption, mentions = []) {
       const image = Buffer.isBuffer(filePath) ? filePath : await readFile(filePath);
-      await getSock().sendMessage(jid, { image, caption });
+      const message = { image, caption };
+      if (mentions.length) message.mentions = mentions;
+      await getSock().sendMessage(jid, message);
     },
     async react(jid, key, emoji) {
       try {

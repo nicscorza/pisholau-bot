@@ -52,7 +52,8 @@ Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhã
 ### Durante uma partida
 
 - `!dica` e `!pular` estão disponíveis nos jogos que as oferecem.
-- No Termo, responda a uma mensagem do bot com uma palavra de cinco letras ou use `!chute [palavra]` (ou `!t [palavra]`).
+- No Termo, envie diretamente no chat uma palavra de cinco letras; mensagens com outro tamanho são ignoradas.
+- Na Forca, envie letras para tentar descobrir a palavra. Você pode mandar a palavra inteira a qualquer momento, mas ela só conta como chute se estiver correta.
 - No Show do Milhão, `!cartas`, `!placas`, `!universitarios` e `!pular` são opções de jogo.
 - Gartic e Bandeira aceitam palpites enviados como mensagens comuns. Nos jogos individuais, somente quem iniciou a partida pode enviar palpites ou tentativas.
 
