@@ -69,6 +69,8 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   // Cooldown curto por grupo para respostas a menções (evita spam).
   const mentionCooldownMs = 15_000;
   const lastMentionAt = new Map();
+  const privateIntroductionCooldownMs = 60 * 60 * 1000;
+  const lastPrivateIntroductionAt = new Map();
   async function introduce(ctx) {
     const now = Date.now();
     if (now - (lastMentionAt.get(ctx.groupJid) ?? 0) < mentionCooldownMs) return;
@@ -77,6 +79,22 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       ctx,
       `👋 Oi! Eu sou o *Pisholau*, o bot de minigames do grupo. 🎮\n` +
         `Mande *${prefix}ajuda* para ver meus comandos e jogos.`,
+    );
+  }
+
+  async function introduceInPrivate(ctx) {
+    const now = Date.now();
+    if (now - (lastPrivateIntroductionAt.get(ctx.senderJid) ?? 0) < privateIntroductionCooldownMs) return;
+    lastPrivateIntroductionAt.set(ctx.senderJid, now);
+    if (lastPrivateIntroductionAt.size > 5000) {
+      for (const [jid, time] of lastPrivateIntroductionAt) {
+        if (now - time > privateIntroductionCooldownMs) lastPrivateIntroductionAt.delete(jid);
+      }
+    }
+    await ctx.transport.sendText(
+      ctx.groupJid,
+      `👋 Oi! Eu sou o *Pisholau*, seu bot de minigames. 🎮\n` +
+        `Para começar, experimente *${prefix}jogos*, *${prefix}ajuda*, *${prefix}ranking* ou *${prefix}recorde*.`,
     );
   }
 
@@ -251,6 +269,9 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       // Mensagem comum: se há partida ativa, é um possível palpite.
       const session = gameManager.get(ctx.groupJid);
       if (session) await byType.get(session.type)?.onMessage?.(ctx, session);
+
+      // No PV, apresenta-se uma vez por contato a cada hora; comandos seguem o fluxo normal.
+      if (!ctx.isGroup) await introduceInPrivate(ctx);
 
       // Menção ao bot (que não seja reply para uma partida ativa): apresenta-se.
       if (ctx.isBotMentioned && !(session && ctx.isReplyToBot)) await introduce(ctx);

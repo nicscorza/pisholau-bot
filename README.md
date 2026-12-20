@@ -1,33 +1,109 @@
 # Pisholau
 
-Bot de minigames para grupos de WhatsApp (pt-BR). Jogo da v1.0: **Gartic por imagem**.
+O Pisholau é um bot de minigames em português para o WhatsApp. Ele funciona em grupos e também pode ser usado em conversas privadas. As partidas e estatísticas são organizadas por conversa.
+
+## Jogos disponíveis
+
+| Jogo | Como começar | Descrição |
+| --- | --- | --- |
+| Gartic | `!gartic` | Adivinhe os desenhos antes que o tempo acabe. |
+| Forca | `!forca` | Descubra a palavra letra por letra. |
+| Termo | `!termo` | Adivinhe uma palavra de cinco letras em até seis tentativas. |
+| Adivinhe a Bandeira | `!bandeira` ou `!flag` | Acerte as bandeiras no modo sobrevivência. |
+| Show do Milhão | `!milhao`, `!show` ou `!showdomilhao` | Responda às perguntas e tente ganhar R$ 1.000.000. |
+
+## Comandos
+
+Os comandos começam com `!` por padrão. O prefixo pode ser alterado pela variável `PREFIX` no `.env`.
+
+### Comandos principais
+
+- `!jogos` — lista os jogos disponíveis e como iniciá-los.
+- `!ajuda` — mostra os comandos e as instruções dos jogos. `!help` e `!menu` também funcionam.
+- `!ranking` — mostra o top 10 de cada jogo com registros.
+- `!ranking [jogo]` — mostra o top 10 de um jogo, por exemplo `!ranking termo` ou `!ranking bandeira`.
+- `!recorde` — mostra os recordes disponíveis.
+- `!recorde [jogo]` — consulta um recorde específico, por exemplo `!recorde gartic`.
+- `!ping` — informa o status e o tempo de atividade do bot.
+- `!parar` — encerra a partida; em grupos, somente administradores podem usar este comando.
+
+Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`) e `milhao`. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira.
+
+Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. O SQLite cria as tabelas necessárias ao iniciar. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
+
+### Durante uma partida
+
+- `!dica` e `!pular` estão disponíveis nos jogos que as oferecem.
+- No Termo, responda a uma mensagem do bot com uma palavra de cinco letras ou use `!chute [palavra]` (ou `!t [palavra]`).
+- No Show do Milhão, `!cartas`, `!placas`, `!universitarios` e `!pular` são opções de jogo.
+- Gartic e Termo aceitam palpites enviados como mensagens comuns; no Termo, responda à mensagem do bot.
+
+Consulte `!ajuda` no chat para ver as instruções atualizadas.
+
+## Pré-requisitos
+
+- Node.js 20 ou superior e npm.
+- Uma conta do WhatsApp para conectar o bot. Na primeira execução, será necessário parear pelo QR Code.
+
+## Instalação e configuração
+
+Instale as dependências e crie seu arquivo de configuração local:
 
 ```bash
 npm install
 cp .env.example .env
-npm run mock     # testa a lógica no terminal, sem WhatsApp
-npm test         # testes de normalização/Levenshtein
-npm start        # conecta no WhatsApp (QR Code no terminal)
 ```
 
-## Ranking e recordes
+Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` são:
 
-- `!ranking` mostra um bloco com o top 10 de cada jogo que já tenha registros.
-- `!ranking <jogo>` mostra o top 10 daquele jogo. Identificadores disponíveis: `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`) e `milhao`.
-- Gartic e Bandeiras exibem contagens de acertos; Forca, Termo e Show do Milhão exibem vitórias.
-- `!recorde` mostra os recordes de sequência de Gartic e Bandeiras; `!recorde gartic` ou `!recorde bandeira` consulta um deles.
-- Vitórias são contabilizadas por resposta correta em Gartic/Bandeiras e por partida vencida nos demais jogos.
+| Variável | Descrição | Padrão |
+| --- | --- | --- |
+| `PREFIX` | Prefixo dos comandos. | `!` |
+| `DB_PATH` | Caminho do banco de dados SQLite. | `data/pisholau.db` |
+| `AUTH_DIR` | Pasta local onde o Baileys guarda a sessão do WhatsApp. | `auth_info` |
+| `BAILEYS_LOG_LEVEL` | Nível de log do Baileys: `silent`, `error`, `warn`, `info` ou `debug`. | `silent` |
+| `ALLOW_SELF_COMMANDS` | Permite testar comandos enviados pelo próprio número conectado. | `true` no exemplo |
+| `COMMAND_COOLDOWN_MS` | Intervalo mínimo entre comandos do mesmo usuário na mesma conversa, em milissegundos. | `2000` |
+| `GARTIC_TIME_SCALE` | Ajusta a velocidade dos tempos do Gartic; por exemplo, `0.2` acelera em 5 vezes. | `1` |
 
-O SQLite cria o schema novo ao iniciar. Para recriar o banco local do zero e apagar os registros antigos, pare o bot e remova `data/pisholau.db` antes de iniciar novamente.
+`GARTIC_TIME_SCALE` é opcional e está comentada no `.env.example`. Não compartilhe nem versione o `.env` ou os arquivos de sessão em `auth_info/`.
 
-## Como adicionar um novo jogo
-1. Crie `src/games/<jogo>/index.js` exportando um objeto com:
-   `type`, `name`, `description`, `startCommands`, `commands`, `start(ctx, session)`,
-   `onCommand(ctx, cmd, session, args)` e `onMessage(ctx, session)`.
-2. Registre-o em `src/games/index.js`.
-O router descobre os comandos sozinho. Use `session.setTimeout()` para timers e `session.end()` para terminar.
+## Como executar
 
-Para incluir um jogo no comando `!recorde`, defina `supportsRecord: true` no objeto registrado.
+Conecte o bot ao WhatsApp:
 
-## Modo mock
-`/user Nome` troca o jogador · `/resposta` mostra a resposta (debug) · `/sair` encerra.
+```bash
+npm start
+```
+
+Escaneie o QR Code exibido no terminal usando **WhatsApp > Aparelhos conectados**. A sessão pareada é salva em `auth_info/` para conexões futuras.
+
+Para experimentar a lógica no terminal sem conectar ao WhatsApp:
+
+```bash
+npm run mock
+```
+
+No modo mock, comece uma partida com um comando como `!gartic`. `/user Nome` troca o jogador, `/admin` alterna o status de administrador, `/resposta` mostra a resposta para depuração e `/sair` encerra o mock.
+
+## Estrutura do projeto
+
+```text
+assets/       Imagens e recursos dos jogos
+data/         Banco SQLite local (criado durante a execução)
+src/
+  core/       Roteamento, conexão com WhatsApp, sessões e utilitários
+  db/         Inicialização e operações do banco de dados
+  games/      Jogos e dados específicos de cada jogo
+  config.js   Configuração carregada do ambiente
+  index.js    Inicialização do bot
+  mock.js     Execução interativa sem WhatsApp
+tests/        Testes automatizados
+```
+
+## Adicionar um jogo
+
+1. Crie `src/games/<jogo>/index.js`, exportando um jogo com `type`, `name`, `description`, `startCommands`, `commands`, `start(ctx, session)`, `onCommand(ctx, cmd, session, args)` e `onMessage(ctx, session)`.
+2. Registre o jogo em `src/games/index.js`.
+
+O roteador registra os comandos automaticamente. Use `session.setTimeout()` para temporizadores e `session.end()` para encerrar uma partida. Para incluir um jogo no comando `!recorde`, defina `supportsRecord: true` no objeto do jogo.
