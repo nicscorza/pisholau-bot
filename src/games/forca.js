@@ -80,6 +80,11 @@ function sayOwner(ctx, session, text, label = 'Jogador') {
   return ctx.transport.sendText(ctx.groupJid, message.text, message.mentions);
 }
 
+async function sendImage(ctx, ...args) {
+  const sent = await ctx.transport.sendImage(ctx.groupJid, ...args);
+  if (sent === false) throw new Error('transporte não conseguiu enviar a imagem');
+}
+
 function ownerCaption(session, caption, label = 'Jogador') {
   return formatMention(session.ownerId, caption, label);
 }
@@ -148,7 +153,7 @@ export const forcaGame = {
       `⏳ Você tem até *3 minutos por palpite*.`;
 
     const message = ownerCaption(session, caption);
-    await ctx.transport.sendImage(ctx.groupJid, getImage('stage_0'), message.text, message.mentions);
+    await sendImage(ctx, getImage('stage_0'), message.text, message.mentions);
     resetInactivityTimers(ctx, session, session.state);
   },
 
@@ -174,8 +179,8 @@ export const forcaGame = {
           state.over = true;
           clearInactivityTimers(session, state);
           const caption = ownerCaption(session, buildCaption(state, `🎉 Dica revelou a letra *${reveal.toUpperCase()}* e completou a palavra!`));
-          await ctx.transport.sendImage(
-            ctx.groupJid,
+          await sendImage(
+            ctx,
             getImage('win'),
             caption.text,
             caption.mentions,
@@ -186,8 +191,8 @@ export const forcaGame = {
         }
 
         const caption = ownerCaption(session, buildCaption(state, `💡 *Dica:* a palavra tem a letra *${reveal.toUpperCase()}*!`), 'Jogador');
-        await ctx.transport.sendImage(
-          ctx.groupJid,
+        await sendImage(
+          ctx,
           getStageImagePath(state.wrongLetters.size),
           caption.text,
           caption.mentions,
@@ -248,8 +253,8 @@ export const forcaGame = {
               state.over = true;
               clearInactivityTimers(session, state);
               const caption = ownerCaption(session, buildCaption(state, `🎉 *${name}* acertou a palavra *${state.word.toUpperCase()}*!\n🪙 +10 moedas · ✨ +10 XP`));
-              await ctx.transport.sendImage(
-                ctx.groupJid,
+              await sendImage(
+                ctx,
                 getImage('win'),
                 caption.text,
                 caption.mentions,
@@ -260,8 +265,8 @@ export const forcaGame = {
             }
 
             const caption = ownerCaption(session, buildCaption(state, `✅ *${name}* acertou a letra *${input.toUpperCase()}*!`), 'Jogador');
-            await ctx.transport.sendImage(
-              ctx.groupJid,
+            await sendImage(
+              ctx,
               getStageImagePath(state.wrongLetters.size),
               caption.text,
               caption.mentions,
@@ -281,8 +286,8 @@ export const forcaGame = {
               state.over = true;
               clearInactivityTimers(session, state);
               const caption = ownerCaption(session, buildCaption(state, `💀 *Fim de jogo!* A palavra era *${state.word.toUpperCase()}*.`));
-              await ctx.transport.sendImage(
-                ctx.groupJid,
+              await sendImage(
+                ctx,
                 getImage('stage_6'),
                 caption.text,
                 caption.mentions,
@@ -292,8 +297,8 @@ export const forcaGame = {
             }
 
             const caption = ownerCaption(session, buildCaption(state, `❌ *${name}* errou — não tem a letra *${input.toUpperCase()}*.`), 'Jogador');
-            await ctx.transport.sendImage(
-              ctx.groupJid,
+            await sendImage(
+              ctx,
               getStageImagePath(state.wrongLetters.size),
               caption.text,
               caption.mentions,
@@ -318,8 +323,8 @@ export const forcaGame = {
           clearInactivityTimers(session, state);
           try {
             const caption = ownerCaption(session, buildCaption(state, `🎉 *${name}* acertou a palavra inteira: *${state.word.toUpperCase()}*!\n🪙 +10 moedas · ✨ +10 XP`));
-            await ctx.transport.sendImage(
-              ctx.groupJid,
+            await sendImage(
+              ctx,
               getImage('win'),
               caption.text,
               caption.mentions,

@@ -8,7 +8,7 @@ import { connectToWhatsApp } from './core/connection.js';
 import { games } from './games/index.js';
 
 process.on('unhandledRejection', (err) => {
-  console.error('[unhandledRejection]', err?.message || err);
+  console.error('[unhandledRejection]', err?.stack || err?.message || err);
 });
 
 const db = createDatabase(config.dbPath);

@@ -13,39 +13,67 @@ import qrcode from 'qrcode-terminal';
 import { readFile } from 'node:fs/promises';
 import { log, errMsg } from './logger.js';
 
+const SEND_RETRY_DELAY_MS = 1_200;
+
+function isTemporarySendError(error) {
+  const statusCode = error?.output?.statusCode ?? error?.statusCode ?? error?.status;
+  const code = error?.code ?? error?.output?.payload?.code;
+  const message = errMsg(error);
+  return statusCode === 408
+    || code === 'ETIMEDOUT'
+    || code === 'ECONNRESET'
+    || code === 'ECONNREFUSED'
+    || code === 'EHOSTUNREACH'
+    || code === 'ENETUNREACH'
+    || code === 'EPIPE'
+    || /timed?\s*out|timeout|connection\s+(?:closed|reset|lost)|socket\s+(?:closed|hang up)/i.test(message);
+}
+
+async function sendWithRetry(label, send) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await send();
+      return true;
+    } catch (error) {
+      if (attempt === 0 && isTemporarySendError(error)) {
+        log.warn(`${label}: falha temporária; tentando novamente em ${SEND_RETRY_DELAY_MS}ms (${errMsg(error)})`);
+        await new Promise((resolve) => setTimeout(resolve, SEND_RETRY_DELAY_MS));
+        continue;
+      }
+      log.error(`${label}: ${errMsg(error)}`);
+      return false;
+    }
+  }
+  return false;
+}
+
 /**
  * Transport = o que os jogos enxergam do WhatsApp. Recebe um getter para sempre usar o socket atual
- * (o socket muda a cada reconexão). sendImage propaga erros; sendText/react só logam.
+ * (o socket muda a cada reconexão).
  */
 export function createWhatsAppTransport(getSock) {
   return {
     async sendText(jid, text, mentions = [], quoted = null) {
-      try {
+      return sendWithRetry('falha ao enviar texto', async () => {
         const options = quoted ? { quoted } : undefined;
         await getSock().sendMessage(jid, { text, mentions }, options);
-        return true;
-      } catch (e) {
-        log.error(`falha ao enviar texto: ${errMsg(e)}`);
-        return false;
-      }
+      });
     },
     async sendImage(jid, filePath, caption, mentions = []) {
-      const image = Buffer.isBuffer(filePath) ? filePath : await readFile(filePath);
-      const message = { image, caption };
-      if (mentions.length) message.mentions = mentions;
-      await getSock().sendMessage(jid, message);
+      return sendWithRetry('falha ao enviar imagem', async () => {
+        const image = Buffer.isBuffer(filePath) ? filePath : await readFile(filePath);
+        const message = { image, caption };
+        if (mentions.length) message.mentions = mentions;
+        await getSock().sendMessage(jid, message);
+      });
     },
     async getProfilePictureUrl(jid) {
       return getSock().profilePictureUrl(jid, 'image');
     },
     async react(jid, key, emoji) {
-      try {
+      return sendWithRetry('falha ao reagir', async () => {
         await getSock().sendMessage(jid, { react: { text: emoji, key } });
-        return true;
-      } catch (e) {
-        log.error(`falha ao reagir: ${errMsg(e)}`);
-        return false;
-      }
+      });
     },
   };
 }
@@ -69,6 +97,7 @@ export async function connectToWhatsApp({
   let sock = null;
   let stopped = false;
   let retries = 0;
+  let reconnectTimer = null;
   let announcedOnline = false;
   const startedAt = Date.now() / 1000;
   const transport = createWhatsAppTransport(() => sock);
@@ -174,6 +203,10 @@ export async function connectToWhatsApp({
       }
       if (connection === 'open') {
         retries = 0;
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
         log.info(`Conectado ao WhatsApp como ${jidNormalizedUser(sock.user.id)}`);
         if (announceGroupId && !announcedOnline) {
           announcedOnline = true;
@@ -192,7 +225,12 @@ export async function connectToWhatsApp({
         // 515 (restartRequired) é normal logo após o pareamento: reconecta na hora.
         const delay = code === DisconnectReason.restartRequired ? 0 : Math.min(30_000, 2_000 * 2 ** retries++);
         log.warn(`Conexão fechada (código ${code ?? '?'}). Reconectando em ${Math.round(delay / 1000)}s...`);
-        setTimeout(() => start().catch((e) => log.error(`falha ao reconectar: ${errMsg(e)}`)), delay);
+        if (!reconnectTimer) {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            start().catch((e) => log.error(`falha ao reconectar: ${errMsg(e)}`));
+          }, delay);
+        }
       }
     });
 
@@ -259,6 +297,10 @@ export async function connectToWhatsApp({
   return {
     stop() {
       stopped = true;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       try {
         sock?.end(new Error('encerrando'));
       } catch {

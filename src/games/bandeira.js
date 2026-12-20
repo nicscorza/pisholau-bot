@@ -160,7 +160,8 @@ async function startRound(ctx, session) {
 
   try {
     if (buffer) {
-      await ctx.transport.sendImage(session.groupJid, buffer, caption);
+      const sent = await ctx.transport.sendImage(session.groupJid, buffer, caption);
+      if (sent === false) throw new Error('transporte não conseguiu enviar a bandeira');
     } else {
       // Fallback: nenhum arquivo local pôde ser lido -> usa o emoji da bandeira.
       await say(ctx, `😕 Não consegui carregar a imagem, então vai em emoji:\n\n${emojiFlag(round.entry.code)}\n\n${caption}`);

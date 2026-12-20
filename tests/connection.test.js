@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createWhatsAppTransport } from '../src/core/connection.js';
+
+test('transporte repete uma vez erros temporários de texto, imagem e reação', async () => {
+  const attempts = { text: 0, image: 0, reaction: 0 };
+  const transport = createWhatsAppTransport(() => ({
+    async sendMessage(_jid, message) {
+      const kind = message.react ? 'reaction' : message.image ? 'image' : 'text';
+      attempts[kind]++;
+      if (attempts[kind] === 1) {
+        const error = new Error('Timed Out');
+        error.output = { statusCode: 408 };
+        throw error;
+      }
+    },
+  }));
+
+  const results = await Promise.all([
+    transport.sendText('group', 'hello'),
+    transport.sendImage('group', Buffer.from('image'), 'caption'),
+    transport.react('group', { id: 'message' }, '🔥'),
+  ]);
+
+  assert.deepEqual(results, [true, true, true]);
+  assert.deepEqual(attempts, { text: 2, image: 2, reaction: 2 });
+});
+
+test('transporte absorve bad-request sem retry nem rejeição', async () => {
+  const attempts = { text: 0, image: 0, reaction: 0 };
+  const transport = createWhatsAppTransport(() => ({
+    async sendMessage(_jid, message) {
+      const kind = message.react ? 'reaction' : message.image ? 'image' : 'text';
+      attempts[kind]++;
+      const error = new Error('bad-request');
+      error.output = { statusCode: 400 };
+      throw error;
+    },
+  }));
+
+  const results = await Promise.all([
+    transport.sendText('group', 'hello'),
+    transport.sendImage('group', Buffer.from('image'), 'caption'),
+    transport.react('group', { id: 'message' }, '🔥'),
+  ]);
+
+  assert.deepEqual(results, [false, false, false]);
+  assert.deepEqual(attempts, { text: 1, image: 1, reaction: 1 });
+});

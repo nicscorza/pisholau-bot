@@ -127,7 +127,8 @@ async function startRound(ctx, session) {
     `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem a resposta no chat!`;
 
   try {
-    await ctx.transport.sendImage(session.groupJid, path.join(ASSETS_DIR, entry.imagem), caption);
+    const sent = await ctx.transport.sendImage(session.groupJid, path.join(ASSETS_DIR, entry.imagem), caption);
+    if (sent === false) throw new Error('transporte não conseguiu enviar a imagem');
   } catch (e) {
     log.error(`[${session.groupJid}] falha ao enviar imagem ${entry.imagem}: ${errMsg(e)}`);
     round.closed = true;
