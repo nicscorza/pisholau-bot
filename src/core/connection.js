@@ -19,9 +19,10 @@ import { log, errMsg } from './logger.js';
  */
 export function createWhatsAppTransport(getSock) {
   return {
-    async sendText(jid, text, mentions = []) {
+    async sendText(jid, text, mentions = [], quoted = null) {
       try {
-        await getSock().sendMessage(jid, { text, mentions });
+        const options = quoted ? { quoted } : undefined;
+        await getSock().sendMessage(jid, { text, mentions }, options);
         return true;
       } catch (e) {
         log.error(`falha ao enviar texto: ${errMsg(e)}`);
@@ -125,6 +126,8 @@ export async function connectToWhatsApp({ authDir, logLevel = 'silent', prefix, 
       senderName: msg.pushName || null,
       text,
       key: msg.key,
+      msg,
+      raw: msg,
       isGroup,
       ...getBotInteraction(msg),
       isAdmin: () => (isGroup ? isGroupAdmin(msg, senderJid) : true),

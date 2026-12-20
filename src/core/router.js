@@ -118,6 +118,13 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     const activeNow = gameManager.get(ctx.groupJid);
     // Escolhe o jogo da partida ativa; sem partida, usa o primeiro (só para a mensagem de "não há partida").
     const inGame = candidates.find((g) => g.type === activeNow?.type) ?? candidates[0];
+
+    // !parar tem comportamento proprio em alguns jogos (ex.: o Show do Milhao permite
+    // que o jogador da partida pare sem precisar de privilegios de admin).
+    if (cmd === 'parar' && activeNow && inGame?.type === activeNow.type) {
+      return inGame.onCommand(ctx, cmd, activeNow, args);
+    }
+
     if (!global && !startGame && !inGame) {
     // Permite palpitar usando "!palavra" (útil para testar no próprio número com ALLOW_SELF_COMMANDS)
      const active = gameManager.get(ctx.groupJid);

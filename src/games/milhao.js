@@ -1,0 +1,437 @@
+// Show do Milhao — uma partida por grupo, controlada por quem iniciou.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const DATA_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/questions.json');
+const QUESTIONS = JSON.parse(fs.readFileSync(DATA_PATH, 'utf8'));
+
+const SCALE = Number(process.env.MILHAO_TIME_SCALE) || 1;
+const QUESTION_MS = 45_000 * SCALE;
+
+const PRIZES = [
+  1_000, 2_000, 3_000, 4_000, 5_000,
+  10_000, 20_000, 30_000, 40_000, 50_000,
+  100_000, 200_000, 300_000, 400_000, 500_000, 1_000_000,
+];
+const DIFFICULTIES = ['easy', 'easy', 'easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'medium', 'medium', 'hard', 'hard', 'hard', 'hard', 'hard', 'hard'];
+
+const say = (ctx, state, text, quoteCtx = null) => {
+  const quoted = quoteCtx?.msg ?? quoteCtx?.raw ?? quoteCtx?.quoted ?? null;
+  return ctx.transport.sendText(
+    ctx.groupJid,
+    `@${String(state.startedBy).split('@')[0]} ${text}`,
+    [state.startedBy],
+    quoted,
+  );
+};
+
+function normalizeAnswer(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .trim();
+}
+
+function shuffle(items) {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function formatPrize(value) {
+  return `R$ ${value.toLocaleString('pt-BR')}`;
+}
+
+function pickQuestion(difficulty, usedIds) {
+  const pool = QUESTIONS.filter((q) => q.difficulty === difficulty && !usedIds.has(q.id));
+  if (!pool.length) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function buildQuestionList() {
+  const usedIds = new Set();
+  const selected = [];
+  for (const difficulty of DIFFICULTIES) {
+    const question = pickQuestion(difficulty, usedIds);
+    if (!question) throw new Error(`Perguntas insuficientes para o nivel ${difficulty}`);
+    usedIds.add(question.id);
+    selected.push(question);
+  }
+  return selected;
+}
+
+function prepareOptions(question) {
+  const options = shuffle([question.correct_answer, ...question.incorrect_answers]);
+  return {
+    ...question,
+    options,
+    correctIndex: options.indexOf(question.correct_answer),
+  };
+}
+
+function removeTimer(session, state) {
+  if (state.timer) session.clearTimer(state.timer);
+  state.timer = null;
+}
+
+function wrongPrize(state) {
+  if (state.index === 0 || state.index === 15) return 0;
+  return PRIZES[state.index - 1] / 2;
+}
+
+function stopPrize(state) {
+  return PRIZES[state.index];
+}
+
+function isMillion(state) {
+  return state.index === 15;
+}
+
+function renderQuestion(state, header = '') {
+  const question = state.question;
+  const eliminated = state.eliminated ? [...state.eliminated] : [];
+  const visibleLines = question.options
+    .map((option, i) => eliminated.includes(i) ? null : `${String.fromCharCode(65 + i)}. ${option}`)
+    .filter(Boolean)
+    .join('\n');
+
+  const lines = [
+    header,
+    `💰 *VALENDO ${formatPrize(PRIZES[state.index])}!*`,
+    `📚 Categoria: *${question.category}*`,
+    '',
+    `*${question.question}*`,
+    visibleLines,
+    '',
+    `⏱️ Responda com *A*, *B*, *C*, *D* ou escreva a alternativa`,
+    `🛑 Parar: ${formatPrize(stopPrize(state))}  ·  ❌ Errar: ${formatPrize(wrongPrize(state))}`,
+    `_${state.index + 1}/16 perguntas_`,
+  ];
+  if (!isMillion(state)) {
+    lines.push(
+      `Ajudas: !pular (${state.skipsLeft}/3) · ` +
+      `!cartas (${state.cardsUsed ? 0 : 1}/1) · ` +
+      `!placas (${state.platesUsed ? 0 : 1}/1) · ` +
+      `!universitarios (${state.universitiesUsed ? 0 : 1}/1)`,
+    );
+  } else {
+    lines.push('🔒 Ajudas bloqueadas nesta pergunta do milhão.');
+  }
+  return lines.join('\n');
+}
+
+function scheduleTimer(ctx, session, state) {
+  removeTimer(session, state);
+  state.timer = session.setTimeout(() => timeoutQuestion(ctx, session), QUESTION_MS);
+}
+
+async function timeoutQuestion(ctx, session) {
+  const state = session.data;
+  if (!state || state.over || session.ended) return;
+  state.over = true;
+  const winnings = wrongPrize(state);
+  await finish(ctx, session, state, 'timeout', winnings);
+}
+
+async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
+  const correct = state.question.correct_answer;
+  if (!session.end()) return;
+
+  if (reason === 'stop') {
+    await say(ctx, state, `🛑 Você decidiu parar!\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}`, quoteCtx);
+  } else if (reason === 'win') {
+    await say(ctx, state, `🏆 *VOCÊ ACABOU DE GANHAR O MILHÃO!*\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}`, quoteCtx);
+  } else {
+    await say(ctx,
+      state,
+      `❌ ${reason === 'timeout' ? 'Tempo esgotado!' : 'Resposta errada!'}\n` +
+      `✅ A resposta certa era: *${correct}*\n\n` +
+      `💰 *Valor final conquistado:* ${formatPrize(winnings)}`,
+      quoteCtx,
+    );
+  }
+}
+
+async function presentQuestion(ctx, session, state) {
+  state.eliminated = new Set();
+  state.processed = false;
+  state.processingHelp = false;
+  state.usedHelpThisQuestion = null;
+  state.usedHelpsInQuestion = new Set();
+  const header = state.replaced ? '⏭️ *Pergunta pulada!*' : '';
+  state.replaced = false;
+  await say(ctx, state, renderQuestion(state, header));
+  if (!session.ended) scheduleTimer(ctx, session, state);
+}
+
+function starterOnly(ctx, state) {
+  return ctx.senderJid === state.startedBy;
+}
+
+export const milhaoGame = {
+  type: 'milhao',
+  name: 'Show do Milhão',
+  description: 'Responda 16 perguntas e tente ganhar R$ 1.000.000.',
+  startCommands: ['milhao', 'show', 'showdomilhao'],
+  commands: ['pular', 'cartas', 'placas', 'universitarios', 'parar'],
+
+  async start(ctx, session) {
+    const questions = buildQuestionList();
+    const state = {
+      startedBy: ctx.senderJid,
+      starterName: ctx.senderName || 'Jogador',
+      index: 0,
+      questions,
+      question: prepareOptions(questions[0]),
+      usedIds: new Set(questions.map((q) => q.id)),
+      skipsLeft: 3,
+      cardsUsed: false,
+      platesUsed: false,
+      universitiesUsed: false,
+      eliminated: new Set(),
+      helpsAllowed: true,
+      timer: null,
+      processed: false,
+      processingHelp: false,
+      usedHelpThisQuestion: null,
+      usedHelpsInQuestion: new Set(),
+      questionVersion: 0,
+      over: false,
+      replaced: false,
+    };
+    session.data = state;
+    await say(ctx, state,
+      `🎰 *SHOW DO MILHÃO*\n` +
+      `👤 Participante: *${state.starterName}*\n` +
+      `Responda apenas você; os demais não podem jogar esta partida.\n` +
+      `Você tem *45 segundos* por pergunta.`,
+    );
+    await presentQuestion(ctx, session, state);
+  },
+
+  async onCommand(ctx, cmd, session) {
+    const state = session.data;
+    if (!state || state.over || session.ended || !starterOnly(ctx, state)) return;
+
+    if (cmd === 'parar') {
+      state.processed = true;
+      state.over = true;
+      removeTimer(session, state);
+      await finish(ctx, session, state, 'stop', stopPrize(state), ctx);
+      return;
+    }
+
+    if (state.processed || state.processingHelp) return;
+
+    if (isMillion(state) && ['pular', 'cartas', 'placas', 'universitarios'].includes(cmd)) {
+      await say(ctx, state, '🚫 As ajudas ficam bloqueadas na pergunta do milhão.');
+      return;
+    }
+
+    if (cmd === 'pular') {
+      if (state.skipsLeft <= 0) {
+        await say(ctx, state, '🚫 Você já usou os 3 pulos desta partida.');
+        return;
+      }
+      if (state.usedHelpsInQuestion.has('pular')) {
+        await say(ctx, state, '🚫 O pulo já foi usado nesta pergunta.');
+        return;
+      }
+      state.processingHelp = true;
+      state.usedHelpThisQuestion = 'pular';
+      state.usedHelpsInQuestion.add('pular');
+      state.processed = true;
+      removeTimer(session, state);
+      const difficulty = DIFFICULTIES[state.index];
+      const replacement = pickQuestion(difficulty, state.usedIds);
+      if (!replacement) {
+        state.processed = false;
+        state.processingHelp = false;
+        await say(ctx, state, '😕 Não há outra pergunta disponível deste nível.');
+        return;
+      }
+      state.skipsLeft--;
+      state.usedIds.add(replacement.id);
+      state.question = prepareOptions(replacement);
+      state.replaced = true;
+      state.questionVersion++;
+      state.processed = false;
+      await presentQuestion(ctx, session, state);
+      return;
+    }
+
+    if (cmd === 'cartas') {
+      if (state.cardsUsed) {
+        await say(ctx, state, '🚫 A ajuda das cartas já foi usada.');
+        return;
+      }
+      if (state.usedHelpsInQuestion.has('cartas')) {
+        await say(ctx, state, '🚫 Esta ajuda já foi usada nesta pergunta.');
+        return;
+      }
+      state.processingHelp = true;
+      state.usedHelpThisQuestion = 'cartas';
+      state.usedHelpsInQuestion.add('cartas');
+      state.cardsUsed = true;
+      const cards = ['Rei', 'Ás', '2', '3'];
+      const card = cards[Math.floor(Math.random() * cards.length)];
+      const eliminateCount = card === 'Rei' ? 0 : card === 'Ás' ? 1 : card === '2' ? 2 : 3;
+      const wrongIndexes = state.question.options
+        .map((_, i) => i)
+        .filter((i) => i !== state.question.correctIndex);
+      state.eliminated = new Set(shuffle(wrongIndexes).slice(0, eliminateCount));
+      await say(ctx, state,
+        `🃏 *Cartas:* saiu *${card}*! Eliminadas: *${eliminateCount}* alternativa${eliminateCount === 1 ? '' : 's'} errada${eliminateCount === 1 ? '' : 's'}.\n\n` +
+        renderQuestion(state),
+      );
+      state.processingHelp = false;
+      return;
+    }
+
+    if (cmd === 'placas') {
+      if (state.platesUsed) {
+        await say(ctx, state, '🚫 A ajuda das placas já foi usada.');
+        return;
+      }
+      if (state.usedHelpsInQuestion.has('placas')) {
+        await say(ctx, state, '🚫 Esta ajuda já foi usada nesta pergunta.');
+        return;
+      }
+      state.processingHelp = true;
+      state.usedHelpThisQuestion = 'placas';
+      state.usedHelpsInQuestion.add('placas');
+      state.platesUsed = true;
+      const difficulty = DIFFICULTIES[state.index];
+      const correctChance = difficulty === 'easy'
+        ? 70 + Math.floor(Math.random() * 16)
+        : difficulty === 'medium'
+          ? 50 + Math.floor(Math.random() * 21)
+          : 35 + Math.floor(Math.random() * 21);
+      const remaining = 100 - correctChance;
+      const weights = shuffle([1, 1, 1]);
+      const weightSum = weights.reduce((a, b) => a + b, 0);
+      const wrongIndexes = [0, 1, 2, 3].filter((i) => i !== state.question.correctIndex);
+      const votes = Array(4).fill(0);
+      votes[state.question.correctIndex] = correctChance;
+      let allocated = 0;
+      wrongIndexes.forEach((i, n) => {
+        const amount = n === wrongIndexes.length - 1
+          ? remaining - allocated
+          : Math.floor((weights[n] / weightSum) * remaining);
+        votes[i] = amount;
+        allocated += amount;
+      });
+      const lines = votes.map((value, i) =>
+        state.eliminated.has(i) ? null : `${String.fromCharCode(65 + i)}: ${value}%`,
+      ).filter(Boolean).join(' · ');
+      await say(ctx, state, `🗣️ *Placas da plateia:* ${lines}`);
+      state.processingHelp = false;
+      return;
+    }
+
+    if (cmd === 'universitarios') {
+      if (state.universitiesUsed) {
+        await say(ctx, state, '🚫 A ajuda dos universitários já foi usada.');
+        return;
+      }
+      if (state.usedHelpsInQuestion.has('universitarios')) {
+        await say(ctx, state, '🚫 Esta ajuda já foi usada nesta pergunta.');
+        return;
+      }
+      state.processingHelp = true;
+      state.usedHelpThisQuestion = 'universitarios';
+      state.usedHelpsInQuestion.add('universitarios');
+      state.universitiesUsed = true;
+      const difficulty = DIFFICULTIES[state.index];
+      const probability = difficulty === 'easy' ? 0.80 : difficulty === 'medium' ? 0.65 : 0.45;
+      const available = [0, 1, 2, 3].filter((i) => !state.eliminated.has(i));
+      const wrongAvailable = available.filter((i) => i !== state.question.correctIndex);
+      const usedWrongGuesses = new Set();
+      const guesses = [1, 2, 3].map(() => {
+        if (Math.random() < probability && available.includes(state.question.correctIndex)) {
+          return state.question.correctIndex;
+        }
+        let wrongChoices = wrongAvailable.filter((i) => !usedWrongGuesses.has(i));
+        if (!wrongChoices.length) wrongChoices = wrongAvailable;
+        if (!wrongChoices.length) return state.question.correctIndex;
+        const guess = shuffle(wrongChoices)[0];
+        usedWrongGuesses.add(guess);
+        return guess;
+      });
+      const lines = guesses.map((guess, i) =>
+        `${i + 1}º universitário: *${String.fromCharCode(65 + guess)}*`,
+      ).join('\n');
+      await say(ctx, state, `🎓 *Universitários:* \n${lines}`);
+      state.processingHelp = false;
+    }
+  },
+
+  async onMessage(ctx, session) {
+    const state = session.data;
+    if (!state || state.over || state.processed || state.processingHelp || session.ended || !starterOnly(ctx, state)) return;
+
+    const raw = String(ctx.text ?? '').trim();
+    let index = -1;
+    const letter = raw.toUpperCase();
+    if (/^[ABCD]$/.test(letter)) {
+      index = letter.charCodeAt(0) - 65;
+    } else {
+      const normalizedRaw = normalizeAnswer(raw);
+      if (!normalizedRaw) return;
+      index = state.question.options.findIndex((option, i) =>
+        !state.eliminated.has(i) && normalizeAnswer(option) === normalizedRaw,
+      );
+    }
+    if (index < 0) return;
+    if (state.eliminated.has(index)) {
+      await say(ctx, state, '🚫 Essa alternativa foi eliminada pelas cartas.');
+      return;
+    }
+
+    state.processed = true;
+    removeTimer(session, state);
+    if (index === state.question.correctIndex) {
+      if (state.index === 15) {
+        state.over = true;
+        await finish(ctx, session, state, 'win', PRIZES[15], ctx);
+      } else {
+        const guaranteedPrize = PRIZES[state.index];
+        await say(
+          ctx,
+          state,
+          `✅ *CERTA RESPOSTA!* Você garantiu *${formatPrize(guaranteedPrize)}*!`,
+          ctx,
+        );
+        if (session.ended) return;
+        await new Promise((resolve) => setTimeout(resolve, Math.max(300, 1_000 * SCALE)));
+        if (session.ended) return;
+        state.index++;
+        state.question = prepareOptions(state.questions[state.index]);
+        state.replaced = false;
+        state.helpsAllowed = true;
+        state.eliminated = new Set();
+        state.questionVersion++;
+        await presentQuestion(ctx, session, state);
+      }
+    } else {
+      state.over = true;
+      await finish(ctx, session, state, 'wrong', wrongPrize(state), ctx);
+    }
+  },
+
+  async onStop(ctx, session) {
+    const state = session.data;
+    if (!state || state.over || session.ended) return;
+    state.over = true;
+    removeTimer(session, state);
+    await finish(ctx, session, state, 'stop', stopPrize(state), ctx);
+  },
+};
+
+export default milhaoGame;
