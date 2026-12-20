@@ -27,6 +27,7 @@ const connection = await connectToWhatsApp({
   authDir: config.authDir,
   logLevel: config.baileysLogLevel,
   prefix: config.prefix,
+  getGroupPrefix: db.getGroupPrefix,
   allowSelfCommands: config.allowSelfCommands,
   announceGroupId: config.announceGroupId,
   onMessage: router.handle,

@@ -56,6 +56,7 @@ export async function connectToWhatsApp({
   authDir,
   logLevel = 'silent',
   prefix,
+  getGroupPrefix = () => null,
   allowSelfCommands,
   announceGroupId,
   onMessage,
@@ -113,6 +114,7 @@ export async function connectToWhatsApp({
     const groupJid = msg.key.remoteJid;
     // if (!groupJid.endsWith('@g.us')) return null; // v1: só grupos
     const isGroup = groupJid.endsWith('@g.us');
+    const activePrefix = isGroup ? getGroupPrefix(groupJid) ?? prefix : prefix;
 
     // Ignora histórico antigo entregue na reconexão.
     if (toSeconds(msg.messageTimestamp) < startedAt - 10) return null;
@@ -122,7 +124,7 @@ export async function connectToWhatsApp({
 
     // Anti-loop: mensagens do próprio número só valem como COMANDO e só no modo de teste.
     const fromMe = Boolean(msg.key.fromMe);
-    if (fromMe && !(allowSelfCommands && text.trimStart().startsWith(prefix))) return null;
+    if (fromMe && !(allowSelfCommands && text.trimStart().startsWith(activePrefix))) return null;
 
     const senderJid = fromMe ? jidNormalizedUser(sock.user.id) : (isGroup ? msg.key.participant : groupJid);
     if (!senderJid) return null;
@@ -169,7 +171,7 @@ export async function connectToWhatsApp({
           announcedOnline = true;
           await transport.sendText(
             announceGroupId,
-            `🟢 Pisholau está online! Mande \`${prefix}jogos\` para ver as opções.`,
+            `🟢 Pisholau está online! Mande \`${getGroupPrefix(announceGroupId) ?? prefix}jogos\` para ver as opções.`,
           );
         }
       }
@@ -205,11 +207,12 @@ export async function connectToWhatsApp({
       const last = welcomed.get(groupJid) ?? 0;
       if (Date.now() - last < 60_000) return;
       welcomed.set(groupJid, Date.now());
+      const activePrefix = getGroupPrefix(groupJid) ?? prefix;
       await transport.sendText(
         groupJid,
         `👋 Olá, pessoal! Eu sou o *Pisholau*, um bot de minigames para o grupo.\n\n` +
-          `Meus comandos começam com *${prefix}*.\n` +
-          `Mande *${prefix}ajuda* (ou *${prefix}menu*) para ver os jogos disponíveis. 🎮`,
+          `Meus comandos começam com *${activePrefix}*.\n` +
+          `Mande *${activePrefix}ajuda* (ou *${activePrefix}menu*) para ver os jogos disponíveis. 🎮`,
       );
     }
 

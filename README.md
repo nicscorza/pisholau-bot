@@ -14,7 +14,7 @@ O Pisholau é um bot de minigames em português para o WhatsApp. Ele funciona em
 
 ## Comandos
 
-Os comandos começam com `!` por padrão. O prefixo pode ser alterado pela variável `PREFIX` no `.env`.
+Os comandos começam com `!` por padrão. A variável `PREFIX` no `.env` define o prefixo padrão, usado também em conversas privadas. Em grupos, administradores podem consultar ou alterar o prefixo daquele grupo com `!prefixo` e `!prefixo <novo>`; o novo prefixo deve ter 1 ou 2 caracteres, sem espaços. Essa alteração não afeta outros grupos nem conversas privadas.
 
 ### Comandos principais
 
@@ -25,6 +25,7 @@ Os comandos começam com `!` por padrão. O prefixo pode ser alterado pela vari�
 - `!recorde` — mostra os recordes disponíveis.
 - `!recorde [jogo]` — consulta um recorde específico, por exemplo `!recorde gartic`.
 - `!ping` — informa o status e o tempo de atividade do bot.
+- `!prefixo` — mostra o prefixo atual do grupo e como alterá-lo; `!prefixo <novo>` altera o prefixo (somente administradores).
 - `!parar` — encerra a partida; em grupos, somente administradores podem usar este comando.
 
 Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`) e `milhao`. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira.

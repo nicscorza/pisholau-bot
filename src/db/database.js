@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS game_records (
   updated_at TEXT,
   PRIMARY KEY (group_id, game_id)
 );
+
+CREATE TABLE IF NOT EXISTS group_settings (
+  chat_id TEXT PRIMARY KEY,
+  prefix TEXT NOT NULL
+);
 `;
 
 /** Cria o banco. Para começar do zero, remova o arquivo antes de iniciar o bot. */
@@ -65,6 +70,13 @@ export function createDatabase(dbPath) {
       updated_at = CASE WHEN excluded.best_rounds > best_rounds THEN excluded.updated_at ELSE updated_at END,
       best_rounds = MAX(best_rounds, excluded.best_rounds)
   `);
+  const getGroupPrefixStmt = db.prepare('SELECT prefix FROM group_settings WHERE chat_id = ?');
+  const setGroupPrefixStmt = db.prepare(`
+    INSERT INTO group_settings (chat_id, prefix)
+    VALUES (?, ?)
+    ON CONFLICT(chat_id) DO UPDATE SET prefix = excluded.prefix
+  `);
+  const groupPrefixCache = new Map();
 
   const saveMatch = db.transaction((groupId, gameId, rounds) => {
     const prev = getRecordStmt.get(groupId, gameId);
@@ -94,6 +106,16 @@ export function createDatabase(dbPath) {
     },
     getRecord(groupId, gameId) {
       return getRecordStmt.get(groupId, gameId) ?? null;
+    },
+    getGroupPrefix(chatId) {
+      if (groupPrefixCache.has(chatId)) return groupPrefixCache.get(chatId);
+      const prefix = getGroupPrefixStmt.get(chatId)?.prefix ?? null;
+      groupPrefixCache.set(chatId, prefix);
+      return prefix;
+    },
+    setGroupPrefix(chatId, prefix) {
+      setGroupPrefixStmt.run(chatId, prefix);
+      groupPrefixCache.set(chatId, prefix);
     },
     close() {
       db.close();

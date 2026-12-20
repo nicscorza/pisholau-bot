@@ -78,7 +78,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     await say(
       ctx,
       `👋 Oi! Eu sou o *Pisholau*, o bot de minigames do grupo. 🎮\n` +
-        `Mande *${prefix}ajuda* para ver meus comandos e jogos.`,
+        `Mande *${ctx.prefix}ajuda* para ver meus comandos e jogos.`,
     );
   }
 
@@ -94,14 +94,14 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     await ctx.transport.sendText(
       ctx.groupJid,
       `👋 Oi! Eu sou o *Pisholau*, seu bot de minigames. 🎮\n` +
-        `Para começar, experimente *${prefix}jogos*, *${prefix}ajuda*, *${prefix}ranking* ou *${prefix}recorde*.`,
+        `Para começar, experimente *${ctx.prefix}jogos*, *${ctx.prefix}ajuda*, *${ctx.prefix}ranking* ou *${ctx.prefix}recorde*.`,
     );
   }
 
   // ---- Comandos globais ----
   const globalCommands = {
     async jogos(ctx) {
-      const lines = games.map((g) => `• *${g.name}* — ${g.description} (${prefix}${g.startCommands[0]})`);
+      const lines = games.map((g) => `• *${g.name}* — ${g.description} (${ctx.prefix}${g.startCommands[0]})`);
       await say(ctx, `🎮 *Jogos disponíveis no Pisholau*\n\n${lines.join('\n')}`);
     },
     async ranking(ctx, args = []) {
@@ -144,7 +144,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
         const game = recordGameKeys.get(normalizeGameKey(requestedGame));
         if (!game) {
           const options = recordGames.map((g) => `• ${g.type} — ${g.name}`).join('\n');
-          await say(ctx, `🤔 O comando ${prefix}recorde só está disponível para estes jogos:\n${options}`);
+          await say(ctx, `🤔 O comando ${ctx.prefix}recorde só está disponível para estes jogos:\n${options}`);
           return;
         }
         await say(ctx, formatRecord(db.getRecord(ctx.groupJid, game.type), `🎖️ *Recorde de ${game.name}*`));
@@ -168,24 +168,51 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       session.end();
       await say(ctx, '🛑 Partida encerrada.');
     },
+    async prefixo(ctx, args = []) {
+      const newPrefix = args.join(' ');
+      if (!newPrefix) {
+        await say(
+          ctx,
+          `🔤 O prefixo atual deste chat é *${ctx.prefix}*.\n` +
+            `Para alterar: *${ctx.prefix}prefixo <novo>* (somente admins em grupos).`,
+        );
+        return;
+      }
+      if (!ctx.isGroup) {
+        await say(ctx, '🔒 O prefixo só pode ser alterado em um grupo.');
+        return;
+      }
+      const allowed = ctx.isAdmin ? await ctx.isAdmin() : false;
+      if (!allowed) {
+        await say(ctx, '🔒 Apenas administradores do grupo podem mudar o prefixo.');
+        return;
+      }
+      if ([...newPrefix].length > 2 || /\s/.test(newPrefix)) {
+        await say(ctx, '⚠️ O novo prefixo deve ter 1 ou 2 caracteres e não pode conter espaços.');
+        return;
+      }
+      db.setGroupPrefix(ctx.groupJid, newPrefix);
+      await say(ctx, `✅ Prefixo deste grupo alterado para *${newPrefix}*.`);
+    },
     async ajuda(ctx) {
-      const jogos = games.map((g) => `• ${prefix}${g.startCommands[0]} — ${g.description}`).join('\n');
+      const jogos = games.map((g) => `• ${ctx.prefix}${g.startCommands[0]} — ${g.description}`).join('\n');
       const recordGameNames = recordGames.map((g) => g.name).join(' e ') || 'nenhum jogo no momento';
       await say(
         ctx,
         `📖 *Ajuda do Pisholau*\n\n` +
           `*🎮 Jogos*\n${jogos}\n\n` +
           `*🕹️ Durante a partida*\n` +
-          `• ${prefix}dica — pede a próxima dica\n` +
-          `• ${prefix}pular — pula a rodada\n` +
-          `• ${prefix}parar — encerra a partida (só admins)\n\n` +
+          `• ${ctx.prefix}dica — pede a próxima dica\n` +
+          `• ${ctx.prefix}pular — pula a rodada\n` +
+          `• ${ctx.prefix}parar — encerra a partida (só admins)\n\n` +
           `*📊 Ranking & Estatísticas*\n` +
-          `• ${prefix}ranking [jogo] — top 10 por jogo; acertos em Gartic/Bandeiras, vitórias nos demais\n` +
-          `• ${prefix}recorde [jogo] — recordes de ${recordGameNames}\n\n` +
+          `• ${ctx.prefix}ranking [jogo] — top 10 por jogo; acertos em Gartic/Bandeiras, vitórias nos demais\n` +
+          `• ${ctx.prefix}recorde [jogo] — recordes de ${recordGameNames}\n\n` +
           `*⚙️ Utilidades*\n` +
-          `• ${prefix}ping — status do bot\n` +
-          `• ${prefix}id — mostra o ID deste chat\n` +
-          `• ${prefix}ajuda (${prefix}help / ${prefix}menu) — esta mensagem`,
+          `• ${ctx.prefix}prefixo [novo] — consulta ou altera o prefixo (alteração só por admins do grupo)\n` +
+          `• ${ctx.prefix}ping — status do bot\n` +
+          `• ${ctx.prefix}id — mostra o ID deste chat\n` +
+          `• ${ctx.prefix}ajuda (${ctx.prefix}help / ${ctx.prefix}menu) — esta mensagem`,
       );
     },
     async ping(ctx) {
@@ -202,7 +229,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   globalCommands.menu = globalCommands.ajuda;
 
   async function handleCommand(ctx, text) {
-    const [raw = '', ...args] = text.slice(prefix.length).trim().split(/\s+/);
+    const [raw = '', ...args] = text.slice(ctx.prefix.length).trim().split(/\s+/);
     const cmd = raw.toLowerCase();
 
     const global = globalCommands[cmd];
@@ -222,7 +249,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     // Permite palpitar usando "!palavra" (útil para testar no próprio número com ALLOW_SELF_COMMANDS)
      const active = gameManager.get(ctx.groupJid);
      if (active) {
-      const guessText = text.slice(prefix.length).trim();
+      const guessText = text.slice(ctx.prefix.length).trim();
        if (guessText) {
         await byType.get(active.type)?.onMessage?.({ ...ctx, text: guessText }, active);
     }
@@ -239,7 +266,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     if (startGame) {
       if (active) {
         const name = byType.get(active.type)?.name ?? active.type;
-        return say(ctx, `⚠️ Já existe uma partida de *${name}* em andamento. Use *${prefix}parar* para encerrar.`);
+        return say(ctx, `⚠️ Já existe uma partida de *${name}* em andamento. Use *${ctx.prefix}parar* para encerrar.`);
       }
       const session = gameManager.create(ctx.groupJid, startGame.type);
       try {
@@ -254,7 +281,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
 
     // Comando de jogo em andamento (ex.: !dica, !pular)
     if (!active || active.type !== inGame.type) {
-      return say(ctx, `Não há partida de *${inGame.name}* em andamento. Use *${prefix}${inGame.startCommands[0]}* para começar.`);
+      return say(ctx, `Não há partida de *${inGame.name}* em andamento. Use *${ctx.prefix}${inGame.startCommands[0]}* para começar.`);
     }
     await inGame.onCommand(ctx, cmd, active, args);
   }
@@ -264,11 +291,13 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     const startedAt = Date.now();
     try {
       // if (!rawCtx.isGroup) return; // v1: apenas grupos
-      const ctx = { ...rawCtx, db, gameManager, prefix, startedAt };
+      const activePrefix =
+        rawCtx.isGroup ? db.getGroupPrefix(rawCtx.groupJid) ?? prefix : prefix;
+      const ctx = { ...rawCtx, db, gameManager, prefix: activePrefix, startedAt };
       const text = (ctx.text ?? '').trim();
       if (!text) return;
 
-      if (text.startsWith(prefix)) return await handleCommand(ctx, text);
+      if (text.startsWith(activePrefix)) return await handleCommand(ctx, text);
 
       // Mensagem comum: se há partida ativa, é um possível palpite.
       const session = gameManager.get(ctx.groupJid);
