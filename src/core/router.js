@@ -184,12 +184,16 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
           `• ${prefix}recorde [jogo] — recordes de ${recordGameNames}\n\n` +
           `*⚙️ Utilidades*\n` +
           `• ${prefix}ping — status do bot\n` +
+          `• ${prefix}id — mostra o ID deste chat\n` +
           `• ${prefix}ajuda (${prefix}help / ${prefix}menu) — esta mensagem`,
       );
     },
     async ping(ctx) {
       const latency = Math.max(0, Date.now() - (ctx.startedAt ?? Date.now()));
       await say(ctx, `🏓 Pong! *${latency}ms* • Online há *${formatUptime(process.uptime())}*`);
+    },
+    async id(ctx) {
+      await say(ctx, `🆔 ID deste chat: \`${ctx.groupJid}\``);
     },
   };
 

@@ -52,10 +52,18 @@ function extractText(msg) {
 
 const toSeconds = (ts) => (typeof ts === 'number' ? ts : (ts?.toNumber?.() ?? Number(ts) ?? 0));
 
-export async function connectToWhatsApp({ authDir, logLevel = 'silent', prefix, allowSelfCommands, onMessage }) {
+export async function connectToWhatsApp({
+  authDir,
+  logLevel = 'silent',
+  prefix,
+  allowSelfCommands,
+  announceGroupId,
+  onMessage,
+}) {
   let sock = null;
   let stopped = false;
   let retries = 0;
+  let announcedOnline = false;
   const startedAt = Date.now() / 1000;
   const transport = createWhatsAppTransport(() => sock);
 
@@ -149,7 +157,7 @@ export async function connectToWhatsApp({ authDir, logLevel = 'silent', prefix, 
 
     sock.ev.on('creds.update', saveCreds);
 
-    sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
+    sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
         log.info('Escaneie o QR Code abaixo (WhatsApp > Aparelhos conectados):');
         qrcode.generate(qr, { small: true });
@@ -157,6 +165,13 @@ export async function connectToWhatsApp({ authDir, logLevel = 'silent', prefix, 
       if (connection === 'open') {
         retries = 0;
         log.info(`Conectado ao WhatsApp como ${jidNormalizedUser(sock.user.id)}`);
+        if (announceGroupId && !announcedOnline) {
+          announcedOnline = true;
+          await transport.sendText(
+            announceGroupId,
+            `🟢 Pisholau está online! Mande \`${prefix}jogos\` para ver as opções.`,
+          );
+        }
       }
       if (connection === 'close' && !stopped) {
         const code = lastDisconnect?.error?.output?.statusCode;
