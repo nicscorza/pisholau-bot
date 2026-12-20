@@ -4,5 +4,6 @@ import { forcaGame } from './forca.js';
 import { termoGame } from './termo.js';
 import { bandeiraGame } from './bandeira.js';
 import { milhaoGame } from './milhao.js';
+import { akinatorGame } from './akinator.js';
 
-export const games = [gartic, forcaGame, termoGame, bandeiraGame, milhaoGame];
+export const games = [gartic, forcaGame, termoGame, bandeiraGame, milhaoGame, akinatorGame];

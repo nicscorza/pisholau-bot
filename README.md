@@ -22,6 +22,7 @@ Cada partida individual é controlada por quem a iniciou; somente essa pessoa po
 | Forca | `!forca` | Descubra a palavra letra por letra. |
 | Termo | `!termo` | Adivinhe uma palavra de cinco letras em até seis tentativas. |
 | Show do Milhão | `!milhao`, `!show` ou `!showdomilhao` | Responda às perguntas e tente ganhar R$ 1.000.000. |
+| Akinator | `!akinator` ou `!aki` | Pense em um personagem e responda às perguntas para o Akinator adivinhar. |
 
 ## Comandos
 
@@ -55,6 +56,7 @@ Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhã
 - No Termo, envie diretamente no chat uma palavra de cinco letras; mensagens com outro tamanho são ignoradas.
 - Na Forca, envie letras para tentar descobrir a palavra. Você pode mandar a palavra inteira a qualquer momento, mas ela só conta como chute se estiver correta.
 - No Show do Milhão, `!cartas`, `!placas`, `!universitarios` e `!pular` são opções de jogo.
+- No Akinator, responda diretamente com `1`/`sim`, `2`/`não`, `3`/`não sei`, `4`/`provavelmente` ou `5`/`provavelmente não`. Digite `voltar` para desfazer a última resposta ou `desistir` para encerrar. Há 3 minutos por resposta.
 - Gartic e Bandeira aceitam palpites enviados como mensagens comuns. Nos jogos individuais, somente quem iniciou a partida pode enviar palpites ou tentativas.
 
 Consulte `!ajuda` no chat para ver as instruções atualizadas.
