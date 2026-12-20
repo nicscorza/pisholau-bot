@@ -1,7 +1,7 @@
 {
-  "name": "zapgames",
+  "name": "pisholau",
   "version": "1.0.0",
-  "description": "Bot de minigames para grupos de WhatsApp (pt-BR) — Gartic por imagem",
+  "description": "Bot de minigames para grupos de WhatsApp (pt-BR)",
   "type": "module",
   "main": "src/index.js",
   "engines": {

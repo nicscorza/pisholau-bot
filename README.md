@@ -1,4 +1,4 @@
-# ZapGames
+# Pisholau
 
 Bot de minigames para grupos de WhatsApp (pt-BR). Jogo da v1.0: **Gartic por imagem**.
 

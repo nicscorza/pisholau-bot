@@ -50,7 +50,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     lastMentionAt.set(ctx.groupJid, now);
     await say(
       ctx,
-      `👋 Oi! Eu sou o *Adalberto*, o bot de minigames do grupo. 🎮\n` +
+      `👋 Oi! Eu sou o *Pisholau*, o bot de minigames do grupo. 🎮\n` +
         `Mande *${prefix}ajuda* para ver meus comandos e jogos.`,
     );
   }
@@ -59,7 +59,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   const globalCommands = {
     async jogos(ctx) {
       const lines = games.map((g) => `• *${g.name}* — ${g.description} (${prefix}${g.startCommands[0]})`);
-      await say(ctx, `🎮 *Jogos disponíveis no ZapGames*\n\n${lines.join('\n')}`);
+      await say(ctx, `🎮 *Jogos disponíveis no Pisholau*\n\n${lines.join('\n')}`);
     },
     async ranking(ctx) {
       await say(ctx, formatRanking(db.getRanking(ctx.groupJid, 10)));
@@ -84,7 +84,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       const jogos = games.map((g) => `• ${prefix}${g.startCommands[0]} — ${g.description}`).join('\n');
       await say(
         ctx,
-        `📖 *Ajuda do Adalberto*\n\n` +
+        `📖 *Ajuda do Pisholau*\n\n` +
           `*🎮 Jogos*\n${jogos}\n\n` +
           `*🕹️ Durante a partida*\n` +
           `• ${prefix}dica — pede a próxima dica\n` +

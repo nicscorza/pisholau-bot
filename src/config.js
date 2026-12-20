@@ -3,7 +3,7 @@ import 'dotenv/config';
 
 export const config = {
   prefix: process.env.PREFIX || '!',
-  dbPath: process.env.DB_PATH || 'data/zapgames.db',
+  dbPath: process.env.DB_PATH || 'data/pisholau.db',
   authDir: process.env.AUTH_DIR || 'auth_info',
   baileysLogLevel: process.env.BAILEYS_LOG_LEVEL || 'silent',
   allowSelfCommands: process.env.ALLOW_SELF_COMMANDS === 'true',

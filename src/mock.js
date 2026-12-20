@@ -32,7 +32,7 @@ const transport = {
   },
 };
 
-console.log('ZapGames (mock) — comece com !gartic · /user Nome · /resposta · /admin · /sair (Ana é admin)\n');
+console.log('Pisholau (mock) — comece com !gartic · /user Nome · /resposta · /admin · /sair (Ana é admin)\n');
 const rl = readline.createInterface({ input: process.stdin });
 
 rl.on('line', (line) => {

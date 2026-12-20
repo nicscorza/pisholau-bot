@@ -1,4 +1,4 @@
-// Jogo da Forca para grupos e PV no ZapGames com imagens ilustrativas.
+// Jogo da Forca para grupos e PV no Pisholau com imagens ilustrativas.
 // Compatível com o contrato do router.js: { type, name, description, startCommands, commands, start, onCommand, onMessage, onStop }
 
 import fs from 'node:fs';

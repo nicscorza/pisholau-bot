@@ -142,7 +142,7 @@ export async function connectToWhatsApp({ authDir, logLevel = 'silent', prefix, 
       version,
       auth: state,
       logger: pino({ level: logLevel }),
-      browser: Browsers.ubuntu('ZapGames'),
+      browser: Browsers.ubuntu('Pisholau'),
       markOnlineOnConnect: false,
       syncFullHistory: false,
     });
@@ -192,7 +192,7 @@ export async function connectToWhatsApp({ authDir, logLevel = 'silent', prefix, 
       welcomed.set(groupJid, Date.now());
       await transport.sendText(
         groupJid,
-        `👋 Olá, pessoal! Eu sou o *Adalberto*, um bot de minigames para o grupo.\n\n` +
+        `👋 Olá, pessoal! Eu sou o *Pisholau*, um bot de minigames para o grupo.\n\n` +
           `Meus comandos começam com *${prefix}*.\n` +
           `Mande *${prefix}ajuda* (ou *${prefix}menu*) para ver os jogos disponíveis. 🎮`,
       );

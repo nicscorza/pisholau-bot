@@ -21,7 +21,7 @@ const router = createRouter({
   cooldownMs: config.commandCooldownMs,
 });
 
-log.info(`ZapGames iniciando — jogos: ${games.map((g) => g.name).join(', ')}`);
+log.info(`Pisholau iniciando — jogos: ${games.map((g) => g.name).join(', ')}`);
 
 const connection = await connectToWhatsApp({
   authDir: config.authDir,
