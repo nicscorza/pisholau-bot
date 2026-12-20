@@ -47,3 +47,30 @@ test('transporte absorve bad-request sem retry nem rejeição', async () => {
   assert.deepEqual(results, [false, false, false]);
   assert.deepEqual(attempts, { text: 1, image: 1, reaction: 1 });
 });
+
+test('transporte aguarda a reconexão em erros 428/1006 antes de repetir', async () => {
+  let connected = true;
+  let attempts = 0;
+  const transport = createWhatsAppTransport(
+    () => ({
+      async sendMessage() {
+        attempts++;
+        if (attempts === 1) {
+          connected = false;
+          setTimeout(() => {
+            connected = true;
+          }, 50);
+          const error = new Error('Connection Closed');
+          error.code = 1006;
+          error.output = { statusCode: 428 };
+          throw error;
+        }
+        assert.equal(connected, true);
+      },
+    }),
+    () => connected,
+  );
+
+  assert.equal(await transport.sendText('group', 'hello'), true);
+  assert.equal(attempts, 2);
+});

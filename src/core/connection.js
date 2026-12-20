@@ -13,31 +13,49 @@ import qrcode from 'qrcode-terminal';
 import { readFile } from 'node:fs/promises';
 import { log, errMsg } from './logger.js';
 
-const SEND_RETRY_DELAY_MS = 1_200;
+const CONNECTED_RETRY_DELAY_MS = 2_500;
+const CONNECTION_RETRY_TIMEOUT_MS = 7_000;
+const CONNECTION_POLL_INTERVAL_MS = 200;
 
 function isTemporarySendError(error) {
   const statusCode = error?.output?.statusCode ?? error?.statusCode ?? error?.status;
   const code = error?.code ?? error?.output?.payload?.code;
   const message = errMsg(error);
-  return statusCode === 408
+  return [408, 428, 1006].includes(Number(statusCode))
+    || [408, 428, 1006].includes(Number(code))
     || code === 'ETIMEDOUT'
     || code === 'ECONNRESET'
     || code === 'ECONNREFUSED'
     || code === 'EHOSTUNREACH'
     || code === 'ENETUNREACH'
     || code === 'EPIPE'
-    || /timed?\s*out|timeout|connection\s+(?:closed|reset|lost)|socket\s+(?:closed|hang up)/i.test(message);
+    || /timed?\s*out|timeout|connection\s+(?:closed|reset|lost)|socket\s+(?:closed|hang up)|\b(?:408|428|1006)\b/i.test(message);
 }
 
-async function sendWithRetry(label, send) {
+async function waitBeforeRetry(isConnected) {
+  const deadline = Date.now() + CONNECTION_RETRY_TIMEOUT_MS;
+  if (isConnected()) {
+    await new Promise((resolve) => setTimeout(resolve, CONNECTED_RETRY_DELAY_MS));
+  }
+  while (!isConnected() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, CONNECTION_POLL_INTERVAL_MS));
+  }
+}
+
+async function sendWithRetry(label, send, isConnected) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await send();
       return true;
     } catch (error) {
       if (attempt === 0 && isTemporarySendError(error)) {
-        log.warn(`${label}: falha temporária; tentando novamente em ${SEND_RETRY_DELAY_MS}ms (${errMsg(error)})`);
-        await new Promise((resolve) => setTimeout(resolve, SEND_RETRY_DELAY_MS));
+        log.warn(`${label}: falha temporária; aguardando reconexão antes do retry (${errMsg(error)})`);
+        try {
+          await waitBeforeRetry(isConnected);
+        } catch (waitError) {
+          log.error(`${label}: falha ao aguardar reconexão: ${errMsg(waitError)}`);
+          return false;
+        }
         continue;
       }
       log.error(`${label}: ${errMsg(error)}`);
@@ -51,13 +69,13 @@ async function sendWithRetry(label, send) {
  * Transport = o que os jogos enxergam do WhatsApp. Recebe um getter para sempre usar o socket atual
  * (o socket muda a cada reconexão).
  */
-export function createWhatsAppTransport(getSock) {
+export function createWhatsAppTransport(getSock, isConnected = () => true) {
   return {
     async sendText(jid, text, mentions = [], quoted = null) {
       return sendWithRetry('falha ao enviar texto', async () => {
         const options = quoted ? { quoted } : undefined;
         await getSock().sendMessage(jid, { text, mentions }, options);
-      });
+      }, isConnected);
     },
     async sendImage(jid, filePath, caption, mentions = []) {
       return sendWithRetry('falha ao enviar imagem', async () => {
@@ -65,7 +83,7 @@ export function createWhatsAppTransport(getSock) {
         const message = { image, caption };
         if (mentions.length) message.mentions = mentions;
         await getSock().sendMessage(jid, message);
-      });
+      }, isConnected);
     },
     async getProfilePictureUrl(jid) {
       return getSock().profilePictureUrl(jid, 'image');
@@ -73,7 +91,7 @@ export function createWhatsAppTransport(getSock) {
     async react(jid, key, emoji) {
       return sendWithRetry('falha ao reagir', async () => {
         await getSock().sendMessage(jid, { react: { text: emoji, key } });
-      });
+      }, isConnected);
     },
   };
 }
@@ -98,9 +116,10 @@ export async function connectToWhatsApp({
   let stopped = false;
   let retries = 0;
   let reconnectTimer = null;
+  let connectionOpen = false;
   let announcedOnline = false;
   const startedAt = Date.now() / 1000;
-  const transport = createWhatsAppTransport(() => sock);
+  const transport = createWhatsAppTransport(() => sock, () => connectionOpen);
 
   // Cache curto de metadados de grupo: evita chamar groupMetadata a cada !parar (rate limit).
   const groupCache = new Map();
@@ -202,6 +221,7 @@ export async function connectToWhatsApp({
         qrcode.generate(qr, { small: true });
       }
       if (connection === 'open') {
+        connectionOpen = true;
         retries = 0;
         if (reconnectTimer) {
           clearTimeout(reconnectTimer);
@@ -217,6 +237,7 @@ export async function connectToWhatsApp({
         }
       }
       if (connection === 'close' && !stopped) {
+        connectionOpen = false;
         const code = lastDisconnect?.error?.output?.statusCode;
         if (code === DisconnectReason.loggedOut) {
           log.error(`Sessão encerrada pelo WhatsApp. Apague a pasta "${authDir}" e reinicie para novo QR Code.`);
