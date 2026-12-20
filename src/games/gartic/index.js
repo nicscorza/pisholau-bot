@@ -26,7 +26,7 @@ const PAUSE_MS = 800 * SCALE; // pausa entre mensagens consecutivas
 const MAX_HINTS = 3; // dicas por partida (do grupo todo)
 const MAX_SKIPS = 3; // pulos por partida (do grupo todo)
 const MAX_HINT_LEVEL = 2; // por rodada: 1 = categoria + máscara, 2 = + 2 letras
-const POINTS_PER_CORRECT = 1; // 1 ponto por acerto, independente das dicas usadas
+const COINS_PER_CORRECT = 1; // 1 moeda por acerto, independente das dicas usadas
 const NEAR_COOLDOWN_MS = 3_000; // 1 reação "perto" por jogador a cada 3s
 const MAX_NEAR_REACTIONS = 20; // teto de reações "perto" por rodada
 const EMOJI = { near: '🔥', correct: '🎉' };
@@ -77,14 +77,14 @@ function pickEntry(match, groupJid) {
 
 // ---- Helpers de texto ----
 const answerOf = (entry) => entry.resposta.toUpperCase();
-const ptsLabel = (n) => `${n} ${plural(n, 'ponto', 'pontos')}`;
+const coinLabel = (n) => `${n} ${plural(n, 'moeda', 'moedas')}`;
 const resourcesLine = (m) => `💡 Dicas: ${m.hintsLeft}/${MAX_HINTS} · ⏭️ Pulos: ${m.skipsLeft}/${MAX_SKIPS}`;
 const say = (ctx, text, mentions) => ctx.transport.sendText(ctx.groupJid, text, mentions);
 
-/** Ranking da PARTIDA (só quem pontuou nesta partida), ordenado por pontos. */
+/** Ranking da PARTIDA (só quem acertou nesta partida), ordenado pelas moedas recebidas. */
 function matchRankingRows(match) {
   return [...match.scores.values()]
-    .sort((a, b) => b.points - a.points || b.wins - a.wins || String(a.user_name).localeCompare(String(b.user_name)))
+    .sort((a, b) => b.coins - a.coins || b.wins - a.wins || String(a.user_name).localeCompare(String(b.user_name)))
     .slice(0, 10);
 }
 
@@ -124,7 +124,7 @@ async function startRound(ctx, session) {
   const caption =
     `🎨 *GARTIC — Rodada ${round.id}* · 🔥 Sequência: *${m.solved}*\n` +
     `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
-    `${resourcesLine(m)}\n⭐ Cada acerto vale 1 ponto · digitem a resposta no chat!`;
+    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem a resposta no chat!`;
 
   try {
     await ctx.transport.sendImage(session.groupJid, path.join(ASSETS_DIR, entry.imagem), caption);
@@ -177,7 +177,7 @@ async function finishMatch(ctx, session, reason) {
     '',
     m.scores.size
       ? formatRanking(matchRankingRows(m), '🏆 *Ranking final da partida*', null)
-      : '🏆 *Ranking final da partida*\n\nNinguém pontuou nesta partida.',
+      : '🏆 *Ranking final da partida*\n\nNinguém acertou nesta partida.',
     '',
     `📊 Rodadas sobrevividas: *${m.solved}*`,
   ];
@@ -191,7 +191,7 @@ async function finishMatch(ctx, session, reason) {
     }
   }
   await say(ctx, lines.join('\n').replace(/\n{3,}/g, '\n\n'));
-  log.info(`[${session.groupJid}] partida encerrada (${reason}): ${m.solved} rodadas, ${m.totalPoints} pontos`);
+  log.info(`[${session.groupJid}] partida encerrada (${reason}): ${m.solved} rodadas, ${m.totalCoins} moedas`);
 }
 
 // ---- Interface do módulo ----
@@ -199,11 +199,11 @@ async function start(ctx, session) {
   session.data = {
     roundSeq: 0, // rodadas sorteadas (inclui puladas)
     solved: 0, // rodadas concluídas com acerto = "sequência"
-    totalPoints: 0,
+    totalCoins: 0,
     hintsLeft: MAX_HINTS,
     skipsLeft: MAX_SKIPS,
     usedIds: new Set(), // palavras (respostas) já usadas nesta partida
-    scores: new Map(), // ranking da partida: userJid -> { user_id, user_name, points, wins }
+    scores: new Map(), // ranking da partida: userJid -> { user_id, user_name, coins, wins }
     round: null,
   };
 
@@ -280,32 +280,32 @@ async function onMessage(ctx, session) {
 
   // ---- Acerto ----
   // Tudo até o primeiro `await` é síncrono: round.closed funciona como trava. Dois acertos
-  // simultâneos só pontuam uma vez e só agendam UMA próxima rodada.
+  // simultâneos só geram uma recompensa e só agendam UMA próxima rodada.
   round.closed = true;
   session.clearTimer(round.timer);
 
-  const points = POINTS_PER_CORRECT;
+  const coins = COINS_PER_CORRECT;
   const number = jidToNumber(ctx.senderJid);
   const name = ctx.senderName || number;
 
   m.solved++;
-  m.totalPoints += points;
-  const entry = m.scores.get(ctx.senderJid) ?? { user_id: ctx.senderJid, user_name: name, points: 0, wins: 0 };
+  m.totalCoins += coins;
+  const entry = m.scores.get(ctx.senderJid) ?? { user_id: ctx.senderJid, user_name: name, coins: 0, wins: 0 };
   entry.user_name = name;
-  entry.points += points;
+  entry.coins += coins;
   entry.wins += 1;
   m.scores.set(ctx.senderJid, entry);
 
   try {
-    ctx.db.addWin(ctx.groupJid, 'gartic', ctx.senderJid, name);
+    ctx.db.addWin(ctx.groupJid, 'gartic', ctx.senderJid, name, { coins, xp: coins });
   } catch (e) {
-    log.error(`[${ctx.groupJid}] falha ao salvar pontos: ${errMsg(e)}`); // não impede o jogo
+    log.error(`[${ctx.groupJid}] falha ao salvar recompensas: ${errMsg(e)}`); // não impede o jogo
   }
 
   await ctx.transport.react(ctx.groupJid, ctx.key, EMOJI.correct);
   if (session.ended) return; // !parar durante o envio: o fim da partida já cuida da mensagem final
 
-  await say(ctx, `✅ @${number} acertou! A resposta era *${answerOf(round.entry)}*.\n🏅 +${ptsLabel(points)}`, [ctx.senderJid]);
+  await say(ctx, `✅ @${number} acertou! A resposta era *${answerOf(round.entry)}*.\n🪙 +${coinLabel(coins)} · ✨ +${coins} XP`, [ctx.senderJid]);
   if (session.ended) return;
   await sleep(PAUSE_MS);
   if (session.ended) return;

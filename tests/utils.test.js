@@ -1,6 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getLevelProgress, getLevelTitle } from '../src/core/utils.js';
 import { normalizeText, classifyGuess, levenshtein, buildMask } from '../src/games/gartic/utils.js';
+
+test('getLevelProgress calcula nível, XP parcial, percentual e barra de dez blocos', () => {
+  assert.deepEqual(getLevelProgress(0), {
+    level: 1,
+    currentLevelXp: 0,
+    nextLevelXp: 50,
+    progressPercent: 0,
+    progressBar: '▱▱▱▱▱▱▱▱▱▱',
+  });
+  assert.deepEqual(getLevelProgress(20), {
+    level: 1,
+    currentLevelXp: 20,
+    nextLevelXp: 50,
+    progressPercent: 40,
+    progressBar: '▰▰▰▰▱▱▱▱▱▱',
+  });
+  assert.equal(getLevelProgress(50).level, 2);
+  assert.equal(getLevelProgress(99).currentLevelXp, 49);
+  assert.throws(() => getLevelProgress(-1), RangeError);
+});
+
+test('getLevelTitle cobre as faixas de nível', () => {
+  assert.equal(getLevelTitle(2), 'Novato');
+  assert.equal(getLevelTitle(3), 'Curioso');
+  assert.equal(getLevelTitle(6), 'Veterano');
+  assert.equal(getLevelTitle(10), 'Viciado');
+  assert.equal(getLevelTitle(15), 'Lenda do Pisholau');
+});
 
 test('normalizeText: minúsculas, acentos, cedilha, espaços e pontuação', () => {
   assert.equal(normalizeText('  GELADEIRA  '), 'geladeira');

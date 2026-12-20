@@ -194,9 +194,8 @@ async function processGuess(ctx, session, raw) {
       if (guess === state.secret.norm) {
         state.over = true;
         clearInactivityTimers(session, state);
-        const points = MAX_TRIES + 1 - tries; // 1ª = 6 pts ... 6ª = 1 pt
         try {
-          await ctx.db?.addWin(ctx.groupJid, 'termo', ctx.senderJid, ctx.senderName);
+          await ctx.db?.addWin(ctx.groupJid, 'termo', ctx.senderJid, ctx.senderName, { coins: 10, xp: 10 });
         } catch (e) {
           log.error(`[${ctx.groupJid}] falha ao salvar vitória do termo: ${errMsg(e)}`);
         }
@@ -206,7 +205,7 @@ async function processGuess(ctx, session, raw) {
           session,
           render(state, '🎉 *ACERTOU!*') +
             `\n\n🏆 A palavra era *${secretName}*\n` +
-            `⭐ ${ctx.senderName ?? 'Jogador'} ganhou *${points}* ponto${points > 1 ? 's' : ''} (${tries}/${MAX_TRIES}).`,
+            `🪙 +10 moedas · ✨ +10 XP (${tries}/${MAX_TRIES}).`,
         );
         return;
       }

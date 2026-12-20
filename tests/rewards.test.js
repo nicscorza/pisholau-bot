@@ -1,0 +1,192 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createDatabase } from '../src/db/database.js';
+import { termoWords } from '../src/games/termoWords.js';
+
+process.env.GARTIC_TIME_SCALE = '0.001';
+process.env.BANDEIRA_TIME_SCALE = '0.001';
+
+const [{ forcaGame }, { termoGame }, { milhaoGame }, { garticGame }, { bandeiraGame }] = await Promise.all([
+  import('../src/games/forca.js'),
+  import('../src/games/termo.js'),
+  import('../src/games/milhao.js'),
+  import('../src/games/gartic/index.js'),
+  import('../src/games/bandeira.js'),
+]);
+
+const GROUP = 'rewards@g.us';
+const PLAYER = '5511999999999@s.whatsapp.net';
+
+function createSession(type, mode = 'solo') {
+  return {
+    groupJid: GROUP,
+    type,
+    mode,
+    ownerId: PLAYER,
+    data: null,
+    state: null,
+    ended: false,
+    setTimeout(fn, ms) {
+      return { fn, ms };
+    },
+    clearTimer() {},
+    end() {
+      if (this.ended) return null;
+      this.ended = true;
+      return this;
+    },
+  };
+}
+
+function createContext(db) {
+  const sent = [];
+  return {
+    sent,
+    ctx: {
+      db,
+      groupJid: GROUP,
+      senderJid: PLAYER,
+      senderName: 'Ana',
+      prefix: '!',
+      key: { remoteJid: GROUP, participant: PLAYER },
+      transport: {
+        sendText: async (_group, text, mentions = []) => sent.push({ type: 'text', text, mentions }),
+        sendImage: async (_group, _image, text, mentions = []) => sent.push({ type: 'image', text, mentions }),
+        react: async () => true,
+      },
+    },
+  };
+}
+
+function assertRewards(db, game, coins, xp = coins) {
+  const profile = db.getProfile(GROUP, PLAYER);
+  assert.equal(profile.coins, coins);
+  assert.equal(profile.xp, xp);
+  assert.equal(profile.wins[game], 1);
+}
+
+test('migra perfil antigo preservando moedas e inicializando XP', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'pisholau-migration-'));
+  const dbPath = path.join(directory, 'legacy.db');
+  const legacyDb = new Database(dbPath);
+  legacyDb.exec(`
+    CREATE TABLE user_profiles (
+      group_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      user_name TEXT,
+      coins INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (group_id, user_id)
+    );
+    INSERT INTO user_profiles (group_id, user_id, user_name, coins)
+    VALUES ('${GROUP}', '${PLAYER}', 'Ana', 37);
+  `);
+  legacyDb.close();
+
+  try {
+    const db = createDatabase(dbPath);
+    const profile = db.getProfile(GROUP, PLAYER);
+    assert.equal(profile.coins, 37);
+    assert.equal(profile.xp, 0);
+    db.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('addRewards soma moedas e XP independentemente e separa grupos', () => {
+  const db = createDatabase(':memory:');
+  db.addRewards(GROUP, PLAYER, { coins: 5, xp: 20 });
+  db.addRewards(GROUP, PLAYER, { coins: 3, xp: 10 });
+
+  assert.equal(db.getProfile(GROUP, PLAYER).coins, 8);
+  assert.equal(db.getProfile(GROUP, PLAYER).xp, 30);
+  assert.equal(db.getProfile('outro@g.us', PLAYER).coins, 0);
+  assert.throws(() => db.addRewards(GROUP, PLAYER, { coins: -1 }), RangeError);
+  db.close();
+});
+
+test('vitórias em Forca e Termo concedem 10 moedas e 10 XP', async () => {
+  const db = createDatabase(':memory:');
+  const { ctx, sent } = createContext(db);
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    const forca = createSession('forca');
+    await forcaGame.start(ctx, forca);
+    await forcaGame.handleGuess(ctx, forca, forca.state.word, true);
+    assertRewards(db, 'forca', 10);
+    assert.match(sent.at(-1).text, /🪙 \+10 moedas · ✨ \+10 XP/);
+    forca.end();
+
+    const termo = createSession('termo');
+    await termoGame.start(ctx, termo);
+    const answer = termoWords.find((word) => /^[a-z]{5}$/.test(
+      word.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
+    ));
+    await termoGame.onMessage({ ...ctx, text: answer }, termo);
+    assertRewards(db, 'termo', 20);
+    assert.match(sent.at(-1).text, /🪙 \+10 moedas · ✨ \+10 XP/);
+    termo.end();
+  } finally {
+    Math.random = originalRandom;
+    db.close();
+  }
+});
+
+test('vitória no Show do Milhão concede 10 moedas e 10 XP', async () => {
+  const db = createDatabase(':memory:');
+  const { ctx } = createContext(db);
+  const session = createSession('milhao');
+  const originalTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, ...args) => {
+    queueMicrotask(() => callback(...args));
+    return 0;
+  };
+  try {
+    await milhaoGame.start(ctx, session);
+    for (let question = 0; question < 16; question++) {
+      const state = session.data;
+      await milhaoGame.onMessage(
+        { ...ctx, text: String.fromCharCode(65 + state.question.correctIndex) },
+        session,
+      );
+    }
+    assertRewards(db, 'milhao', 10);
+  } finally {
+    globalThis.setTimeout = originalTimeout;
+    session.end();
+    db.close();
+  }
+});
+
+test('cada acerto em Gartic e Bandeiras concede 1 moeda e 1 XP', async () => {
+  const db = createDatabase(':memory:');
+  const { ctx, sent } = createContext(db);
+  try {
+    const gartic = createSession('gartic', 'coop');
+    await garticGame.start(ctx, gartic);
+    await garticGame.onMessage(
+      { ...ctx, text: gartic.data.round.entry.resposta, key: ctx.key },
+      gartic,
+    );
+    assertRewards(db, 'gartic', 1);
+    assert.match(sent.at(-2).text, /🪙 \+1 moeda · ✨ \+1 XP/);
+    gartic.end();
+
+    const bandeira = createSession('bandeira', 'coop');
+    await bandeiraGame.start(ctx, bandeira);
+    await bandeiraGame.onMessage(
+      { ...ctx, text: bandeira.data.round.entry.name, key: ctx.key },
+      bandeira,
+    );
+    assertRewards(db, 'bandeira', 2);
+    assert.match(sent.findLast(({ text }) => text?.includes('🪙 +1 moeda')).text, /🪙 \+1 moeda · ✨ \+1 XP/);
+    bandeira.end();
+  } finally {
+    db.close();
+  }
+});

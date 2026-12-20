@@ -35,6 +35,9 @@ export function createWhatsAppTransport(getSock) {
       if (mentions.length) message.mentions = mentions;
       await getSock().sendMessage(jid, message);
     },
+    async getProfilePictureUrl(jid) {
+      return getSock().profilePictureUrl(jid, 'image');
+    },
     async react(jid, key, emoji) {
       try {
         await getSock().sendMessage(jid, { react: { text: emoji, key } });
@@ -136,6 +139,9 @@ export async function connectToWhatsApp({
       groupJid,
       senderJid,
       senderName: msg.pushName || null,
+      mentionedJids: (normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.mentionedJid ?? [])
+        .map(normJid)
+        .filter(Boolean),
       text,
       key: msg.key,
       msg,

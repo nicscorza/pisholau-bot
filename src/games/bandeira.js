@@ -1,6 +1,6 @@
 // Adivinhe a Bandeira — MODO SOBREVIVÊNCIA (mesma mecânica do Gartic).
 // A partida só termina quando o tempo de uma rodada esgota sem acerto ou um admin usa !parar.
-// Recursos compartilhados pelo grupo: 3 dicas e 3 pulos. 1 ponto por acerto.
+// Recursos compartilhados pelo grupo: 3 dicas e 3 pulos. 1 moeda e 1 XP por acerto.
 //
 // Concorrência (tudo síncrono antes do primeiro `await`):
 //   • round.closed  -> trava da RODADA (acerto / pulo / timeout)
@@ -23,7 +23,7 @@ const PAUSE_MS = 800 * SCALE;
 const MAX_HINTS = 3; // por partida (grupo todo)
 const MAX_SKIPS = 3; // por partida (grupo todo)
 const MAX_HINT_LEVEL = 2; // por rodada: 1 = máscara + nº de letras, 2 = + 2 letras reveladas
-const POINTS_PER_CORRECT = 1;
+const COINS_PER_CORRECT = 1;
 const NEAR_COOLDOWN_MS = 3_000; // 1 reação "perto" por jogador a cada 3s
 const MAX_NEAR_REACTIONS = 20; // teto de reações "perto" por rodada
 const LOAD_TRIES = 3; // se o arquivo local de uma bandeira faltar, tenta outro país
@@ -42,7 +42,7 @@ const DEFAULT_MODE = 'medio';
 const emojiFlag = (code) =>
   String.fromCodePoint(...code.toUpperCase().split('').map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
 const answerOf = (c) => c.name.toUpperCase();
-const ptsLabel = (n) => `${n} ${plural(n, 'ponto', 'pontos')}`;
+const coinLabel = (n) => `${n} ${plural(n, 'moeda', 'moedas')}`;
 const resourcesLine = (m) => `💡 Dicas: ${m.hintsLeft}/${MAX_HINTS} · ⏭️ Pulos: ${m.skipsLeft}/${MAX_SKIPS}`;
 const say = (ctx, text, mentions) => ctx.transport.sendText(ctx.groupJid, text, mentions);
 
@@ -102,10 +102,10 @@ function reactNear(ctx, round) {
   );
 }
 
-/** Ranking da PARTIDA (só quem pontuou nesta partida). */
+/** Ranking da PARTIDA (só quem acertou nesta partida). */
 function matchRankingRows(match) {
   return [...match.scores.values()]
-    .sort((a, b) => b.points - a.points || b.wins - a.wins || String(a.user_name).localeCompare(String(b.user_name)))
+    .sort((a, b) => b.coins - a.coins || b.wins - a.wins || String(a.user_name).localeCompare(String(b.user_name)))
     .slice(0, 10);
 }
 
@@ -156,7 +156,7 @@ async function startRound(ctx, session) {
   const caption =
     `🚩 *BANDEIRA — Rodada ${round.id}* · 🔥 Sequência: *${m.solved}*\n` +
     `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
-    `${resourcesLine(m)}\n⭐ Cada acerto vale 1 ponto · digitem o nome do país no chat!`;
+    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem o nome do país no chat!`;
 
   try {
     if (buffer) {
@@ -214,7 +214,7 @@ async function finishMatch(ctx, session, reason) {
     '',
     m.scores.size
       ? formatRanking(matchRankingRows(m), '🏆 *Ranking final da partida*', null)
-      : '🏆 *Ranking final da partida*\n\nNinguém pontuou nesta partida.',
+      : '🏆 *Ranking final da partida*\n\nNinguém acertou nesta partida.',
     '',
     `📊 Rodadas sobrevividas: *${m.solved}*`,
   ];
@@ -228,7 +228,7 @@ async function finishMatch(ctx, session, reason) {
     }
   }
   await say(ctx, lines.join('\n').replace(/\n{3,}/g, '\n\n'));
-  log.info(`[${session.groupJid}] Bandeira encerrada (${reason}): ${m.solved} rodadas, ${m.totalPoints} pontos`);
+  log.info(`[${session.groupJid}] Bandeira encerrada (${reason}): ${m.solved} rodadas, ${m.totalCoins} moedas`);
 }
 
 // ---- Interface do módulo ----
@@ -243,11 +243,11 @@ async function start(ctx, session, args = []) {
     pool: countries.filter((c) => c.difficulty <= mode.level),
     roundSeq: 0,
     solved: 0,
-    totalPoints: 0,
+    totalCoins: 0,
     hintsLeft: MAX_HINTS,
     skipsLeft: MAX_SKIPS,
     usedCodes: new Set(),
-    scores: new Map(), // userJid -> { user_id, user_name, points, wins }
+    scores: new Map(), // userJid -> { user_id, user_name, coins, wins }
     round: null,
   };
 
@@ -317,22 +317,22 @@ async function onMessage(ctx, session) {
   round.closed = true;
   session.clearTimer(round.timer);
 
-  const points = POINTS_PER_CORRECT;
+  const coins = COINS_PER_CORRECT;
   const number = jidToNumber(ctx.senderJid);
   const name = ctx.senderName || number;
 
   m.solved++;
-  m.totalPoints += points;
-  const entry = m.scores.get(ctx.senderJid) ?? { user_id: ctx.senderJid, user_name: name, points: 0, wins: 0 };
+  m.totalCoins += coins;
+  const entry = m.scores.get(ctx.senderJid) ?? { user_id: ctx.senderJid, user_name: name, coins: 0, wins: 0 };
   entry.user_name = name;
-  entry.points += points;
+  entry.coins += coins;
   entry.wins += 1;
   m.scores.set(ctx.senderJid, entry);
 
   try {
-    await ctx.db?.addWin(ctx.groupJid, 'bandeira', ctx.senderJid, name);
+    await ctx.db?.addWin(ctx.groupJid, 'bandeira', ctx.senderJid, name, { coins, xp: coins });
   } catch (e) {
-    log.error(`[${ctx.groupJid}] falha ao salvar pontos: ${errMsg(e)}`); // não impede o jogo
+    log.error(`[${ctx.groupJid}] falha ao salvar recompensas: ${errMsg(e)}`); // não impede o jogo
   }
 
   await ctx.transport.react(ctx.groupJid, ctx.key, EMOJI.correct);
@@ -340,7 +340,7 @@ async function onMessage(ctx, session) {
 
   await say(
     ctx,
-    `✅ @${number} acertou! Era *${answerOf(round.entry)}* ${emojiFlag(round.entry.code)}.\n🏅 +${ptsLabel(points)}`,
+    `✅ @${number} acertou! Era *${answerOf(round.entry)}* ${emojiFlag(round.entry.code)}.\n🪙 +${coinLabel(coins)} · ✨ +${coins} XP`,
     [ctx.senderJid],
   );
   if (session.ended) return;

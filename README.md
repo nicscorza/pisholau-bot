@@ -39,6 +39,7 @@ As configurações de jogos também são independentes por grupo e podem ser alt
 - `!ajuda` — mostra os comandos e as instruções dos jogos. `!help` e `!menu` também funcionam.
 - `!ranking` — mostra o top 10 de cada jogo com registros.
 - `!ranking [jogo]` — mostra o top 10 de um jogo, por exemplo `!ranking termo` ou `!ranking bandeira`.
+- `!perfil` — mostra seu nível, XP, moedas e estatísticas por jogo; `!perfil @pessoa` consulta o perfil de alguém. `!profile` também funciona.
 - `!recorde` — mostra os recordes disponíveis.
 - `!recorde [jogo]` — consulta um recorde específico, por exemplo `!recorde gartic`.
 - `!ping` — informa o status e o tempo de atividade do bot.
@@ -47,7 +48,9 @@ As configurações de jogos também são independentes por grupo e podem ser alt
 
 Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`) e `milhao`. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira.
 
-Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. O SQLite cria as tabelas necessárias ao iniciar e migra `group_settings` para incluir as configurações por grupo. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
+Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Cada vitória em um jogo individual concede `10 moedas` e `10 XP`; cada acerto em Gartic ou Bandeiras concede `1 moeda` e `1 XP`. O saldo de moedas pode ser gasto futuramente na loja, enquanto o XP é acumulado e nunca diminui ao gastar moedas. A cada `50 XP`, o jogador sobe um nível; `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Perfis e recompensas são separados por grupo.
+
+O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adicionando os campos de moedas e XP sem zerar dados. Também migra `group_settings` para incluir as configurações por grupo. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
 
 ### Durante uma partida
 

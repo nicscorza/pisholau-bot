@@ -1,8 +1,20 @@
 // Router: interpreta comandos e despacha para o jogo certo.
 // Não conhece Baileys — recebe um `ctx` já montado pela camada de conexão (ou pelo mock):
 //   { transport, groupJid, senderJid, senderName, text, key, isGroup }
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { log, errMsg } from './logger.js';
-import { formatRanking, formatRecord } from './utils.js';
+import {
+  formatMention,
+  formatRanking,
+  formatRecord,
+  getLevelProgress,
+  getLevelTitle,
+  jidToNumber,
+  plural,
+} from './utils.js';
+
+const DEFAULT_AVATAR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets/default-avatar.png');
 
 export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs = 2000 }) {
   const byType = new Map(games.map((g) => [g.type, g]));
@@ -156,6 +168,56 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
         ),
       );
     },
+    async perfil(ctx) {
+      const userId = ctx.mentionedJids?.[0] ?? ctx.senderJid;
+      const profile = db.getProfile(ctx.groupJid, userId);
+      const name = profile.user_name || (userId === ctx.senderJid ? ctx.senderName : null) || jidToNumber(userId);
+      const level = getLevelProgress(profile.xp);
+      const gameStats = [
+        ['Forca', profile.wins.forca, 'vitórias'],
+        ['Termo', profile.wins.termo, 'vitórias'],
+        ['Show do Milhão', profile.wins.milhao, 'vitórias'],
+        ['Gartic', profile.wins.gartic, 'acertos'],
+        ['Bandeiras', profile.wins.bandeira, 'acertos'],
+      ];
+      const details = [
+        `*${name}*`,
+        `✨ *Nível ${level.level} — ${getLevelTitle(level.level)}*`,
+        `${level.progressBar} ${level.progressPercent}% • ${level.currentLevelXp}/${level.nextLevelXp} XP`,
+        `🪙 Moedas: ${profile.coins}`,
+        `🏆 Total de vitórias: ${profile.totalWins}`,
+        '*🎮 Resumo por jogo*',
+        ...gameStats.map(([game, count, label]) =>
+          `• ${game}: ${count} ${label === 'vitórias' ? plural(count, 'vitória', 'vitórias') : plural(count, 'acerto', 'acertos')}`,
+        ),
+      ];
+      const recordNames = { gartic: 'Gartic', bandeira: 'Bandeiras' };
+      const records = Object.entries(profile.records)
+        .filter(([, rounds]) => rounds > 0)
+        .map(([game, rounds]) => `${recordNames[game] ?? game}: ${rounds} ${rounds === 1 ? 'rodada' : 'rodadas'}`);
+      if (records.length) details.push('', `🎖️ Recordes do grupo: ${records.join(' · ')}`);
+      if (
+        profile.totalWins === 0 &&
+        profile.wins.gartic === 0 &&
+        profile.wins.bandeira === 0 &&
+        records.length === 0
+      ) {
+        details.push('', '🎮 Ainda não há partidas registradas. Que tal começar a jogar?');
+      }
+      const message = formatMention(userId, details.join('\n'), '👤 Perfil');
+      let avatar = DEFAULT_AVATAR;
+      try {
+        const pictureUrl = await ctx.transport.getProfilePictureUrl?.(userId);
+        if (pictureUrl) {
+          const response = await fetch(pictureUrl);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          avatar = Buffer.from(await response.arrayBuffer());
+        }
+      } catch {
+        log.warn(`[${ctx.groupJid}] foto de perfil indisponível; usando avatar padrão.`);
+      }
+      await ctx.transport.sendImage(ctx.groupJid, avatar, message.text, message.mentions);
+    },
     async recorde(ctx, args = []) {
       const requestedGame = args.join(' ').trim();
       if (!recordGames.length) {
@@ -262,6 +324,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
           `• ${ctx.prefix}parar — encerra a partida (iniciador em individuais; admins nos demais)\n\n` +
           `*📊 Ranking & Estatísticas*\n` +
           `• ${ctx.prefix}ranking [jogo] — top 10 por jogo; acertos em Gartic/Bandeiras, vitórias nos demais\n` +
+          `• ${ctx.prefix}perfil [@pessoa] — consulta seu perfil ou o de uma pessoa mencionada\n` +
           `• ${ctx.prefix}recorde [jogo] — recordes de ${recordGameNames}\n\n` +
           `*⚙️ Utilidades*\n` +
           `• ${ctx.prefix}prefixo [novo] — consulta ou altera o prefixo (alteração só por admins do grupo)\n` +
@@ -283,6 +346,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   // Aliases de !ajuda
   globalCommands.help = globalCommands.ajuda;
   globalCommands.menu = globalCommands.ajuda;
+  globalCommands.profile = globalCommands.perfil;
 
   async function handleCommand(ctx, text) {
     const [raw = '', ...args] = text.slice(ctx.prefix.length).trim().split(/\s+/);

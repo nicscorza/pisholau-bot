@@ -22,6 +22,15 @@ CREATE TABLE IF NOT EXISTS game_records (
   PRIMARY KEY (group_id, game_id)
 );
 
+CREATE TABLE IF NOT EXISTS user_profiles (
+  group_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  user_name TEXT,
+  coins INTEGER NOT NULL DEFAULT 0,
+  xp INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (group_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS group_settings (
   chat_id TEXT PRIMARY KEY,
   prefix TEXT NOT NULL,
@@ -38,6 +47,14 @@ export function createDatabase(dbPath) {
   db.pragma('journal_mode = WAL');
   db.exec(SCHEMA);
 
+  const profileColumns = new Set(db.pragma('table_info(user_profiles)').map((column) => column.name));
+  if (!profileColumns.has('coins')) {
+    db.exec('ALTER TABLE user_profiles ADD COLUMN coins INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!profileColumns.has('xp')) {
+    db.exec('ALTER TABLE user_profiles ADD COLUMN xp INTEGER NOT NULL DEFAULT 0');
+  }
+
   const groupSettingsColumns = new Set(db.pragma('table_info(group_settings)').map((column) => column.name));
   if (!groupSettingsColumns.has('allow_individual')) {
     db.exec('ALTER TABLE group_settings ADD COLUMN allow_individual INTEGER NOT NULL DEFAULT 1');
@@ -52,6 +69,53 @@ export function createDatabase(dbPath) {
     ON CONFLICT(group_id, game_id, user_id) DO UPDATE SET
       wins = wins + 1,
       user_name = COALESCE(excluded.user_name, user_name)
+  `);
+  const upsertProfile = db.prepare(`
+    INSERT INTO user_profiles (group_id, user_id, user_name)
+    VALUES (@groupId, @userId, @userName)
+    ON CONFLICT(group_id, user_id) DO UPDATE SET
+      user_name = COALESCE(excluded.user_name, user_profiles.user_name)
+  `);
+  const addRewardsStmt = db.prepare(`
+    INSERT INTO user_profiles (group_id, user_id, coins, xp)
+    VALUES (@groupId, @userId, @coins, @xp)
+    ON CONFLICT(group_id, user_id) DO UPDATE SET
+      coins = user_profiles.coins + excluded.coins,
+      xp = user_profiles.xp + excluded.xp
+  `);
+  function normalizeRewards(rewards = {}) {
+    if (!rewards || typeof rewards !== 'object' || Array.isArray(rewards)) {
+      throw new TypeError('rewards deve ser um objeto com moedas e XP');
+    }
+    const coins = rewards.coins ?? 0;
+    const xp = rewards.xp ?? 0;
+    if (!Number.isSafeInteger(coins) || coins < 0 || !Number.isSafeInteger(xp) || xp < 0) {
+      throw new RangeError('moedas e XP devem ser inteiros não negativos');
+    }
+    return { coins, xp };
+  }
+  const addWinAndProfile = db.transaction((groupId, gameId, userId, userName, rewards) => {
+    addWin.run({ groupId, gameId, userId, userName: userName ?? null });
+    upsertProfile.run({ groupId, userId, userName: userName ?? null });
+    if (rewards) {
+      addRewardsStmt.run({ groupId, userId, ...rewards });
+    }
+  });
+  const getProfileStmt = db.prepare(`
+    SELECT game_id, SUM(wins) AS wins, MAX(user_name) AS user_name
+    FROM game_wins
+    WHERE group_id = ? AND user_id = ?
+    GROUP BY game_id
+  `);
+  const getUserProfileStmt = db.prepare(`
+    SELECT user_name, coins, xp
+    FROM user_profiles
+    WHERE group_id = ? AND user_id = ?
+  `);
+  const getProfileRecordsStmt = db.prepare(`
+    SELECT game_id, best_rounds
+    FROM game_records
+    WHERE group_id = ?
   `);
 
   const gameRanking = db.prepare(`
@@ -123,8 +187,40 @@ export function createDatabase(dbPath) {
   }
 
   return {
-    addWin(groupId, gameId, userId, userName) {
-      addWin.run({ groupId, gameId, userId, userName: userName ?? null });
+    addWin(groupId, gameId, userId, userName, reward = null) {
+      const rewards = reward === null ? null : normalizeRewards(reward);
+      addWinAndProfile(groupId, gameId, userId, userName, rewards);
+    },
+    addRewards(groupId, userId, rewards) {
+      addRewardsStmt.run({ groupId, userId, ...normalizeRewards(rewards) });
+    },
+    getProfile(groupId, userId) {
+      const profile = getUserProfileStmt.get(groupId, userId);
+      const rows = getProfileStmt.all(groupId, userId);
+      const wins = {
+        gartic: 0,
+        bandeira: 0,
+        forca: 0,
+        termo: 0,
+        milhao: 0,
+      };
+      let userName = profile?.user_name ?? null;
+      for (const row of rows) {
+        if (Object.hasOwn(wins, row.game_id)) wins[row.game_id] = row.wins;
+        userName ??= row.user_name;
+      }
+      const records = Object.fromEntries(
+        getProfileRecordsStmt.all(groupId).map(({ game_id, best_rounds }) => [game_id, best_rounds]),
+      );
+      return {
+        user_id: userId,
+        user_name: userName,
+        coins: profile?.coins ?? 0,
+        xp: profile?.xp ?? 0,
+        wins,
+        totalWins: wins.forca + wins.termo + wins.milhao,
+        records,
+      };
     },
     getRanking(groupId, gameId = null, limit = 10) {
       return gameId

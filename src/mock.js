@@ -26,6 +26,9 @@ const transport = {
   async sendImage(_jid, filePath, caption) {
     out(`🖼️  [imagem: ${filePath}]\n${caption}`);
   },
+  async getProfilePictureUrl() {
+    return null;
+  },
   async react(_jid, key, emoji) {
     out(`↳ reação ${emoji} na mensagem #${key.id}`);
     return true;
