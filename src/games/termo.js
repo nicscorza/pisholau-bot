@@ -69,6 +69,7 @@ async function say(ctx, text) {
 
 export const termoGame = {
   type: 'termo',
+  mode: 'solo',
   name: 'Termo',
   rankingLabels: ['vitória', 'vitórias'],
   description: 'Adivinhe a palavra de 5 letras em 6 tentativas',
@@ -90,7 +91,7 @@ export const termoGame = {
     await say(
       ctx,
       `🟩 *TERMO* 🟨\n\n` +
-        `Descubra a palavra de *5 letras* em *${MAX_TRIES} tentativas* (todo o grupo joga junto).\n` +
+        `Descubra a palavra de *5 letras* em *${MAX_TRIES} tentativas*. Só quem iniciou a partida pode jogar.\n` +
         `Para chutar, *responda a uma mensagem minha* com a palavra ou use *${ctx.prefix ?? '!'}chute <palavra>*.\n\n` +
         `${GREEN} letra certa no lugar certo\n${YELLOW} letra existe, mas em outro lugar\n${BLACK} letra não existe (ou já usada)\n\n` +
         `Use *${ctx.prefix ?? '!'}parar* para encerrar (admins).`,

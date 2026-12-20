@@ -185,6 +185,7 @@ function starterOnly(ctx, state) {
 
 export const milhaoGame = {
   type: 'milhao',
+  mode: 'solo',
   name: 'Show do Milhão',
   rankingLabels: ['vitória', 'vitórias'],
   description: 'Responda 16 perguntas e tente ganhar R$ 1.000.000.',

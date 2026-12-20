@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS game_records (
 
 CREATE TABLE IF NOT EXISTS group_settings (
   chat_id TEXT PRIMARY KEY,
-  prefix TEXT NOT NULL
+  prefix TEXT NOT NULL,
+  allow_individual INTEGER NOT NULL DEFAULT 1,
+  coop_admin_only INTEGER NOT NULL DEFAULT 0
 );
 `;
 
@@ -35,6 +37,14 @@ export function createDatabase(dbPath) {
   const db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
   db.exec(SCHEMA);
+
+  const groupSettingsColumns = new Set(db.pragma('table_info(group_settings)').map((column) => column.name));
+  if (!groupSettingsColumns.has('allow_individual')) {
+    db.exec('ALTER TABLE group_settings ADD COLUMN allow_individual INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!groupSettingsColumns.has('coop_admin_only')) {
+    db.exec('ALTER TABLE group_settings ADD COLUMN coop_admin_only INTEGER NOT NULL DEFAULT 0');
+  }
 
   const addWin = db.prepare(`
     INSERT INTO game_wins (group_id, game_id, user_id, user_name, wins)
@@ -70,11 +80,16 @@ export function createDatabase(dbPath) {
       updated_at = CASE WHEN excluded.best_rounds > best_rounds THEN excluded.updated_at ELSE updated_at END,
       best_rounds = MAX(best_rounds, excluded.best_rounds)
   `);
-  const getGroupPrefixStmt = db.prepare('SELECT prefix FROM group_settings WHERE chat_id = ?');
-  const setGroupPrefixStmt = db.prepare(`
-    INSERT INTO group_settings (chat_id, prefix)
-    VALUES (?, ?)
-    ON CONFLICT(chat_id) DO UPDATE SET prefix = excluded.prefix
+  const getGroupSettingsStmt = db.prepare(
+    'SELECT prefix, allow_individual, coop_admin_only FROM group_settings WHERE chat_id = ?',
+  );
+  const setGroupSettingsStmt = db.prepare(`
+    INSERT INTO group_settings (chat_id, prefix, allow_individual, coop_admin_only)
+    VALUES (@chatId, @prefix, @allowIndividual, @coopAdminOnly)
+    ON CONFLICT(chat_id) DO UPDATE SET
+      prefix = excluded.prefix,
+      allow_individual = excluded.allow_individual,
+      coop_admin_only = excluded.coop_admin_only
   `);
   const groupPrefixCache = new Map();
 
@@ -90,6 +105,22 @@ export function createDatabase(dbPath) {
       newRoundsRecord: rounds > prevRounds,
     };
   });
+
+  function setGroupSettings(chatId, settings, defaultPrefix = '!') {
+    const current = getGroupSettingsStmt.get(chatId) ?? {
+      prefix: null,
+      allow_individual: 1,
+      coop_admin_only: 0,
+    };
+    const prefix = settings.prefix ?? current.prefix ?? defaultPrefix;
+    setGroupSettingsStmt.run({
+      chatId,
+      prefix,
+      allowIndividual: settings.allow_individual ?? current.allow_individual,
+      coopAdminOnly: settings.coop_admin_only ?? current.coop_admin_only,
+    });
+    groupPrefixCache.set(chatId, prefix);
+  }
 
   return {
     addWin(groupId, gameId, userId, userName) {
@@ -109,13 +140,22 @@ export function createDatabase(dbPath) {
     },
     getGroupPrefix(chatId) {
       if (groupPrefixCache.has(chatId)) return groupPrefixCache.get(chatId);
-      const prefix = getGroupPrefixStmt.get(chatId)?.prefix ?? null;
+      const prefix = getGroupSettingsStmt.get(chatId)?.prefix ?? null;
       groupPrefixCache.set(chatId, prefix);
       return prefix;
     },
     setGroupPrefix(chatId, prefix) {
-      setGroupPrefixStmt.run(chatId, prefix);
-      groupPrefixCache.set(chatId, prefix);
+      setGroupSettings(chatId, { prefix });
+    },
+    getGroupSettings(chatId) {
+      return getGroupSettingsStmt.get(chatId) ?? {
+        prefix: null,
+        allow_individual: 1,
+        coop_admin_only: 0,
+      };
+    },
+    setGroupSettings(chatId, settings, defaultPrefix = '!') {
+      setGroupSettings(chatId, settings, defaultPrefix);
     },
     close() {
       db.close();

@@ -4,17 +4,34 @@ O Pisholau é um bot de minigames em português para o WhatsApp. Ele funciona em
 
 ## Jogos disponíveis
 
+### Cooperativos
+
+Todos podem participar das partidas, exceto quando administradores restringem o início a admins.
+
 | Jogo | Como começar | Descrição |
 | --- | --- | --- |
 | Gartic | `!gartic` | Adivinhe os desenhos antes que o tempo acabe. |
+| Adivinhe a Bandeira | `!bandeira` ou `!flag` | Acerte as bandeiras no modo sobrevivência. |
+
+### Individuais
+
+Cada partida individual é controlada por quem a iniciou; somente essa pessoa pode jogar.
+
+| Jogo | Como começar | Descrição |
+| --- | --- | --- |
 | Forca | `!forca` | Descubra a palavra letra por letra. |
 | Termo | `!termo` | Adivinhe uma palavra de cinco letras em até seis tentativas. |
-| Adivinhe a Bandeira | `!bandeira` ou `!flag` | Acerte as bandeiras no modo sobrevivência. |
 | Show do Milhão | `!milhao`, `!show` ou `!showdomilhao` | Responda às perguntas e tente ganhar R$ 1.000.000. |
 
 ## Comandos
 
 Os comandos começam com `!` por padrão. A variável `PREFIX` no `.env` define o prefixo padrão, usado também em conversas privadas. Em grupos, administradores podem consultar ou alterar o prefixo daquele grupo com `!prefixo` e `!prefixo <novo>`; o novo prefixo deve ter 1 ou 2 caracteres, sem espaços. Essa alteração não afeta outros grupos nem conversas privadas.
+
+As configurações de jogos também são independentes por grupo e podem ser alteradas somente por admins:
+
+- `!config` — mostra o prefixo, se os jogos individuais estão ligados e quem pode iniciar jogos cooperativos.
+- `!individuais on` / `!individuais off` — permite ou bloqueia o início de novas partidas individuais. Partidas em andamento não são afetadas.
+- `!coop admin` / `!coop todos` — restringe o início de partidas cooperativas a admins ou libera para todos.
 
 ### Comandos principais
 
@@ -26,18 +43,18 @@ Os comandos começam com `!` por padrão. A variável `PREFIX` no `.env` define 
 - `!recorde [jogo]` — consulta um recorde específico, por exemplo `!recorde gartic`.
 - `!ping` — informa o status e o tempo de atividade do bot.
 - `!prefixo` — mostra o prefixo atual do grupo e como alterá-lo; `!prefixo <novo>` altera o prefixo (somente administradores).
-- `!parar` — encerra a partida; em grupos, somente administradores podem usar este comando.
+- `!parar` — encerra a partida; em individuais, pode ser usado por quem iniciou ou por um admin; nas cooperativas, somente admins.
 
 Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`) e `milhao`. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira.
 
-Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. O SQLite cria as tabelas necessárias ao iniciar. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
+Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. O SQLite cria as tabelas necessárias ao iniciar e migra `group_settings` para incluir as configurações por grupo. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
 
 ### Durante uma partida
 
 - `!dica` e `!pular` estão disponíveis nos jogos que as oferecem.
 - No Termo, responda a uma mensagem do bot com uma palavra de cinco letras ou use `!chute [palavra]` (ou `!t [palavra]`).
 - No Show do Milhão, `!cartas`, `!placas`, `!universitarios` e `!pular` são opções de jogo.
-- Gartic e Termo aceitam palpites enviados como mensagens comuns; no Termo, responda à mensagem do bot.
+- Gartic e Bandeira aceitam palpites enviados como mensagens comuns. Nos jogos individuais, somente quem iniciou a partida pode enviar palpites ou tentativas.
 
 Consulte `!ajuda` no chat para ver as instruções atualizadas.
 

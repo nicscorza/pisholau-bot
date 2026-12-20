@@ -327,6 +327,7 @@ async function onStop(ctx, session) {
 
 export const garticGame = {
   type: 'gartic',
+  mode: 'coop',
   name: 'Gartic',
   rankingLabels: ['acerto', 'acertos'],
   supportsRecord: true,

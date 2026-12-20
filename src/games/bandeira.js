@@ -364,6 +364,7 @@ async function onStop(ctx, session) {
 
 export const bandeiraGame = {
   type: 'bandeira',
+  mode: 'coop',
   name: 'Adivinhe a Bandeira',
   rankingLabels: ['acerto', 'acertos'],
   supportsRecord: true,

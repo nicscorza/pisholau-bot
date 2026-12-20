@@ -52,6 +52,19 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   }
 
   const say = (ctx, text) => ctx.transport.sendText(ctx.groupJid, text);
+  const isAdmin = async (ctx) => (ctx.isAdmin ? ctx.isAdmin() : false);
+  const gameSections = (ctx) => {
+    const render = (mode) => games
+      .filter((game) => game.mode === mode)
+      .map((game) => `• ${ctx.prefix}${game.startCommands[0]} — ${game.description}`)
+      .join('\n') || '• Nenhum jogo disponível';
+    return `*🤝 Cooperativos*\n${render('coop')}\n\n*👤 Individuais*\n${render('solo')}`;
+  };
+  const configurationCommands = (prefix) =>
+    `*⚙️ Configuração do grupo* (alterações por admins)\n` +
+    `• ${prefix}config — mostra as configurações atuais\n` +
+    `• ${prefix}individuais on/off — permite ou bloqueia novos jogos individuais\n` +
+    `• ${prefix}coop admin/todos — restringe jogos cooperativos a admins ou libera para todos`;
 
   /** 98765 -> "1d 3h 26min 5s"; unidades zeradas são omitidas (mínimo "0s"). */
   function formatUptime(totalSeconds) {
@@ -101,8 +114,17 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   // ---- Comandos globais ----
   const globalCommands = {
     async jogos(ctx) {
-      const lines = games.map((g) => `• *${g.name}* — ${g.description} (${ctx.prefix}${g.startCommands[0]})`);
-      await say(ctx, `🎮 *Jogos disponíveis no Pisholau*\n\n${lines.join('\n')}`);
+      const render = (mode) => games
+        .filter((game) => game.mode === mode)
+        .map((game) => `• *${game.name}* — ${game.description} (${ctx.prefix}${game.startCommands[0]})`)
+        .join('\n') || '• Nenhum jogo disponível';
+      await say(
+        ctx,
+        `🎮 *Jogos disponíveis no Pisholau*\n\n` +
+          `*🤝 Cooperativos*\n${render('coop')}\n\n` +
+          `*👤 Individuais*\n${render('solo')}\n\n` +
+          `${configurationCommands(ctx.prefix)}`,
+      );
     },
     async ranking(ctx, args = []) {
       const requestedGame = args.join(' ').trim();
@@ -159,8 +181,9 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       const session = gameManager.get(ctx.groupJid);
       if (!session) return say(ctx, 'Não há nenhuma partida em andamento. 🙂');
 
-      // Só admins do grupo podem encerrar (ctx.isAdmin é fornecido pela conexão/mock).
-      const allowed = ctx.isAdmin ? await ctx.isAdmin() : false;
+      const allowed = session.mode === 'solo' && session.ownerId === ctx.senderJid
+        ? true
+        : await isAdmin(ctx);
       if (!allowed) return say(ctx, '🔒 Só admins do grupo podem encerrar a partida.');
 
       const game = byType.get(session.type);
@@ -194,22 +217,55 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       db.setGroupPrefix(ctx.groupJid, newPrefix);
       await say(ctx, `✅ Prefixo deste grupo alterado para *${newPrefix}*.`);
     },
+    async config(ctx) {
+      const settings = ctx.groupSettings;
+      await say(
+        ctx,
+        `⚙️ *Configurações deste grupo*\n` +
+          `🔤 Prefixo: *${ctx.prefix}*\n` +
+          `👤 Jogos individuais: *${settings.allow_individual ? 'ligados' : 'desligados'}*\n` +
+          `🤝 Jogos cooperativos: *${settings.coop_admin_only ? 'somente admins' : 'todos'}*`,
+      );
+    },
+    async individuais(ctx, args = []) {
+      if (!ctx.isGroup) return say(ctx, '🔒 Esta configuração só pode ser alterada em um grupo.');
+      if (!(await isAdmin(ctx))) return say(ctx, '🔒 Apenas administradores do grupo podem alterar as configurações.');
+      const value = args[0]?.toLowerCase();
+      if (!['on', 'off'].includes(value)) {
+        return say(ctx, `Use *${ctx.prefix}individuais on* ou *${ctx.prefix}individuais off*.`);
+      }
+      db.setGroupSettings(ctx.groupJid, { allow_individual: value === 'on' ? 1 : 0 }, ctx.prefix);
+      await say(ctx, `✅ Novos jogos individuais ${value === 'on' ? 'ativados' : 'desativados'} neste grupo.`);
+    },
+    async coop(ctx, args = []) {
+      if (!ctx.isGroup) return say(ctx, '🔒 Esta configuração só pode ser alterada em um grupo.');
+      if (!(await isAdmin(ctx))) return say(ctx, '🔒 Apenas administradores do grupo podem alterar as configurações.');
+      const value = args[0]?.toLowerCase();
+      if (!['admin', 'todos'].includes(value)) {
+        return say(ctx, `Use *${ctx.prefix}coop admin* ou *${ctx.prefix}coop todos*.`);
+      }
+      db.setGroupSettings(ctx.groupJid, { coop_admin_only: value === 'admin' ? 1 : 0 }, ctx.prefix);
+      await say(
+        ctx,
+        `✅ Jogos cooperativos ${value === 'admin' ? 'restritos a admins' : 'liberados para todos'} neste grupo.`,
+      );
+    },
     async ajuda(ctx) {
-      const jogos = games.map((g) => `• ${ctx.prefix}${g.startCommands[0]} — ${g.description}`).join('\n');
       const recordGameNames = recordGames.map((g) => g.name).join(' e ') || 'nenhum jogo no momento';
       await say(
         ctx,
         `📖 *Ajuda do Pisholau*\n\n` +
-          `*🎮 Jogos*\n${jogos}\n\n` +
+          `*🎮 Jogos*\n${gameSections(ctx)}\n\n` +
           `*🕹️ Durante a partida*\n` +
           `• ${ctx.prefix}dica — pede a próxima dica\n` +
           `• ${ctx.prefix}pular — pula a rodada\n` +
-          `• ${ctx.prefix}parar — encerra a partida (só admins)\n\n` +
+          `• ${ctx.prefix}parar — encerra a partida (iniciador em individuais; admins nos demais)\n\n` +
           `*📊 Ranking & Estatísticas*\n` +
           `• ${ctx.prefix}ranking [jogo] — top 10 por jogo; acertos em Gartic/Bandeiras, vitórias nos demais\n` +
           `• ${ctx.prefix}recorde [jogo] — recordes de ${recordGameNames}\n\n` +
           `*⚙️ Utilidades*\n` +
           `• ${ctx.prefix}prefixo [novo] — consulta ou altera o prefixo (alteração só por admins do grupo)\n` +
+          `${configurationCommands(ctx.prefix)}\n` +
           `• ${ctx.prefix}ping — status do bot\n` +
           `• ${ctx.prefix}id — mostra o ID deste chat\n` +
           `• ${ctx.prefix}ajuda (${ctx.prefix}help / ${ctx.prefix}menu) — esta mensagem`,
@@ -241,21 +297,35 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
 
     // !parar tem comportamento proprio em alguns jogos (ex.: o Show do Milhao permite
     // que o jogador da partida pare sem precisar de privilegios de admin).
-    if (cmd === 'parar' && activeNow && inGame?.type === activeNow.type) {
-      return inGame.onCommand(ctx, cmd, activeNow, args);
+    if (cmd === 'parar' && activeNow) {
+      const game = byType.get(activeNow.type);
+      const allowed = activeNow.mode === 'solo' && activeNow.ownerId === ctx.senderJid
+        ? true
+        : await isAdmin(ctx);
+      if (!allowed) {
+        return say(
+          ctx,
+          activeNow.mode === 'solo'
+            ? '🔒 Só quem iniciou a partida ou um admin do grupo pode encerrá-la.'
+            : '🔒 Só admins do grupo podem encerrar a partida.',
+        );
+      }
+      if (game?.onStop) return game.onStop(ctx, activeNow);
+      activeNow.end();
+      return say(ctx, '🛑 Partida encerrada.');
     }
 
     if (!global && !startGame && !inGame) {
-    // Permite palpitar usando "!palavra" (útil para testar no próprio número com ALLOW_SELF_COMMANDS)
-     const active = gameManager.get(ctx.groupJid);
-     if (active) {
-      const guessText = text.slice(ctx.prefix.length).trim();
-       if (guessText) {
-        await byType.get(active.type)?.onMessage?.({ ...ctx, text: guessText }, active);
+      // Permite palpitar usando "!palavra" (útil para testar no próprio número com ALLOW_SELF_COMMANDS)
+      const active = gameManager.get(ctx.groupJid);
+      if (active && (active.mode !== 'solo' || active.ownerId === ctx.senderJid)) {
+        const guessText = text.slice(ctx.prefix.length).trim();
+        if (guessText) {
+          await byType.get(active.type)?.onMessage?.({ ...ctx, text: guessText }, active);
+        }
+      }
+      return;
     }
-  }
-  return;
-}
     if (rateLimited(ctx)) return;
 
     if (global) return global(ctx, args);
@@ -264,11 +334,20 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
 
     // Comando que inicia partida (ex.: !gartic)
     if (startGame) {
+      const settings = ctx.groupSettings;
+      if (ctx.isGroup && startGame.mode === 'solo' && !settings.allow_individual) {
+        return say(ctx, '🚫 Os jogos individuais estão desativados neste grupo.');
+      }
+      if (ctx.isGroup && startGame.mode === 'coop' && settings.coop_admin_only && !(await isAdmin(ctx))) {
+        return say(ctx, '🔒 Apenas admins podem iniciar jogos cooperativos neste grupo.');
+      }
       if (active) {
         const name = byType.get(active.type)?.name ?? active.type;
         return say(ctx, `⚠️ Já existe uma partida de *${name}* em andamento. Use *${ctx.prefix}parar* para encerrar.`);
       }
       const session = gameManager.create(ctx.groupJid, startGame.type);
+      session.mode = startGame.mode;
+      if (startGame.mode === 'solo') session.ownerId = ctx.senderJid;
       try {
         await startGame.start(ctx, session, args);
       } catch (e) {
@@ -283,6 +362,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     if (!active || active.type !== inGame.type) {
       return say(ctx, `Não há partida de *${inGame.name}* em andamento. Use *${ctx.prefix}${inGame.startCommands[0]}* para começar.`);
     }
+    if (active.mode === 'solo' && active.ownerId !== ctx.senderJid) return;
     await inGame.onCommand(ctx, cmd, active, args);
   }
 
@@ -293,7 +373,10 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       // if (!rawCtx.isGroup) return; // v1: apenas grupos
       const activePrefix =
         rawCtx.isGroup ? db.getGroupPrefix(rawCtx.groupJid) ?? prefix : prefix;
-      const ctx = { ...rawCtx, db, gameManager, prefix: activePrefix, startedAt };
+      const groupSettings = rawCtx.isGroup
+        ? db.getGroupSettings(rawCtx.groupJid)
+        : { prefix: null, allow_individual: 1, coop_admin_only: 0 };
+      const ctx = { ...rawCtx, db, gameManager, prefix: activePrefix, groupSettings, startedAt };
       const text = (ctx.text ?? '').trim();
       if (!text) return;
 
@@ -301,7 +384,9 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
 
       // Mensagem comum: se há partida ativa, é um possível palpite.
       const session = gameManager.get(ctx.groupJid);
-      if (session) await byType.get(session.type)?.onMessage?.(ctx, session);
+      if (session && (session.mode !== 'solo' || session.ownerId === ctx.senderJid)) {
+        await byType.get(session.type)?.onMessage?.(ctx, session);
+      }
 
       // No PV, apresenta-se uma vez por contato a cada hora; comandos seguem o fluxo normal.
       if (!ctx.isGroup) await introduceInPrivate(ctx);

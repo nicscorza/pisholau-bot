@@ -82,6 +82,7 @@ async function saveWin(ctx, name) {
 
 export const forcaGame = {
   type: 'forca',
+  mode: 'solo',
   name: 'Forca',
   rankingLabels: ['vitória', 'vitórias'],
   description: 'Adivinhe a palavra letra por letra com imagens do boneco.',
@@ -102,7 +103,7 @@ export const forcaGame = {
 
     const caption =
       buildCaption(session.state, '🎮 *Jogo da Forca iniciado!*') +
-      `\n\nEnvie *1 letra* para tentar, ou digite a *palavra inteira* para arriscar.`;
+      `\n\nSó quem iniciou a partida pode jogar. Envie *1 letra* para tentar, ou digite a *palavra inteira* para arriscar.`;
 
     await ctx.transport.sendImage(ctx.groupJid, getImage('stage_0'), caption);
   },
