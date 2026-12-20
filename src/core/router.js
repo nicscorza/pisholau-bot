@@ -13,6 +13,7 @@ import {
   jidToNumber,
   plural,
 } from './utils.js';
+import { generateProfileCard } from '../utils/profileCard.js';
 
 const DEFAULT_AVATAR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets/default-avatar.png');
 
@@ -205,18 +206,29 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
         details.push('', '🎮 Ainda não há partidas registradas. Que tal começar a jogar?');
       }
       const message = formatMention(userId, details.join('\n'), '👤 Perfil');
-      let avatar = DEFAULT_AVATAR;
+      let avatarBufferOrUrl = DEFAULT_AVATAR;
       try {
         const pictureUrl = await ctx.transport.getProfilePictureUrl?.(userId);
-        if (pictureUrl) {
-          const response = await fetch(pictureUrl);
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          avatar = Buffer.from(await response.arrayBuffer());
-        }
+        if (pictureUrl) avatarBufferOrUrl = pictureUrl;
       } catch {
         log.warn(`[${ctx.groupJid}] foto de perfil indisponível; usando avatar padrão.`);
       }
-      await ctx.transport.sendImage(ctx.groupJid, avatar, message.text, message.mentions);
+      try {
+        const card = await generateProfileCard({
+          name,
+          avatarBufferOrUrl,
+          level: level.level,
+          title: getLevelTitle(level.level),
+          xp: profile.xp,
+          xpPercent: level.progressPercent,
+          coins: profile.coins,
+          wins: profile.totalWins,
+        });
+        await ctx.transport.sendImage(ctx.groupJid, card, message.text, message.mentions);
+      } catch (error) {
+        log.warn(`[${ctx.groupJid}] falha ao gerar card do perfil; usando avatar padrão (${errMsg(error)}).`);
+        await ctx.transport.sendImage(ctx.groupJid, DEFAULT_AVATAR, message.text, message.mentions);
+      }
     },
     async recorde(ctx, args = []) {
       const requestedGame = args.join(' ').trim();

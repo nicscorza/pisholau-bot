@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { loadImage } from '@napi-rs/canvas';
 import { createDatabase } from '../src/db/database.js';
 import { GameManager } from '../src/core/gameManager.js';
 import { createRouter } from '../src/core/router.js';
 import { games } from '../src/games/index.js';
+import { generateProfileCard } from '../src/utils/profileCard.js';
 
 const GROUP = 'perfil@g.us';
 const OWNER = '5511999999999@s.whatsapp.net';
@@ -97,9 +100,30 @@ test('perfil mostra nível, XP, moedas e recordes do grupo', async () => {
   db.close();
 });
 
-test('perfil envia a foto buscada e mantém a legenda com menção', async () => {
+test('perfil gera PNG válido com avatar e usa o avatar padrão no fallback', async () => {
+  const avatar = await readFile(new URL('../src/assets/default-avatar.png', import.meta.url));
+  const options = {
+    name: 'Ana',
+    level: 2,
+    title: 'Novato',
+    xp: 70,
+    xpPercent: 40,
+    coins: 12,
+    wins: 3,
+  };
+  for (const avatarBufferOrUrl of [avatar, Buffer.from('imagem inválida')]) {
+    const card = await generateProfileCard({ ...options, avatarBufferOrUrl });
+    assert.ok(Buffer.isBuffer(card));
+    assert.deepEqual([...card.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    const decoded = await loadImage(card);
+    assert.equal(decoded.width, 900);
+    assert.equal(decoded.height, 520);
+  }
+});
+
+test('perfil renderiza a foto buscada no card e mantém a legenda com menção', async () => {
   const pictureUrl = 'https://example.test/profile.jpg';
-  const picture = Buffer.from('profile-image');
+  const picture = await readFile(new URL('../src/assets/default-avatar.png', import.meta.url));
   const { db, sent, send } = createHarness({
     getProfilePictureUrl: async (jid) => {
       assert.equal(jid, OWNER);
@@ -121,7 +145,9 @@ test('perfil envia a foto buscada e mantém a legenda com menção', async () =>
   try {
     await send('!perfil');
     assert.equal(sent[0].type, 'image');
-    assert.deepEqual(sent[0].image, picture);
+    assert.ok(Buffer.isBuffer(sent[0].image));
+    assert.deepEqual([...sent[0].image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    await loadImage(sent[0].image);
     assert.match(sent[0].message, /^👤 Perfil: @5511999999999\n\n/);
     assert.deepEqual(sent[0].mentions, [OWNER]);
   } finally {
@@ -139,7 +165,9 @@ test('perfil usa avatar padrão quando não há foto ou a consulta falha', async
     try {
       await send('!perfil');
       assert.equal(sent[0].type, 'image');
-      assert.match(sent[0].image, /\/src\/assets\/default-avatar\.png$/);
+      assert.ok(Buffer.isBuffer(sent[0].image));
+      assert.deepEqual([...sent[0].image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+      await loadImage(sent[0].image);
       assert.match(sent[0].message, /^👤 Perfil: @5511999999999\n\n/);
     } finally {
       db.close();
