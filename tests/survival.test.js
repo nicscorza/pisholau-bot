@@ -53,7 +53,7 @@ test('dois acertos simultâneos pontuam uma vez e avançam uma rodada', async ()
   const r1 = await t.readyRound();
   await Promise.all([t.say('ana', r1.entry.resposta), t.say('bia', r1.entry.resposta)]);
   assert.equal(t.gameManager.get('g1@g.us').data.solved, 1);
-  assert.equal(t.db.getRanking('g1@g.us').length, 1); // só um jogador pontuou
+  assert.equal(t.db.getRanking('g1@g.us', 'gartic').length, 1); // só um jogador venceu uma rodada
   const r2 = await t.readyRound(r1.id); // exatamente uma próxima rodada
   assert.equal(r2.id, r1.id + 1);
   assert.notEqual(r2.entry.id, r1.entry.id);
@@ -75,7 +75,7 @@ test('!parar: não-admin é recusado; admin encerra e funciona na transição en
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(t.sent.filter((s) => s.startsWith('[img]')).length, count);
   assert.ok(t.sent.some((s) => s.includes('FIM DA PARTIDA')));
-  assert.equal(t.db.getRecord('g2@g.us').best_rounds, 1);
+  assert.equal(t.db.getRecord('g2@g.us', 'gartic').best_rounds, 1);
 });
 
 test('limites: 3 dicas e 3 pulos por partida; pular não encerra a partida', async () => {
@@ -108,7 +108,7 @@ test('tempo esgotado encerra a partida, revela a resposta e salva o recorde', as
   const r2 = await t.readyRound(r1.id);
   await t.waitFor(() => t.sent.some((m) => m.includes('FIM DA PARTIDA')), 4000); // r2 estoura o tempo
   assert.ok(t.sent.some((s) => s.includes('Tempo esgotado') && s.includes(r2.entry.resposta.toUpperCase())));
-  const rec = t.db.getRecord('g4@g.us');
+  const rec = t.db.getRecord('g4@g.us', 'gartic');
   assert.equal(rec.best_rounds, 1);
   assert.ok(t.sent.some((s) => s.includes('NOVO RECORDE')));
 });
@@ -128,14 +128,13 @@ test('banco acabou: embaralha e continua sem repetir dentro do ciclo', async () 
   await t.say('ana', '!parar', { admin: true });
 });
 
-test('recordes no banco: só sobe, nunca desce', () => {
+test('recordes no banco: são separados por jogo e só sobem', () => {
   const db = createDatabase(':memory:');
-  assert.equal(db.saveMatchResult('g', 5, 9).newRoundsRecord, true);
-  const lower = db.saveMatchResult('g', 3, 12);
+  assert.equal(db.saveMatchResult('g', 'gartic', 5).newRoundsRecord, true);
+  const lower = db.saveMatchResult('g', 'gartic', 3);
   assert.equal(lower.newRoundsRecord, false);
-  assert.equal(lower.newPointsRecord, true);
-  assert.deepEqual(db.getRecord('g').best_rounds, 5);
-  assert.equal(db.getRecord('g').best_points, 12);
-  assert.equal(db.saveMatchResult('vazio', 0, 0).newRoundsRecord, false);
-  assert.equal(db.getRecord('vazio'), null);
+  assert.equal(db.getRecord('g', 'gartic').best_rounds, 5);
+  assert.equal(db.getRecord('g', 'bandeira'), null);
+  assert.equal(db.saveMatchResult('vazio', 'gartic', 0).newRoundsRecord, false);
+  assert.equal(db.getRecord('vazio', 'gartic'), null);
 });

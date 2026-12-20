@@ -70,6 +70,7 @@ async function say(ctx, text) {
 export const termoGame = {
   type: 'termo',
   name: 'Termo',
+  rankingLabels: ['vitória', 'vitórias'],
   description: 'Adivinhe a palavra de 5 letras em 6 tentativas',
   startCommands: ['termo'],
   commands: ['chute', 't'],
@@ -160,9 +161,9 @@ async function processGuess(ctx, session, raw) {
         state.over = true;
         const points = MAX_TRIES + 1 - tries; // 1ª = 6 pts ... 6ª = 1 pt
         try {
-          await ctx.db?.addPoints(ctx.groupJid, ctx.senderJid, ctx.senderName, points);
+          await ctx.db?.addWin(ctx.groupJid, 'termo', ctx.senderJid, ctx.senderName);
         } catch (e) {
-          log.error(`[${ctx.groupJid}] falha ao salvar pontos do termo: ${errMsg(e)}`);
+          log.error(`[${ctx.groupJid}] falha ao salvar vitória do termo: ${errMsg(e)}`);
         }
         session.end();
         await say(

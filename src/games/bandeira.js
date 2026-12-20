@@ -204,7 +204,7 @@ async function finishMatch(ctx, session, reason) {
 
   let result = null;
   try {
-    result = ctx.db.saveMatchResult(session.groupJid, m.solved, m.totalPoints);
+    result = ctx.db.saveMatchResult(session.groupJid, 'bandeira', m.solved);
   } catch (e) {
     log.error(`[${session.groupJid}] falha ao salvar recorde: ${errMsg(e)}`);
   }
@@ -330,7 +330,7 @@ async function onMessage(ctx, session) {
   m.scores.set(ctx.senderJid, entry);
 
   try {
-    await ctx.db?.addPoints(ctx.groupJid, ctx.senderJid, name, points); // ranking geral do grupo
+    await ctx.db?.addWin(ctx.groupJid, 'bandeira', ctx.senderJid, name);
   } catch (e) {
     log.error(`[${ctx.groupJid}] falha ao salvar pontos: ${errMsg(e)}`); // não impede o jogo
   }
@@ -365,6 +365,8 @@ async function onStop(ctx, session) {
 export const bandeiraGame = {
   type: 'bandeira',
   name: 'Adivinhe a Bandeira',
+  rankingLabels: ['acerto', 'acertos'],
+  supportsRecord: true,
   description: 'Modo sobrevivência: acertem bandeiras até o tempo esgotar!',
   startCommands: ['bandeira', 'flag'],
   commands: ['dica', 'pular'],

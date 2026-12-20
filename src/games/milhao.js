@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { log, errMsg } from '../core/logger.js';
 
 const DATA_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/questions.json');
 const QUESTIONS = JSON.parse(fs.readFileSync(DATA_PATH, 'utf8'));
@@ -143,6 +144,14 @@ async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
   const correct = state.question.correct_answer;
   if (!session.end()) return;
 
+  if (reason === 'win') {
+    try {
+      await ctx.db?.addWin(ctx.groupJid, 'milhao', state.startedBy, state.starterName);
+    } catch (e) {
+      log.error(`[${ctx.groupJid}] falha ao salvar vitória do milhao: ${errMsg(e)}`);
+    }
+  }
+
   if (reason === 'stop') {
     await say(ctx, state, `🛑 Você decidiu parar!\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}`, quoteCtx);
   } else if (reason === 'win') {
@@ -177,6 +186,7 @@ function starterOnly(ctx, state) {
 export const milhaoGame = {
   type: 'milhao',
   name: 'Show do Milhão',
+  rankingLabels: ['vitória', 'vitórias'],
   description: 'Responda 16 perguntas e tente ganhar R$ 1.000.000.',
   startCommands: ['milhao', 'show', 'showdomilhao'],
   commands: ['pular', 'cartas', 'placas', 'universitarios', 'parar'],

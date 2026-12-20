@@ -6,6 +6,31 @@ import { formatRanking, formatRecord } from './utils.js';
 
 export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs = 2000 }) {
   const byType = new Map(games.map((g) => [g.type, g]));
+  const normalizeGameKey = (value) =>
+    String(value ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  const gameIdentifiers = (game) => [
+    game.type,
+    game.name,
+    ...game.startCommands,
+    ...(game.type === 'bandeira' ? ['bandeiras'] : []),
+  ];
+  const gameKeys = new Map();
+  for (const game of games) {
+    for (const key of gameIdentifiers(game)) {
+      gameKeys.set(normalizeGameKey(key), game);
+    }
+  }
+  const recordGames = games.filter((game) => game.supportsRecord);
+  const recordGameKeys = new Map();
+  for (const game of recordGames) {
+    for (const key of gameIdentifiers(game)) {
+      recordGameKeys.set(normalizeGameKey(key), game);
+    }
+  }
   const startCommands = new Map(); // comandos que iniciam partida -> jogo
   const gameCommands = new Map(); // comandos usados durante a partida -> lista de jogos (vários jogos podem compartilhar !dica, !pular...)
   for (const g of games) {
@@ -61,11 +86,56 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       const lines = games.map((g) => `• *${g.name}* — ${g.description} (${prefix}${g.startCommands[0]})`);
       await say(ctx, `🎮 *Jogos disponíveis no Pisholau*\n\n${lines.join('\n')}`);
     },
-    async ranking(ctx) {
-      await say(ctx, formatRanking(db.getRanking(ctx.groupJid, 10)));
+    async ranking(ctx, args = []) {
+      const requestedGame = args.join(' ').trim();
+      if (!requestedGame) {
+        const sections = games
+          .map((game) => {
+            const rows = db.getRanking(ctx.groupJid, game.type, 10);
+            return rows.length
+              ? formatRanking(rows, `🏆 *${game.name}*`, game.rankingLabels)
+              : null;
+          })
+          .filter(Boolean);
+        await say(ctx, sections.length ? sections.join('\n\n') : '🏆 Ainda não há registros de vitórias nos jogos.');
+        return;
+      }
+
+      const game = gameKeys.get(normalizeGameKey(requestedGame));
+      if (!game) {
+        const options = games.map((g) => `• ${g.type} — ${g.name}`).join('\n');
+        await say(ctx, `🤔 Não reconheço esse jogo. Opções válidas:\n${options}`);
+        return;
+      }
+      await say(
+        ctx,
+        formatRanking(
+          db.getRanking(ctx.groupJid, game.type, 10),
+          `🏆 *Ranking de ${game.name}*`,
+          game.rankingLabels,
+        ),
+      );
     },
-    async recorde(ctx) {
-      await say(ctx, formatRecord(db.getRecord(ctx.groupJid)));
+    async recorde(ctx, args = []) {
+      const requestedGame = args.join(' ').trim();
+      if (!recordGames.length) {
+        await say(ctx, '🎖️ Nenhum jogo tem recordes habilitados no momento.');
+        return;
+      }
+      if (requestedGame) {
+        const game = recordGameKeys.get(normalizeGameKey(requestedGame));
+        if (!game) {
+          const options = recordGames.map((g) => `• ${g.type} — ${g.name}`).join('\n');
+          await say(ctx, `🤔 O comando ${prefix}recorde só está disponível para estes jogos:\n${options}`);
+          return;
+        }
+        await say(ctx, formatRecord(db.getRecord(ctx.groupJid, game.type), `🎖️ *Recorde de ${game.name}*`));
+        return;
+      }
+      const records = recordGames.map((game) =>
+        formatRecord(db.getRecord(ctx.groupJid, game.type), `🎖️ *Recorde de ${game.name}*`),
+      );
+      await say(ctx, records.join('\n\n'));
     },
     async parar(ctx) {
       const session = gameManager.get(ctx.groupJid);
@@ -82,6 +152,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     },
     async ajuda(ctx) {
       const jogos = games.map((g) => `• ${prefix}${g.startCommands[0]} — ${g.description}`).join('\n');
+      const recordGameNames = recordGames.map((g) => g.name).join(' e ') || 'nenhum jogo no momento';
       await say(
         ctx,
         `📖 *Ajuda do Pisholau*\n\n` +
@@ -91,8 +162,8 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
           `• ${prefix}pular — pula a rodada\n` +
           `• ${prefix}parar — encerra a partida (só admins)\n\n` +
           `*📊 Ranking & Estatísticas*\n` +
-          `• ${prefix}ranking — top 10 do grupo\n` +
-          `• ${prefix}recorde — recorde do grupo\n\n` +
+          `• ${prefix}ranking [jogo] — top 10 por jogo; acertos em Gartic/Bandeiras, vitórias nos demais\n` +
+          `• ${prefix}recorde [jogo] — recordes de ${recordGameNames}\n\n` +
           `*⚙️ Utilidades*\n` +
           `• ${prefix}ping — status do bot\n` +
           `• ${prefix}ajuda (${prefix}help / ${prefix}menu) — esta mensagem`,
@@ -138,7 +209,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
 }
     if (rateLimited(ctx)) return;
 
-    if (global) return global(ctx);
+    if (global) return global(ctx, args);
 
     const active = gameManager.get(ctx.groupJid);
 

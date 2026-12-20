@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WORDS } from './forcaWords.js'; // ou mantenha o array direto no arquivo se preferir!
+import { log, errMsg } from '../core/logger.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/forca');
 const imageCache = new Map(); // nome (sem extensão) -> Buffer
@@ -71,9 +72,18 @@ function playerLabel(ctx) {
   return ctx.senderName || 'Jogador';
 }
 
+async function saveWin(ctx, name) {
+  try {
+    await ctx.db?.addWin(ctx.groupJid, 'forca', ctx.senderJid, name);
+  } catch (e) {
+    log.error(`[${ctx.groupJid}] falha ao salvar vitória da forca: ${errMsg(e)}`);
+  }
+}
+
 export const forcaGame = {
   type: 'forca',
   name: 'Forca',
+  rankingLabels: ['vitória', 'vitórias'],
   description: 'Adivinhe a palavra letra por letra com imagens do boneco.',
   startCommands: ['forca'],
   commands: ['dica'],
@@ -121,6 +131,7 @@ export const forcaGame = {
             getImage('win'),
             buildCaption(state, `🎉 Dica revelou a letra *${reveal.toUpperCase()}* e completou a palavra!`),
           );
+          await saveWin(ctx, playerLabel(ctx));
           session.end();
           return;
         }
@@ -183,7 +194,7 @@ export const forcaGame = {
                 getImage('win'),
                 buildCaption(state, `🎉 *${name}* acertou a palavra *${state.word.toUpperCase()}*! (+10 pts)`),
               );
-              ctx.db?.addScore?.(ctx.groupJid, ctx.senderJid, name, 10);
+              await saveWin(ctx, name);
               session.end();
               return;
             }
@@ -232,7 +243,7 @@ export const forcaGame = {
               getImage('win'),
               buildCaption(state, `🎉 *${name}* acertou a palavra inteira: *${state.word.toUpperCase()}*! (+15 pts)`),
             );
-            ctx.db?.addScore?.(ctx.groupJid, ctx.senderJid, name, 15);
+            await saveWin(ctx, name);
             session.end();
             return;
           } catch (err) {

@@ -11,24 +11,25 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 
 /** Formata as linhas do ranking (sem @menções, para não notificar todo mundo). */
 export function formatRanking(rows, title = '🏆 *Ranking do grupo*', labels = ['vitória', 'vitórias']) {
-  if (!rows.length) return `${title}\n\nNinguém pontuou ainda. Digite *!gartic* para começar!`;
+  if (!rows.length) {
+    const empty = labels === null ? 'Ninguém pontuou ainda.' : `Ainda não há registros de ${labels[1]}.`;
+    return `${title}\n\n${empty}`;
+  }
   const lines = rows.map((r, i) => {
     const pos = MEDALS[i] ?? `${i + 1}º`;
     const name = r.user_name || jidToNumber(r.user_id);
     // labels === null: ranking de partida, onde pontos == acertos (1 ponto por acerto)
     if (labels === null) return `${pos} ${name} — ${r.points} ${plural(r.points, 'acerto', 'acertos')}`;
-    return `${pos} ${name} — ${r.points} ${plural(r.points, 'pt', 'pts')} · ${r.wins} ${plural(r.wins, labels[0], labels[1])}`;
+    return `${pos} ${name} — ${r.wins} ${plural(r.wins, labels[0], labels[1])}`;
   });
   return `${title}\n\n${lines.join('\n')}`;
 }
 
-/** Texto do recorde do grupo (linha da tabela group_records ou null). */
-export function formatRecord(rec) {
-  if (!rec || (!rec.best_rounds && !rec.best_points)) {
-    return '🎖️ *Recorde do grupo*\n\nAinda não há recorde. Jogue uma partida com *!gartic*!';
-  }
+/** Texto do recorde de sequência de um jogo (ou estado vazio). */
+export function formatRecord(rec, title = '🎖️ *Recorde*') {
+  if (!rec || !rec.best_rounds) return `${title}\nAinda não há recorde registrado.`;
   return (
-    `🎖️ *Recorde do grupo*\n\n` +
+    `${title}\n` +
     `🔥 Maior sequência: *${rec.best_rounds}* ${plural(rec.best_rounds, 'rodada', 'rodadas')}`
   );
 }
