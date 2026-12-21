@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { loadImage } from '@napi-rs/canvas';
+import { fileURLToPath } from 'node:url';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { createDatabase } from '../src/db/database.js';
 import { GameManager } from '../src/core/gameManager.js';
 import { createRouter } from '../src/core/router.js';
 import { games } from '../src/games/index.js';
-import { generateProfileCard } from '../src/utils/profileCard.js';
+import { CARD_THEMES, generateProfileCard } from '../src/utils/profileCard.js';
 
 const GROUP = 'perfil@g.us';
 const OWNER = '5511999999999@s.whatsapp.net';
@@ -127,6 +128,101 @@ test('perfil gera PNG válido com avatar e usa o avatar padrão no fallback', as
     const decoded = await loadImage(card);
     assert.equal(decoded.width, 900);
     assert.equal(decoded.height, 520);
+  }
+});
+
+test('perfil aceita background e moldura locais com bio', async () => {
+  const assetPath = fileURLToPath(new URL('../src/assets/default-avatar.png', import.meta.url));
+  const avatar = await readFile(assetPath);
+  const card = await generateProfileCard({
+    name: 'Ana',
+    avatarBufferOrUrl: avatar,
+    level: 2,
+    title: 'Novato',
+    xp: 70,
+    xpPercent: 40,
+    coins: 12,
+    wins: 3,
+    bio: 'Jogadora de minigames',
+    backgroundPath: assetPath,
+    framePath: assetPath,
+  });
+
+  assert.ok(Buffer.isBuffer(card));
+  assert.deepEqual([...card.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  const decoded = await loadImage(card);
+  assert.equal(decoded.width, 900);
+  assert.equal(decoded.height, 520);
+  const sourceImage = await loadImage(avatar);
+  const sourceCanvas = createCanvas(sourceImage.width, sourceImage.height);
+  const sourceContext = sourceCanvas.getContext('2d');
+  sourceContext.drawImage(sourceImage, 0, 0);
+  const cardCanvas = createCanvas(decoded.width, decoded.height);
+  const cardContext = cardCanvas.getContext('2d');
+  cardContext.drawImage(decoded, 0, 0);
+  assert.deepEqual(
+    [...cardContext.getImageData(450, 260, 1, 1).data],
+    [
+      ...sourceContext.getImageData(
+        Math.floor(sourceImage.width / 2),
+        Math.floor(sourceImage.height / 2),
+        1,
+        1,
+      ).data,
+    ],
+  );
+});
+
+test('perfil aplica tema configurado no header e aceita alias com fallback escuro', async () => {
+  const { db, sent, send } = createHarness();
+  const profile = db.getProfile(GROUP, OWNER);
+  assert.equal(profile.equipped_theme, 'dark');
+  db.setEquippedTheme(GROUP, OWNER, 'red');
+
+  try {
+    await send('!perfil');
+    const renderPixel = async (card) => {
+      const image = await loadImage(card);
+      const canvas = createCanvas(image.width, image.height);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      return [...ctx.getImageData(10, 10, 1, 1).data].slice(0, 3);
+    };
+
+    assert.deepEqual(await renderPixel(sent[0].image), [0xa7, 0x19, 0x30]);
+    assert.equal(db.getProfile(GROUP, OWNER).equipped_theme, 'red');
+
+    const card = await generateProfileCard({
+      name: 'Ana',
+      level: 1,
+      title: 'Novata',
+      xp: 0,
+      xpPercent: 0,
+      coins: 0,
+      wins: 0,
+      theme: 'blue',
+    });
+    assert.deepEqual(
+      await renderPixel(card),
+      CARD_THEMES.blue.primary.match(/[0-9a-f]{2}/gi).map((channel) => Number.parseInt(channel, 16)),
+    );
+
+    const unknownTheme = await generateProfileCard({
+      name: 'Ana',
+      level: 1,
+      title: 'Novata',
+      xp: 0,
+      xpPercent: 0,
+      coins: 0,
+      wins: 0,
+      themeId: 'inexistente',
+    });
+    assert.deepEqual(
+      await renderPixel(unknownTheme),
+      CARD_THEMES.dark.primary.match(/[0-9a-f]{2}/gi).map((channel) => Number.parseInt(channel, 16)),
+    );
+  } finally {
+    db.close();
   }
 });
 

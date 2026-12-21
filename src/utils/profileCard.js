@@ -9,17 +9,46 @@ const DEFAULT_AVATAR_PATH = path.join(ASSETS_DIR, 'default-avatar.png');
 const BACKGROUNDS_DIR = path.join(ASSETS_DIR, 'backgrounds');
 const FRAMES_DIR = path.join(ASSETS_DIR, 'frames');
 
+export const CARD_THEMES = {
+  dark: {
+    primary: '#111827',
+    secondary: '#334155',
+    text: '#f8fafc',
+    accent: '#a78bfa',
+  },
+  red: {
+    primary: '#a71930',
+    secondary: '#ef4444',
+    text: '#fff7f7',
+    accent: '#fecaca',
+  },
+  green: {
+    primary: '#14532d',
+    secondary: '#22c55e',
+    text: '#f0fdf4',
+    accent: '#bbf7d0',
+  },
+  blue: {
+    primary: '#1e3a8a',
+    secondary: '#38bdf8',
+    text: '#eff6ff',
+    accent: '#bae6fd',
+  },
+  purple: {
+    primary: '#4c1d95',
+    secondary: '#a78bfa',
+    text: '#faf5ff',
+    accent: '#ddd6fe',
+  },
+};
+
 export const LAYOUT = {
   width: 900,
   height: 520,
-  avatar: { x: 150, y: 260, radius: 104 },
-  name: { x: 310, y: 145 },
-  level: { x: 310, y: 215 },
-  title: { x: 310, y: 258 },
-  xpLabel: { x: 310, y: 316 },
-  xpBar: { x: 310, y: 338, width: 520, height: 22 },
-  coins: { x: 310, y: 415 },
-  wins: { x: 565, y: 415 },
+  headerHeight: 135,
+  photo: { y: 135, height: 260 },
+  footer: { y: 395, height: 125 },
+  avatar: { x: 95, y: 70, radius: 52 },
 };
 
 async function loadAvatar(avatarBufferOrUrl) {
@@ -46,22 +75,6 @@ async function loadTemplate() {
   }
 }
 
-function drawFallbackBackground(ctx) {
-  const gradient = ctx.createLinearGradient(0, 0, LAYOUT.width, LAYOUT.height);
-  gradient.addColorStop(0, '#111827');
-  gradient.addColorStop(1, '#312e81');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, LAYOUT.width, LAYOUT.height);
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-  ctx.beginPath();
-  ctx.roundRect(24, 24, LAYOUT.width - 48, LAYOUT.height - 48, 28);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(165, 180, 252, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-}
-
 async function loadOptionalLayer(assetDirectory, filePath, id) {
   let layerPath = filePath;
   if (!layerPath && typeof id === 'string' && /^[\w-]+$/.test(id)) {
@@ -80,6 +93,17 @@ async function loadOptionalLayer(assetDirectory, filePath, id) {
 function drawCircleAvatar(ctx, avatar) {
   const { x, y, radius } = LAYOUT.avatar;
   ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#0c101c';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 20;
+  ctx.shadowOffsetY = 6;
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.clip();
@@ -109,6 +133,65 @@ function truncateText(ctx, text, maxWidth) {
   return result;
 }
 
+function drawCover(ctx, image, x, y, width, height) {
+  const scale = Math.max(width / image.width, height / image.height);
+  const drawWidth = image.width * scale;
+  const drawHeight = image.height * scale;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
+  ctx.clip();
+  ctx.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
+  ctx.restore();
+}
+
+function drawHeader(ctx, theme, name, level, title, coins, wins) {
+  ctx.fillStyle = theme.primary;
+  ctx.fillRect(0, 0, LAYOUT.width, LAYOUT.headerHeight);
+
+  ctx.save();
+  ctx.globalAlpha = 0.28;
+  ctx.fillStyle = theme.secondary;
+  ctx.beginPath();
+  ctx.moveTo(770, 0);
+  ctx.lineTo(LAYOUT.width, 0);
+  ctx.lineTo(LAYOUT.width, LAYOUT.headerHeight);
+  ctx.lineTo(710, LAYOUT.headerHeight);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = theme.text;
+  ctx.textBaseline = 'alphabetic';
+  fitText(ctx, name, 440, 36, 20);
+  ctx.fillText(name, 175, 56);
+
+  ctx.fillStyle = theme.accent;
+  ctx.font = '600 19px sans-serif';
+  const levelLabel = `Nível ${level} — ${title}`;
+  fitText(ctx, levelLabel, 440, 19, 14);
+  ctx.fillText(levelLabel, 175, 92);
+
+  const drawStat = (label, value, x) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.beginPath();
+    ctx.roundRect(x, 24, 112, 86, 14);
+    ctx.fill();
+
+    ctx.fillStyle = theme.accent;
+    ctx.font = '600 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x + 56, 49);
+
+    ctx.fillStyle = theme.text;
+    fitText(ctx, String(value), 96, 23, 14);
+    ctx.textAlign = 'center';
+    ctx.fillText(String(value), x + 56, 82);
+    ctx.textAlign = 'left';
+  };
+  drawStat('Moedas', coins, 650);
+  drawStat('Vitórias', wins, 778);
+}
+
 export async function generateProfileCard({
   name,
   avatarBufferOrUrl,
@@ -123,76 +206,81 @@ export async function generateProfileCard({
   backgroundId,
   framePath,
   frameId,
+  themeId,
+  theme,
 }) {
   const canvas = createCanvas(LAYOUT.width, LAYOUT.height);
   const ctx = canvas.getContext('2d');
   const template = await loadTemplate();
   const background = await loadOptionalLayer(BACKGROUNDS_DIR, backgroundPath, backgroundId);
   const frame = await loadOptionalLayer(FRAMES_DIR, framePath, frameId);
+  const selectedThemeId = [themeId, theme].find(
+    (id) => typeof id === 'string' && Object.hasOwn(CARD_THEMES, id),
+  );
+  const selectedTheme = CARD_THEMES[selectedThemeId] ?? CARD_THEMES.dark;
+  const displayName = String(name ?? 'Jogador');
+  const displayTitle = String(title ?? '');
+  const photo = LAYOUT.photo;
 
-  if (background) {
-    ctx.drawImage(background, 0, 0, LAYOUT.width, LAYOUT.height);
-  } else if (template) {
-    ctx.drawImage(template, 0, 0, LAYOUT.width, LAYOUT.height);
-  } else {
-    drawFallbackBackground(ctx);
+  if (background) drawCover(ctx, background, 0, photo.y, LAYOUT.width, photo.height);
+  else if (template) drawCover(ctx, template, 0, photo.y, LAYOUT.width, photo.height);
+  else {
+    ctx.fillStyle = '#202533';
+    ctx.fillRect(0, photo.y, LAYOUT.width, photo.height);
   }
+
+  drawHeader(ctx, selectedTheme, displayName, level, displayTitle, coins ?? 0, wins ?? 0);
+
+  ctx.fillStyle = selectedTheme.primary;
+  ctx.fillRect(0, LAYOUT.footer.y, LAYOUT.width, LAYOUT.footer.height);
+  ctx.fillStyle = selectedTheme.secondary;
+  ctx.fillRect(0, LAYOUT.footer.y, LAYOUT.width, 4);
+
   drawCircleAvatar(ctx, await loadAvatar(avatarBufferOrUrl));
-  if (!frame) {
-    ctx.strokeStyle = '#c4b5fd';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(LAYOUT.avatar.x, LAYOUT.avatar.y, LAYOUT.avatar.radius + 3, 0, Math.PI * 2);
-    ctx.stroke();
-  }
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(LAYOUT.avatar.x, LAYOUT.avatar.y, LAYOUT.avatar.radius + 2, 0, Math.PI * 2);
+  ctx.stroke();
   if (frame) {
     const { x, y, radius } = LAYOUT.avatar;
     ctx.drawImage(frame, x - radius, y - radius, radius * 2, radius * 2);
   }
 
-  ctx.fillStyle = '#f8fafc';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-  ctx.shadowBlur = 4;
-  fitText(ctx, String(name ?? 'Jogador'), LAYOUT.width - LAYOUT.name.x - 45, 38, 20);
-  ctx.fillText(String(name ?? 'Jogador'), LAYOUT.name.x, LAYOUT.name.y);
+  ctx.fillStyle = selectedTheme.text;
+  ctx.font = '700 20px sans-serif';
+  ctx.fillText('Sobre Mim', 30, 426);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+  ctx.font = '500 16px sans-serif';
+  const displayBio = String(bio || 'Este perfil ainda não tem uma bio.').replace(/\s+/g, ' ');
+  ctx.fillText(truncateText(ctx, displayBio, 840), 30, 451);
 
-  ctx.shadowBlur = 0;
-  ctx.font = '700 28px sans-serif';
-  ctx.fillText(`Nível ${level}`, LAYOUT.level.x, LAYOUT.level.y);
-  ctx.fillStyle = '#c4b5fd';
-  ctx.font = '600 22px sans-serif';
-  ctx.fillText(String(title ?? ''), LAYOUT.title.x, LAYOUT.title.y);
-
-  ctx.fillStyle = '#e2e8f0';
-  ctx.font = '600 18px sans-serif';
-  ctx.fillText(`${xp} XP`, LAYOUT.xpLabel.x, LAYOUT.xpLabel.y);
-
-  const { x, y, width, height } = LAYOUT.xpBar;
+  const x = 30;
+  const y = 479;
+  const width = 840;
+  const height = 22;
   const percent = Math.max(0, Math.min(100, Number(xpPercent) || 0));
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
   ctx.beginPath();
   ctx.roundRect(x, y, width, height, height / 2);
   ctx.fill();
   if (percent > 0) {
-    ctx.fillStyle = '#a78bfa';
+    ctx.save();
     ctx.beginPath();
-    ctx.roundRect(x, y, width * percent / 100, height, height / 2);
-    ctx.fill();
+    ctx.roundRect(x, y, width, height, height / 2);
+    ctx.clip();
+    ctx.fillStyle = selectedTheme.secondary;
+    ctx.fillRect(x, y, width * percent / 100, height);
+    ctx.restore();
   }
-  ctx.fillStyle = '#e2e8f0';
-  ctx.font = '600 16px sans-serif';
-  ctx.fillText(`${percent}%`, x + width + 14, y + height - 3);
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 22px sans-serif';
-  ctx.fillText(`Moedas: ${coins}`, LAYOUT.coins.x, LAYOUT.coins.y);
-  ctx.fillText(`Vitórias: ${wins}`, LAYOUT.wins.x, LAYOUT.wins.y);
-
-  if (bio) {
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '500 16px sans-serif';
-    ctx.fillText(truncateText(ctx, String(bio), LAYOUT.width - LAYOUT.coins.x - 45), LAYOUT.coins.x, 389);
-  }
+  ctx.fillStyle = selectedTheme.text;
+  ctx.font = '600 14px sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${xp ?? 0} XP`, x + 14, y + height / 2);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${percent}%`, x + width - 14, y + height / 2);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 
   return canvas.toBuffer('image/png');
 }

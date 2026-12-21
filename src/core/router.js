@@ -229,6 +229,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
           bio: profile.bio,
           backgroundId: profile.equipped_bg,
           frameId: profile.equipped_frame,
+          themeId: profile.equipped_theme,
         });
         await ctx.transport.sendImage(ctx.groupJid, card, message.text, message.mentions);
       } catch (error) {

@@ -76,11 +76,14 @@ test('migra user_profiles existente com os valores padrão das camadas', () => {
     assert.equal(db.getBio(GROUP, USER), '');
     assert.equal(db.getEquippedBg(GROUP, USER), 'default');
     assert.equal(db.getEquippedFrame(GROUP, USER), null);
+    assert.equal(db.getEquippedTheme(GROUP, USER), 'dark');
     assert.equal(db.getProfile(GROUP, USER).coins, 7);
     db.setEquippedBg(GROUP, USER, 'noite');
     db.setEquippedFrame(GROUP, USER, 'ouro');
+    db.setEquippedTheme(GROUP, USER, 'purple');
     assert.equal(db.getProfile(GROUP, USER).equipped_bg, 'noite');
     assert.equal(db.getProfile(GROUP, USER).equipped_frame, 'ouro');
+    assert.equal(db.getProfile(GROUP, USER).equipped_theme, 'purple');
     db.close();
   } finally {
     rmSync(directory, { recursive: true, force: true });

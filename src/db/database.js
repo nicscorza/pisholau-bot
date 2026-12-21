@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
   bio TEXT NOT NULL DEFAULT '',
   equipped_bg TEXT NOT NULL DEFAULT 'default',
   equipped_frame TEXT DEFAULT NULL,
+  equipped_theme TEXT NOT NULL DEFAULT 'dark',
   PRIMARY KEY (group_id, user_id)
 );
 
@@ -65,6 +66,9 @@ export function createDatabase(dbPath) {
   }
   if (!profileColumns.has('equipped_frame')) {
     db.exec('ALTER TABLE user_profiles ADD COLUMN equipped_frame TEXT DEFAULT NULL');
+  }
+  if (!profileColumns.has('equipped_theme')) {
+    db.exec("ALTER TABLE user_profiles ADD COLUMN equipped_theme TEXT NOT NULL DEFAULT 'dark'");
   }
 
   const groupSettingsColumns = new Set(db.pragma('table_info(group_settings)').map((column) => column.name));
@@ -120,7 +124,7 @@ export function createDatabase(dbPath) {
     GROUP BY game_id
   `);
   const getUserProfileStmt = db.prepare(`
-    SELECT user_name, coins, xp, bio, equipped_bg, equipped_frame
+    SELECT user_name, coins, xp, bio, equipped_bg, equipped_frame, equipped_theme
     FROM user_profiles
     WHERE group_id = ? AND user_id = ?
   `);
@@ -138,6 +142,11 @@ export function createDatabase(dbPath) {
     INSERT INTO user_profiles (group_id, user_id, equipped_frame)
     VALUES (@groupId, @userId, @value)
     ON CONFLICT(group_id, user_id) DO UPDATE SET equipped_frame = excluded.equipped_frame
+  `);
+  const setEquippedThemeStmt = db.prepare(`
+    INSERT INTO user_profiles (group_id, user_id, equipped_theme)
+    VALUES (@groupId, @userId, @value)
+    ON CONFLICT(group_id, user_id) DO UPDATE SET equipped_theme = excluded.equipped_theme
   `);
   const getProfileRecordsStmt = db.prepare(`
     SELECT game_id, best_rounds
@@ -247,6 +256,7 @@ export function createDatabase(dbPath) {
         bio: profile?.bio ?? '',
         equipped_bg: profile?.equipped_bg ?? 'default',
         equipped_frame: profile?.equipped_frame ?? null,
+        equipped_theme: profile?.equipped_theme ?? 'dark',
         wins,
         totalWins: wins.forca + wins.termo + wins.milhao,
         records,
@@ -269,6 +279,12 @@ export function createDatabase(dbPath) {
     },
     setEquippedFrame(groupId, userId, frameId) {
       setEquippedFrameStmt.run({ groupId, userId, value: frameId });
+    },
+    getEquippedTheme(groupId, userId) {
+      return getUserProfileStmt.get(groupId, userId)?.equipped_theme ?? 'dark';
+    },
+    setEquippedTheme(groupId, userId, themeId) {
+      setEquippedThemeStmt.run({ groupId, userId, value: themeId });
     },
     getRanking(groupId, gameId = null, limit = 10) {
       return gameId
