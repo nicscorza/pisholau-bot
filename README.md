@@ -1,6 +1,6 @@
 # Pisholau
 
-O Pisholau é um bot de minigames em português para o WhatsApp. Ele funciona em grupos e também pode ser usado em conversas privadas. As partidas e estatísticas são organizadas por conversa.
+O Pisholau é um bot de minigames em português para o WhatsApp. Ele funciona em grupos e também pode ser usado em conversas privadas. As partidas, os rankings e os recordes são organizados por conversa; o perfil de cada jogador vale para todas.
 
 ## Jogos disponíveis
 
@@ -58,16 +58,17 @@ As configurações de jogos também são independentes por grupo e podem ser alt
 
 Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`) e `milhao`. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira.
 
-Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Cada vitória em um jogo individual concede `10 moedas` e `10 XP`; cada acerto em Gartic ou Bandeiras concede `1 moeda` e `1 XP`. Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. A cada `50 XP`, o jogador sobe um nível; `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Perfis e recompensas são separados por grupo.
+Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Cada vitória em um jogo individual concede `10 moedas` e `10 XP`; cada acerto em Gartic ou Bandeiras concede `1 moeda` e `1 XP`. Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. A cada `50 XP`, o jogador sobe um nível; `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual.
 
-O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adicionando os campos de moedas, fichas, daily, XP e perfil sem zerar dados. Também migra `group_settings` para incluir as configurações por grupo. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
+O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adicionando os campos de moedas, fichas, daily, XP e perfil sem zerar dados. Também migra `group_settings` para incluir as configurações por grupo e, se o banco tiver perfis antigos separados por grupo, junta-os em um perfil por jogador. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
 
 ### Durante uma partida
 
 - `!dica` e `!pular` estão disponíveis nos jogos que as oferecem.
 - No Termo, envie diretamente no chat uma palavra de cinco letras; mensagens com outro tamanho são ignoradas.
-- Na Forca, envie letras para tentar descobrir a palavra. Você pode mandar a palavra inteira a qualquer momento, mas ela só conta como chute se estiver correta.
+- Na Forca, envie letras para tentar descobrir a palavra. Você pode mandar a palavra inteira a qualquer momento, mas ela só conta como chute se estiver correta; uma palavra errada é ignorada e não reinicia o tempo de inatividade.
 - No Show do Milhão, `!cartas`, `!placas`, `!universitarios` e `!pular` são opções de jogo.
+- No Show do Milhão, quem usa `!parar` leva o que já garantiu, ou seja, o prêmio da última pergunta acertada (R$ 0 na primeira). Errar ou deixar o tempo acabar paga metade desse valor, e R$ 0 na pergunta do milhão. Os prêmios em R$ são apenas do jogo; só vencer rende moedas e XP.
 - Gartic e Bandeira aceitam palpites enviados como mensagens comuns. Nos jogos individuais, somente quem iniciou a partida pode enviar palpites ou tentativas.
 
 Consulte `!ajuda` no chat para ver as instruções atualizadas.
@@ -119,11 +120,27 @@ npm run mock
 
 No modo mock, comece uma partida com um comando como `!gartic`. `/user Nome` troca o jogador, `/admin` alterna o status de administrador, `/resposta` mostra a resposta para depuração e `/sair` encerra o mock.
 
+## Unificação de perfis (`@lid` e número)
+
+O WhatsApp pode identificar a mesma pessoa pelo número (`@s.whatsapp.net`) ou por um `@lid`. O bot aprende a ligação quando recebe os dois juntos. Se no máximo um deles tem dados, a unificação é automática. Se os dois já têm, o par fica pendente até a execução do script abaixo.
+
+1. Deixe o bot rodar por um tempo, para que ele aprenda os pares.
+2. Pare o bot e faça um backup do banco, incluindo os arquivos `-wal` e `-shm`, se existirem.
+3. Simule, sem alterar o banco: `npm run merge-profiles -- --dry-run`.
+4. Confira os pares listados e mescle: `npm run merge-profiles`. O script cria outro backup (`pisholau.backup-<data>.db`) ao lado do banco.
+
+Outras opções são `--db <caminho>` e `--pairs <arquivo.json>`, para informar pares manualmente no formato `[["123@lid", "5511999999999@s.whatsapp.net"]]`. Um vínculo já registrado não é sobrescrito.
+
+Moedas, XP, fichas e vitórias são somados. Em caso de conflito de nome, bio, fundo, moldura ou tema, vale o que está no `@lid`. Os registros originais do número ficam na tabela `merged_profiles_archive`. Itens comprados nos dois perfis são listados, sem devolução de moedas.
+
+Reverter o código não separa perfis já mesclados. Para isso, pare o bot, remova `data/pisholau.db-wal` e `data/pisholau.db-shm` e copie o backup sobre `data/pisholau.db`.
+
 ## Estrutura do projeto
 
 ```text
 assets/       Imagens e recursos dos jogos
-data/         Banco SQLite local (criado durante a execução)
+data/         Banco SQLite local (criado durante a execução) e perguntas do Show do Milhão
+scripts/      Utilitários de manutenção, como a unificação de perfis
 src/
   core/       Roteamento, conexão com WhatsApp, sessões e utilitários
   db/         Inicialização e operações do banco de dados
