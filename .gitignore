@@ -7,3 +7,4 @@ data/*.db-shm
 .venv/
 scripts/.cache/
 __pycache__/
+src/assets/backgrounds/custom-*.png
