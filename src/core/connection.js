@@ -3,6 +3,7 @@
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadContentFromMessage,
   fetchLatestBaileysVersion,
   jidNormalizedUser,
   normalizeMessageContent,
@@ -151,6 +152,17 @@ export function createWhatsAppTransport(getSock, isConnected = () => true) {
         await getSock().sendMessage(jid, message);
       }, isConnected);
     },
+    async downloadImage(message) {
+      const content = normalizeMessageContent(message?.message);
+      const quoted = content?.extendedTextMessage?.contextInfo?.quotedMessage;
+      const imageMessage = content?.imageMessage
+        ?? normalizeMessageContent(quoted)?.imageMessage;
+      if (!imageMessage) return null;
+      const stream = await downloadContentFromMessage(imageMessage, 'image');
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      return Buffer.concat(chunks);
+    },
     async getProfilePictureUrl(jid) {
       return getSock().profilePictureUrl(jid, 'image');
     },
@@ -164,7 +176,7 @@ export function createWhatsAppTransport(getSock, isConnected = () => true) {
 
 function extractText(msg) {
   const content = normalizeMessageContent(msg.message); // desembrulha efêmeras/viewOnce
-  return content?.conversation ?? content?.extendedTextMessage?.text ?? '';
+  return content?.conversation ?? content?.extendedTextMessage?.text ?? content?.imageMessage?.caption ?? '';
 }
 
 const toSeconds = (ts) => (typeof ts === 'number' ? ts : (ts?.toNumber?.() ?? Number(ts) ?? 0));
@@ -250,8 +262,15 @@ export async function connectToWhatsApp({
     const fromMe = Boolean(msg.key.fromMe);
     if (fromMe && !(allowSelfCommands && text.trimStart().startsWith(activePrefix))) return null;
 
-    const senderJid = fromMe ? jidNormalizedUser(sock.user.id) : (isGroup ? msg.key.participant : groupJid);
-    if (!senderJid) return null;
+    const senderJid = fromMe
+      ? jidNormalizedUser(sock.user.id)
+      : (isGroup
+          ? [msg.key.participant, msg.key.participantAlt, msg.key.participantPn].map(normJid).find(Boolean)
+          : groupJid);
+    if (!senderJid) {
+      log.warn(`[${groupJid}] mensagem de grupo ignorada: participante sem JID identificável.`);
+      return null;
+    }
 
     return {
       transport,
@@ -261,6 +280,7 @@ export async function connectToWhatsApp({
       mentionedJids: (normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.mentionedJid ?? [])
         .map(normJid)
         .filter(Boolean),
+      repliedJid: normJid(normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.participant),
       text,
       key: msg.key,
       msg,
@@ -304,7 +324,7 @@ export async function connectToWhatsApp({
           announcedOnline = true;
           await transport.sendText(
             announceGroupId,
-            `🟢 Pisholau está online! Mande \`${getGroupPrefix(announceGroupId) ?? prefix}jogos\` para ver as opções.`,
+            `🟢 Pisholau está online! Mande \`${getGroupPrefix(announceGroupId) ?? prefix}ajuda\` para ver as opções.`,
           );
         }
       }

@@ -2,6 +2,7 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
+import { OWNER_JID } from '../config.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS game_wins (
@@ -23,16 +24,30 @@ CREATE TABLE IF NOT EXISTS game_records (
 );
 
 CREATE TABLE IF NOT EXISTS user_profiles (
-  group_id TEXT NOT NULL,
-  user_id TEXT NOT NULL,
+  user_jid TEXT PRIMARY KEY NOT NULL,
   user_name TEXT,
   coins INTEGER NOT NULL DEFAULT 0,
+  hints INTEGER NOT NULL DEFAULT 0,
+  skips INTEGER NOT NULL DEFAULT 0,
+  last_daily_at TEXT DEFAULT NULL,
+  daily_streak INTEGER NOT NULL DEFAULT 0,
   xp INTEGER NOT NULL DEFAULT 0,
   bio TEXT NOT NULL DEFAULT '',
   equipped_bg TEXT NOT NULL DEFAULT 'default',
   equipped_frame TEXT DEFAULT NULL,
-  equipped_theme TEXT NOT NULL DEFAULT 'dark',
-  PRIMARY KEY (group_id, user_id)
+  equipped_theme TEXT NOT NULL DEFAULT 'dark'
+);
+
+CREATE TABLE IF NOT EXISTS user_items (
+  user_jid TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  purchased_at TEXT NOT NULL,
+  PRIMARY KEY (user_jid, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS vip_users (
+  user_jid TEXT PRIMARY KEY,
+  granted_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS group_settings (
@@ -51,24 +66,137 @@ export function createDatabase(dbPath) {
   db.pragma('journal_mode = WAL');
   db.exec(SCHEMA);
 
-  const profileColumns = new Set(db.pragma('table_info(user_profiles)').map((column) => column.name));
-  if (!profileColumns.has('coins')) {
-    db.exec('ALTER TABLE user_profiles ADD COLUMN coins INTEGER NOT NULL DEFAULT 0');
-  }
-  if (!profileColumns.has('xp')) {
-    db.exec('ALTER TABLE user_profiles ADD COLUMN xp INTEGER NOT NULL DEFAULT 0');
-  }
-  if (!profileColumns.has('bio')) {
-    db.exec("ALTER TABLE user_profiles ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
-  }
-  if (!profileColumns.has('equipped_bg')) {
-    db.exec("ALTER TABLE user_profiles ADD COLUMN equipped_bg TEXT NOT NULL DEFAULT 'default'");
-  }
-  if (!profileColumns.has('equipped_frame')) {
-    db.exec('ALTER TABLE user_profiles ADD COLUMN equipped_frame TEXT DEFAULT NULL');
-  }
-  if (!profileColumns.has('equipped_theme')) {
-    db.exec("ALTER TABLE user_profiles ADD COLUMN equipped_theme TEXT NOT NULL DEFAULT 'dark'");
+  const migrateProfiles = db.transaction(() => {
+    const profileColumns = new Set(db.pragma('table_info(user_profiles)').map((column) => column.name));
+    const missingColumns = [
+      ['coins', 'INTEGER NOT NULL DEFAULT 0'],
+      ['hints', 'INTEGER NOT NULL DEFAULT 0'],
+      ['skips', 'INTEGER NOT NULL DEFAULT 0'],
+      ['last_daily_at', 'TEXT DEFAULT NULL'],
+      ['daily_streak', 'INTEGER NOT NULL DEFAULT 0'],
+      ['xp', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bio', "TEXT NOT NULL DEFAULT ''"],
+      ['equipped_bg', "TEXT NOT NULL DEFAULT 'default'"],
+      ['equipped_frame', 'TEXT DEFAULT NULL'],
+      ['equipped_theme', "TEXT NOT NULL DEFAULT 'dark'"],
+    ];
+    for (const [column, definition] of missingColumns) {
+      if (!profileColumns.has(column)) {
+        db.exec(`ALTER TABLE user_profiles ADD COLUMN ${column} ${definition}`);
+      }
+    }
+
+    const userColumn = profileColumns.has('user_jid') ? 'user_jid' : 'user_id';
+    const groupColumn = profileColumns.has('group_jid')
+      ? 'group_jid'
+      : profileColumns.has('group_id') ? 'group_id' : null;
+    if (!profileColumns.has(userColumn)) {
+      throw new Error('user_profiles não contém uma coluna de identificação do usuário');
+    }
+    if (!groupColumn && profileColumns.has('user_jid')) return;
+
+    const rows = db.prepare(`
+      SELECT ${userColumn} AS user_jid, user_name, coins, hints, skips, last_daily_at,
+        daily_streak, xp, bio, equipped_bg, equipped_frame, equipped_theme
+      FROM user_profiles
+      WHERE ${userColumn} IS NOT NULL
+    `).all();
+    const profiles = new Map();
+    for (const row of rows) {
+      let profile = profiles.get(row.user_jid);
+      if (!profile) {
+        profile = {
+          user_jid: row.user_jid,
+          user_name: null,
+          coins: 0,
+          hints: 0,
+          skips: 0,
+          last_daily_at: null,
+          daily_streak: 0,
+          xp: 0,
+          bio: '',
+          equipped_bg: 'default',
+          equipped_frame: null,
+          equipped_theme: 'dark',
+        };
+        profiles.set(row.user_jid, profile);
+      }
+      for (const field of ['coins', 'hints', 'skips', 'xp']) {
+        profile[field] += Number(row[field] ?? 0);
+      }
+      profile.daily_streak = Math.max(profile.daily_streak, Number(row.daily_streak ?? 0));
+      if (row.last_daily_at) {
+        const rowTimestamp = Date.parse(row.last_daily_at);
+        const previousTimestamp = profile.last_daily_at ? Date.parse(profile.last_daily_at) : NaN;
+        if (
+          !profile.last_daily_at
+          || (Number.isFinite(rowTimestamp) && (
+            !Number.isFinite(previousTimestamp) || rowTimestamp > previousTimestamp
+          ))
+          || (!Number.isFinite(rowTimestamp) && !Number.isFinite(previousTimestamp)
+            && row.last_daily_at > profile.last_daily_at)
+        ) {
+          profile.last_daily_at = row.last_daily_at;
+        }
+      }
+      for (const field of ['user_name', 'bio', 'equipped_frame']) {
+        if (!profile[field] && row[field]) profile[field] = row[field];
+      }
+      if (row.equipped_bg && row.equipped_bg !== 'default') profile.equipped_bg = row.equipped_bg;
+      if (row.equipped_theme && row.equipped_theme !== 'dark') profile.equipped_theme = row.equipped_theme;
+    }
+
+    db.exec(`
+      CREATE TABLE user_profiles_global (
+        user_jid TEXT PRIMARY KEY NOT NULL,
+        user_name TEXT,
+        coins INTEGER NOT NULL DEFAULT 0,
+        hints INTEGER NOT NULL DEFAULT 0,
+        skips INTEGER NOT NULL DEFAULT 0,
+        last_daily_at TEXT DEFAULT NULL,
+        daily_streak INTEGER NOT NULL DEFAULT 0,
+        xp INTEGER NOT NULL DEFAULT 0,
+        bio TEXT NOT NULL DEFAULT '',
+        equipped_bg TEXT NOT NULL DEFAULT 'default',
+        equipped_frame TEXT DEFAULT NULL,
+        equipped_theme TEXT NOT NULL DEFAULT 'dark'
+      )
+    `);
+    const insertProfile = db.prepare(`
+      INSERT INTO user_profiles_global (
+        user_jid, user_name, coins, hints, skips, last_daily_at, daily_streak, xp,
+        bio, equipped_bg, equipped_frame, equipped_theme
+      ) VALUES (
+        @user_jid, @user_name, @coins, @hints, @skips, @last_daily_at, @daily_streak, @xp,
+        @bio, @equipped_bg, @equipped_frame, @equipped_theme
+      )
+    `);
+    for (const profile of profiles.values()) insertProfile.run(profile);
+    db.exec('DROP TABLE user_profiles; ALTER TABLE user_profiles_global RENAME TO user_profiles');
+  });
+  migrateProfiles();
+
+  const itemColumns = db.pragma('table_info(user_items)');
+  if (itemColumns.some(({ name }) => name === 'group_jid' || name === 'group_id')) {
+    const migrateItems = db.transaction(() => {
+      db.exec(`
+        CREATE TABLE user_items_global (
+          user_jid TEXT NOT NULL,
+          item_id TEXT NOT NULL,
+          purchased_at TEXT NOT NULL,
+          PRIMARY KEY (user_jid, item_id)
+        )
+      `);
+      db.exec(`
+        INSERT INTO user_items_global (user_jid, item_id, purchased_at)
+        SELECT user_jid, item_id, MIN(purchased_at)
+        FROM user_items
+        WHERE user_jid IS NOT NULL AND item_id IS NOT NULL
+        GROUP BY user_jid, item_id
+      `);
+      db.exec('DROP TABLE user_items; ALTER TABLE user_items_global RENAME TO user_items');
+    });
+    migrateItems();
   }
 
   const groupSettingsColumns = new Set(db.pragma('table_info(group_settings)').map((column) => column.name));
@@ -87,15 +215,15 @@ export function createDatabase(dbPath) {
       user_name = COALESCE(excluded.user_name, user_name)
   `);
   const upsertProfile = db.prepare(`
-    INSERT INTO user_profiles (group_id, user_id, user_name)
-    VALUES (@groupId, @userId, @userName)
-    ON CONFLICT(group_id, user_id) DO UPDATE SET
+    INSERT INTO user_profiles (user_jid, user_name)
+    VALUES (@userId, @userName)
+    ON CONFLICT(user_jid) DO UPDATE SET
       user_name = COALESCE(excluded.user_name, user_profiles.user_name)
   `);
   const addRewardsStmt = db.prepare(`
-    INSERT INTO user_profiles (group_id, user_id, coins, xp)
-    VALUES (@groupId, @userId, @coins, @xp)
-    ON CONFLICT(group_id, user_id) DO UPDATE SET
+    INSERT INTO user_profiles (user_jid, coins, xp)
+    VALUES (@userId, @coins, @xp)
+    ON CONFLICT(user_jid) DO UPDATE SET
       coins = user_profiles.coins + excluded.coins,
       xp = user_profiles.xp + excluded.xp
   `);
@@ -112,42 +240,165 @@ export function createDatabase(dbPath) {
   }
   const addWinAndProfile = db.transaction((groupId, gameId, userId, userName, rewards) => {
     addWin.run({ groupId, gameId, userId, userName: userName ?? null });
-    upsertProfile.run({ groupId, userId, userName: userName ?? null });
+    upsertProfile.run({ userId, userName: userName ?? null });
     if (rewards) {
-      addRewardsStmt.run({ groupId, userId, ...rewards });
+      addRewardsStmt.run({ userId, ...rewards });
     }
   });
   const getProfileStmt = db.prepare(`
     SELECT game_id, SUM(wins) AS wins, MAX(user_name) AS user_name
     FROM game_wins
-    WHERE group_id = ? AND user_id = ?
+    WHERE user_id = ?
     GROUP BY game_id
   `);
   const getUserProfileStmt = db.prepare(`
-    SELECT user_name, coins, xp, bio, equipped_bg, equipped_frame, equipped_theme
+    SELECT user_name, coins, hints, skips, last_daily_at, daily_streak, xp, bio,
+      equipped_bg, equipped_frame, equipped_theme
     FROM user_profiles
-    WHERE group_id = ? AND user_id = ?
+    WHERE user_jid = ?
   `);
+  const getCoinsStmt = db.prepare(
+    'SELECT coins FROM user_profiles WHERE user_jid = ?',
+  );
+  const listUserItemsStmt = db.prepare(`
+    SELECT item_id, purchased_at
+    FROM user_items
+    WHERE user_jid = ?
+    ORDER BY purchased_at, item_id
+  `);
+  const hasUserItemStmt = db.prepare(
+    'SELECT 1 FROM user_items WHERE user_jid = ? AND item_id = ?',
+  );
+  const addUserItemStmt = db.prepare(`
+    INSERT INTO user_items (user_jid, item_id, purchased_at)
+    VALUES (@userJid, @itemId, @purchasedAt)
+  `);
+  const debitCoinsStmt = db.prepare(
+    'UPDATE user_profiles SET coins = coins - ? WHERE user_jid = ?',
+  );
+  const purchaseItem = db.transaction((userJid, itemId, price) => {
+    if (hasUserItemStmt.get(userJid, itemId)) {
+      return { purchased: false, reason: 'already_owned' };
+    }
+
+    const balance = getCoinsStmt.get(userJid)?.coins ?? 0;
+    if (balance < price) return { purchased: false, reason: 'insufficient_funds' };
+
+    debitCoinsStmt.run(price, userJid);
+    addUserItemStmt.run({
+      userJid,
+      itemId,
+      purchasedAt: new Date().toISOString(),
+    });
+    return { purchased: true };
+  });
+  const consumableColumns = { dica: 'hints', pulo: 'skips' };
+  function getConsumableColumn(type) {
+    if (!Object.hasOwn(consumableColumns, type)) throw new TypeError('tipo de consumível inválido');
+    return consumableColumns[type];
+  }
+  const purchaseConsumable = db.transaction((userJid, type, price) => {
+    const column = getConsumableColumn(type);
+    const balance = getCoinsStmt.get(userJid)?.coins ?? 0;
+    if (balance < price) return { purchased: false, reason: 'insufficient_funds' };
+
+    db.prepare(`
+      UPDATE user_profiles
+      SET coins = coins - ?, ${column} = ${column} + 1
+      WHERE user_jid = ?
+    `).run(price, userJid);
+    return { purchased: true };
+  });
+  const consumeItem = db.transaction((userJid, type) => {
+    const column = getConsumableColumn(type);
+    const result = db.prepare(`
+      UPDATE user_profiles
+      SET ${column} = ${column} - 1
+      WHERE user_jid = ? AND ${column} > 0
+    `).run(userJid);
+    return result.changes === 1;
+  });
+  const refundItem = db.transaction((userJid, type) => {
+    const column = getConsumableColumn(type);
+    const result = db.prepare(`
+      UPDATE user_profiles
+      SET ${column} = ${column} + 1
+      WHERE user_jid = ?
+    `).run(userJid);
+    if (result.changes !== 1) throw new Error('não foi possível devolver a ficha consumida');
+  });
+  const creditCoinsStmt = db.prepare(`
+    INSERT INTO user_profiles (user_jid, coins)
+    VALUES (?, ?)
+    ON CONFLICT(user_jid) DO UPDATE SET coins = user_profiles.coins + excluded.coins
+  `);
+  const claimDailyStmt = db.prepare(`
+    INSERT INTO user_profiles (user_jid, coins, last_daily_at, daily_streak)
+    VALUES (@userId, @reward, @lastDailyAt, @dailyStreak)
+    ON CONFLICT(user_jid) DO UPDATE SET
+      coins = user_profiles.coins + excluded.coins,
+      last_daily_at = excluded.last_daily_at,
+      daily_streak = excluded.daily_streak
+  `);
+  const transferCoins = db.transaction((fromJid, toJid, amount) => {
+    const balance = getCoinsStmt.get(fromJid)?.coins ?? 0;
+    if (balance < amount) return false;
+    debitCoinsStmt.run(amount, fromJid);
+    creditCoinsStmt.run(toJid, amount);
+    return true;
+  });
+  const claimDaily = db.transaction((userId, nowMs) => {
+    const profile = getUserProfileStmt.get(userId);
+    const previousAt = profile?.last_daily_at ? Date.parse(profile.last_daily_at) : null;
+    if (previousAt !== null && !Number.isFinite(previousAt)) {
+      throw new Error('last_daily_at contém uma data inválida');
+    }
+
+    const elapsedMs = previousAt === null ? null : nowMs - previousAt;
+    const cooldownMs = 24 * 60 * 60 * 1000;
+    if (elapsedMs !== null && elapsedMs < cooldownMs) {
+      return { claimed: false, remainingMs: cooldownMs - elapsedMs };
+    }
+
+    const dailyStreak = elapsedMs !== null && elapsedMs <= 48 * 60 * 60 * 1000
+      ? profile.daily_streak + 1
+      : 1;
+    const reward = 20 + Math.min((dailyStreak - 1) * 5, 30);
+    claimDailyStmt.run({
+      userId,
+      reward,
+      lastDailyAt: new Date(nowMs).toISOString(),
+      dailyStreak,
+    });
+    return { claimed: true, reward, dailyStreak };
+  });
   const setBioStmt = db.prepare(`
-    INSERT INTO user_profiles (group_id, user_id, bio)
-    VALUES (@groupId, @userId, @value)
-    ON CONFLICT(group_id, user_id) DO UPDATE SET bio = excluded.bio
+    INSERT INTO user_profiles (user_jid, bio)
+    VALUES (@userId, @value)
+    ON CONFLICT(user_jid) DO UPDATE SET bio = excluded.bio
   `);
   const setEquippedBgStmt = db.prepare(`
-    INSERT INTO user_profiles (group_id, user_id, equipped_bg)
-    VALUES (@groupId, @userId, @value)
-    ON CONFLICT(group_id, user_id) DO UPDATE SET equipped_bg = excluded.equipped_bg
+    INSERT INTO user_profiles (user_jid, equipped_bg)
+    VALUES (@userId, @value)
+    ON CONFLICT(user_jid) DO UPDATE SET equipped_bg = excluded.equipped_bg
   `);
   const setEquippedFrameStmt = db.prepare(`
-    INSERT INTO user_profiles (group_id, user_id, equipped_frame)
-    VALUES (@groupId, @userId, @value)
-    ON CONFLICT(group_id, user_id) DO UPDATE SET equipped_frame = excluded.equipped_frame
+    INSERT INTO user_profiles (user_jid, equipped_frame)
+    VALUES (@userId, @value)
+    ON CONFLICT(user_jid) DO UPDATE SET equipped_frame = excluded.equipped_frame
   `);
   const setEquippedThemeStmt = db.prepare(`
-    INSERT INTO user_profiles (group_id, user_id, equipped_theme)
-    VALUES (@groupId, @userId, @value)
-    ON CONFLICT(group_id, user_id) DO UPDATE SET equipped_theme = excluded.equipped_theme
+    INSERT INTO user_profiles (user_jid, equipped_theme)
+    VALUES (@userId, @value)
+    ON CONFLICT(user_jid) DO UPDATE SET equipped_theme = excluded.equipped_theme
   `);
+  const isVipStmt = db.prepare('SELECT 1 FROM vip_users WHERE user_jid = ?');
+  const addVipStmt = db.prepare(`
+    INSERT INTO vip_users (user_jid, granted_at)
+    VALUES (?, ?)
+    ON CONFLICT(user_jid) DO NOTHING
+  `);
+  const removeVipStmt = db.prepare('DELETE FROM vip_users WHERE user_jid = ?');
   const getProfileRecordsStmt = db.prepare(`
     SELECT game_id, best_rounds
     FROM game_records
@@ -227,12 +478,55 @@ export function createDatabase(dbPath) {
       const rewards = reward === null ? null : normalizeRewards(reward);
       addWinAndProfile(groupId, gameId, userId, userName, rewards);
     },
-    addRewards(groupId, userId, rewards) {
-      addRewardsStmt.run({ groupId, userId, ...normalizeRewards(rewards) });
+    setUserName(userId, userName) {
+      upsertProfile.run({ userId, userName });
+    },
+    addRewards(_groupId, userId, rewards) {
+      addRewardsStmt.run({ userId, ...normalizeRewards(rewards) });
+    },
+    listUserItems(_groupJid, userJid) {
+      return listUserItemsStmt.all(userJid);
+    },
+    hasUserItem(_groupJid, userJid, itemId) {
+      return Boolean(hasUserItemStmt.get(userJid, itemId));
+    },
+    purchaseItem(_groupJid, userJid, itemId, price) {
+      if (!Number.isSafeInteger(price) || price < 0) {
+        throw new RangeError('o preço do item deve ser um inteiro não negativo');
+      }
+      return purchaseItem(userJid, itemId, price);
+    },
+    purchaseConsumable(_groupJid, userJid, type, price) {
+      if (!Number.isSafeInteger(price) || price < 0) {
+        throw new RangeError('o preço do item deve ser um inteiro não negativo');
+      }
+      return purchaseConsumable(userJid, type, price);
+    },
+    getInventory(_groupJid, userJid) {
+      const profile = getUserProfileStmt.get(userJid);
+      return { hints: profile?.hints ?? 0, skips: profile?.skips ?? 0 };
+    },
+    consumeItem(_groupJid, userJid, type) {
+      return consumeItem(userJid, type);
+    },
+    refundItem(_groupJid, userJid, type) {
+      return refundItem(userJid, type);
+    },
+    transferCoins(_groupId, fromJid, toJid, amount) {
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        throw new RangeError('o valor da transferência deve ser um inteiro positivo');
+      }
+      return transferCoins(fromJid, toJid, amount);
+    },
+    claimDaily(_groupId, userId, nowMs = Date.now()) {
+      if (!Number.isSafeInteger(nowMs)) {
+        throw new TypeError('o horário do resgate deve ser um timestamp inteiro');
+      }
+      return claimDaily(userId, nowMs);
     },
     getProfile(groupId, userId) {
-      const profile = getUserProfileStmt.get(groupId, userId);
-      const rows = getProfileStmt.all(groupId, userId);
+      const profile = getUserProfileStmt.get(userId);
+      const rows = getProfileStmt.all(userId);
       const wins = {
         gartic: 0,
         bandeira: 0,
@@ -252,6 +546,10 @@ export function createDatabase(dbPath) {
         user_id: userId,
         user_name: userName,
         coins: profile?.coins ?? 0,
+        hints: profile?.hints ?? 0,
+        skips: profile?.skips ?? 0,
+        last_daily_at: profile?.last_daily_at ?? null,
+        daily_streak: profile?.daily_streak ?? 0,
         xp: profile?.xp ?? 0,
         bio: profile?.bio ?? '',
         equipped_bg: profile?.equipped_bg ?? 'default',
@@ -262,29 +560,39 @@ export function createDatabase(dbPath) {
         records,
       };
     },
-    getBio(groupId, userId) {
-      return getUserProfileStmt.get(groupId, userId)?.bio ?? '';
+    getBio(_groupId, userId) {
+      return getUserProfileStmt.get(userId)?.bio ?? '';
     },
-    setBio(groupId, userId, bio) {
-      setBioStmt.run({ groupId, userId, value: bio });
+    setBio(_groupId, userId, bio) {
+      setBioStmt.run({ userId, value: bio });
     },
-    getEquippedBg(groupId, userId) {
-      return getUserProfileStmt.get(groupId, userId)?.equipped_bg ?? 'default';
+    getEquippedBg(_groupId, userId) {
+      return getUserProfileStmt.get(userId)?.equipped_bg ?? 'default';
     },
-    setEquippedBg(groupId, userId, backgroundId) {
-      setEquippedBgStmt.run({ groupId, userId, value: backgroundId });
+    setEquippedBg(_groupId, userId, backgroundId) {
+      setEquippedBgStmt.run({ userId, value: backgroundId });
     },
-    getEquippedFrame(groupId, userId) {
-      return getUserProfileStmt.get(groupId, userId)?.equipped_frame ?? null;
+    getEquippedFrame(_groupId, userId) {
+      return getUserProfileStmt.get(userId)?.equipped_frame ?? null;
     },
-    setEquippedFrame(groupId, userId, frameId) {
-      setEquippedFrameStmt.run({ groupId, userId, value: frameId });
+    setEquippedFrame(_groupId, userId, frameId) {
+      setEquippedFrameStmt.run({ userId, value: frameId });
     },
-    getEquippedTheme(groupId, userId) {
-      return getUserProfileStmt.get(groupId, userId)?.equipped_theme ?? 'dark';
+    getEquippedTheme(_groupId, userId) {
+      return getUserProfileStmt.get(userId)?.equipped_theme ?? 'dark';
     },
-    setEquippedTheme(groupId, userId, themeId) {
-      setEquippedThemeStmt.run({ groupId, userId, value: themeId });
+    setEquippedTheme(_groupId, userId, themeId) {
+      setEquippedThemeStmt.run({ userId, value: themeId });
+    },
+    isVip(userJid) {
+      return Boolean(isVipStmt.get(userJid));
+    },
+    addVip(userJid) {
+      addVipStmt.run(userJid, new Date().toISOString());
+      return true;
+    },
+    removeVip(userJid) {
+      return removeVipStmt.run(userJid).changes > 0;
     },
     getRanking(groupId, gameId = null, limit = 10) {
       return gameId
@@ -321,4 +629,8 @@ export function createDatabase(dbPath) {
       db.close();
     },
   };
+}
+
+export function hasVipAccess(db, jid) {
+  return Boolean((OWNER_JID && jid === OWNER_JID) || db.isVip(jid));
 }

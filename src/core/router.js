@@ -1,8 +1,10 @@
 // Router: interpreta comandos e despacha para o jogo certo.
 // Não conhece Baileys — recebe um `ctx` já montado pela camada de conexão (ou pelo mock):
 //   { transport, groupJid, senderJid, senderName, text, key, isGroup }
+import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { log, errMsg } from './logger.js';
 import {
   formatMention,
@@ -13,9 +15,24 @@ import {
   jidToNumber,
   plural,
 } from './utils.js';
-import { generateProfileCard } from '../utils/profileCard.js';
+import { CARD_THEMES, generateProfileCard } from '../utils/profileCard.js';
+import { shopItems } from '../data/shopItems.js';
+import { OWNER_JID } from '../config.js';
+import { hasVipAccess } from '../db/database.js';
 
-const DEFAULT_AVATAR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets/default-avatar.png');
+const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets');
+const DEFAULT_AVATAR = path.join(ASSETS_DIR, 'default-avatar.png');
+const BACKGROUNDS_DIR = path.join(ASSETS_DIR, 'backgrounds');
+
+async function fileExists(filePath) {
+  try {
+    await access(filePath);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
 
 export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs = 2000 }) {
   const byType = new Map(games.map((g) => [g.type, g]));
@@ -172,7 +189,10 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     async perfil(ctx) {
       const userId = ctx.mentionedJids?.[0] ?? ctx.senderJid;
       const profile = db.getProfile(ctx.groupJid, userId);
-      const name = profile.user_name || (userId === ctx.senderJid ? ctx.senderName : null) || jidToNumber(userId);
+      const savedName = profile.user_name?.trim();
+      const senderName = userId === ctx.senderJid ? ctx.senderName?.trim() : null;
+      const isRawLidName = (value) => userId.endsWith('@lid') && value === jidToNumber(userId);
+      const name = [savedName, senderName].find((value) => value && !isRawLidName(value)) || 'Jogador';
       const level = getLevelProgress(profile.xp);
       const gameStats = [
         ['Forca', profile.wins.forca, 'vitórias'],
@@ -261,6 +281,341 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
         characters.length > 60
           ? '✅ Bio salva com o limite de 60 caracteres.'
           : '✅ Bio salva e aparecerá no seu card de perfil.',
+      );
+    },
+    async vip(ctx) {
+      const active = hasVipAccess(db, ctx.senderJid);
+      await say(
+        ctx,
+        `💎 *VIP do Pisholau*\n` +
+          `Benefícios atuais: usar um background personalizado no perfil com *${ctx.prefix}bgcustom*, sem precisar comprar na loja.\n\n` +
+          `Seu VIP: *${active ? 'ativo ✅' : 'inativo 🔒'}*`,
+      );
+    },
+    async bgcustom(ctx) {
+      if (!hasVipAccess(db, ctx.senderJid)) {
+        await say(ctx, '🔒 Este comando é exclusivo para usuários VIP.');
+        return;
+      }
+      if (typeof ctx.transport.downloadImage !== 'function') {
+        await say(ctx, '⚠️ O download de imagens não está disponível neste transporte.');
+        return;
+      }
+
+      let imageBuffer;
+      try {
+        imageBuffer = await ctx.transport.downloadImage(ctx.msg);
+      } catch (error) {
+        log.error(`[${ctx.groupJid}] falha ao baixar imagem do background VIP: ${errMsg(error)}`);
+        await say(ctx, '⚠️ Não consegui baixar essa imagem. Tente enviá-la novamente ou responda à imagem com o comando.');
+        return;
+      }
+      if (!imageBuffer) {
+        await say(ctx, `🖼️ Envie uma imagem com *${ctx.prefix}bgcustom* ou responda a uma imagem com esse comando.`);
+        return;
+      }
+
+      try {
+        const image = await loadImage(imageBuffer);
+        const canvas = createCanvas(image.width, image.height);
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        const png = canvas.toBuffer('image/png');
+        const backgroundId = `custom-${ctx.senderJid.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        await mkdir(BACKGROUNDS_DIR, { recursive: true });
+        await writeFile(path.join(BACKGROUNDS_DIR, `${backgroundId}.png`), png);
+        db.setEquippedBg(ctx.groupJid, ctx.senderJid, backgroundId);
+        await say(ctx, '✅ Seu background personalizado foi salvo e equipado no perfil.');
+      } catch (error) {
+        log.error(`[${ctx.groupJid}] falha ao salvar background VIP: ${errMsg(error)}`);
+        await say(ctx, '⚠️ Não consegui processar essa imagem. Envie uma imagem válida e tente novamente.');
+      }
+    },
+    async darvip(ctx) {
+      if (ctx.senderJid !== OWNER_JID || !OWNER_JID) {
+        await say(ctx, '🔒 Apenas o dono do bot pode conceder VIP.');
+        return;
+      }
+      const userJid = ctx.mentionedJids?.[0];
+      if (!userJid) {
+        await say(ctx, `⚠️ Mencione alguém: *${ctx.prefix}darvip @pessoa*.`);
+        return;
+      }
+      db.addVip(userJid);
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `💎 VIP ativado para @${jidToNumber(userJid)}.`,
+        [userJid],
+      );
+    },
+    async remvip(ctx) {
+      if (ctx.senderJid !== OWNER_JID || !OWNER_JID) {
+        await say(ctx, '🔒 Apenas o dono do bot pode remover VIP.');
+        return;
+      }
+      const userJid = ctx.mentionedJids?.[0];
+      if (!userJid) {
+        await say(ctx, `⚠️ Mencione alguém: *${ctx.prefix}remvip @pessoa*.`);
+        return;
+      }
+      if (db.removeVip(userJid)) {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `✅ VIP removido de @${jidToNumber(userJid)}.`,
+          [userJid],
+        );
+      } else {
+        await say(ctx, 'ℹ️ Esse usuário não tinha VIP ativo.');
+      }
+    },
+    async dar(ctx, args = []) {
+      if (ctx.senderJid !== OWNER_JID || !OWNER_JID) {
+        await say(ctx, '🔒 Apenas o dono do bot pode conceder moedas e XP.');
+        return;
+      }
+      const userJid = ctx.mentionedJids?.[0];
+      if (!userJid) {
+        await say(ctx, `⚠️ Mencione alguém: *${ctx.prefix}dar @pessoa <moedas> [xp]*.`);
+        return;
+      }
+      const values = args.filter((arg) => !arg.startsWith('@'));
+      if (values.length < 1 || values.length > 2 || values.some((value) => !/^\d+$/.test(value))) {
+        await say(ctx, `⚠️ Uso correto: *${ctx.prefix}dar @pessoa <moedas> [xp]*.`);
+        return;
+      }
+      const [coins, xp = '0'] = values.map(Number);
+      if (![coins, xp].every(Number.isSafeInteger)) {
+        await say(ctx, '⚠️ Moedas e XP devem ser inteiros válidos.');
+        return;
+      }
+      db.addRewards(ctx.groupJid, userJid, { coins, xp });
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `✅ @${jidToNumber(userJid)} recebeu *${coins} moedas* e *${xp} XP*.`,
+        [userJid],
+      );
+    },
+    async loja(ctx) {
+      const profile = db.getProfile(ctx.groupJid, ctx.senderJid);
+      const ownedItems = new Set(
+        db.listUserItems(ctx.groupJid, ctx.senderJid).map(({ item_id }) => item_id),
+      );
+      const backgrounds = shopItems
+        .filter(({ type }) => type === 'bg')
+        .map(({ id, name, price }) =>
+          `• *${id}* — ${name} · ${ownedItems.has(id) ? '✅ Comprado' : `🪙 ${price} moedas`}`,
+        )
+        .join('\n');
+      const consumables = shopItems
+        .filter(({ type }) => type === 'consumable')
+        .map(({ id, name, price, inventoryKey }) =>
+          `• *${id}* — ${name}: 🪙 ${price} moedas · Fichas: ${profile[inventoryKey]}`,
+        )
+        .join('\n');
+      const message =
+        `🛍️ *Loja do Pisholau*\n@${jidToNumber(ctx.senderJid)}\n\n` +
+        `🪙 Seu saldo: ${profile.coins} moedas\n\n` +
+        `*🎨 Backgrounds de perfil*\n${backgrounds}\n\n` +
+        `*🎮 Itens para jogos*\n${consumables}\n\n` +
+        `*Ajuda*\n` +
+        `· Pré-visualizar fundo: ${ctx.prefix}ver <id>\n` +
+        `· Comprar: ${ctx.prefix}comprar <id>\n` +
+        `· Equipar fundo: ${ctx.prefix}equipar <id>`;
+      await ctx.transport.sendText(ctx.groupJid, message, [ctx.senderJid]);
+    },
+    async comprar(ctx, args = []) {
+      const itemId = args[0]?.toLowerCase();
+      if (!itemId) {
+        await say(ctx, `⚠️ Uso correto: *${ctx.prefix}comprar <id>*.\nConsulte os itens com *${ctx.prefix}loja*.`);
+        return;
+      }
+      const item = shopItems.find(({ id }) => id === itemId);
+      if (!item) {
+        await say(ctx, `🤔 Não encontrei esse item. Consulte a loja com *${ctx.prefix}loja*.`);
+        return;
+      }
+      const result = item.type === 'consumable'
+        ? db.purchaseConsumable(ctx.groupJid, ctx.senderJid, item.id, item.price)
+        : db.purchaseItem(ctx.groupJid, ctx.senderJid, item.id, item.price);
+      if (!result.purchased) {
+        await say(
+          ctx,
+          result.reason === 'already_owned'
+            ? '✅ Você já possui esse item.'
+            : '🪙 Você não tem moedas suficientes para comprar esse item.',
+        );
+        return;
+      }
+      if (item.type === 'consumable') {
+        const quantity = db.getInventory(ctx.groupJid, ctx.senderJid)[item.inventoryKey];
+        await say(
+          ctx,
+          `✅ Você comprou *${item.name}* e recebeu +1 ficha. 🎒 Total: *${quantity}* · 🪙 Saldo: *${db.getProfile(ctx.groupJid, ctx.senderJid).coins} moedas*.`,
+        );
+        return;
+      }
+      db.setEquippedBg(ctx.groupJid, ctx.senderJid, item.id);
+      await say(ctx, `✅ Você comprou *${item.name}* e já equipou. 🪙 Saldo: *${db.getProfile(ctx.groupJid, ctx.senderJid).coins} moedas*.`);
+    },
+    async equipar(ctx, args = []) {
+      const itemId = args[0]?.toLowerCase();
+      if (itemId === 'default') {
+        db.setEquippedBg(ctx.groupJid, ctx.senderJid, 'default');
+        await say(ctx, '✅ Background padrão equipado.');
+        return;
+      }
+      const item = shopItems.find(({ id }) => id === itemId);
+      if (!item) {
+        await say(ctx, `⚠️ Informe um ID válido ou *default*. Consulte a loja com *${ctx.prefix}loja*.`);
+        return;
+      }
+      if (item.type !== 'bg') {
+        await say(ctx, `⚠️ Esse item é usado durante os jogos e não pode ser equipado. Consulte *${ctx.prefix}inventario*.`);
+        return;
+      }
+      if (!db.hasUserItem(ctx.groupJid, ctx.senderJid, item.id)) {
+        await say(ctx, '🔒 Você precisa possuir esse item para equipá-lo.');
+        return;
+      }
+      db.setEquippedBg(ctx.groupJid, ctx.senderJid, item.id);
+      await say(ctx, `✅ *${item.name}* equipado no seu perfil.`);
+    },
+    async ver(ctx, args = []) {
+      const itemId = args[0]?.toLowerCase();
+      if (!itemId) {
+        await say(ctx, `⚠️ Uso correto: *${ctx.prefix}ver <id>*.\nVeja as opções com *${ctx.prefix}loja*.`);
+        return;
+      }
+
+      const isDefault = itemId === 'default';
+      const item = isDefault ? null : shopItems.find(({ id, type }) => id === itemId && type === 'bg');
+      if (!isDefault && !item) {
+        await say(ctx, `🤔 ID inválido. Consulte os itens disponíveis com *${ctx.prefix}loja*.`);
+        return;
+      }
+
+      const profile = db.getProfile(ctx.groupJid, ctx.senderJid);
+      const level = getLevelProgress(profile.xp);
+      const assetDirectory = BACKGROUNDS_DIR;
+      const assetFile = isDefault ? 'default.png' : item.file;
+      const assetExists = await fileExists(path.join(assetDirectory, assetFile));
+      const card = await generateProfileCard({
+        name: profile.user_name || ctx.senderName || jidToNumber(ctx.senderJid),
+        avatarBufferOrUrl: DEFAULT_AVATAR,
+        level: level.level,
+        title: getLevelTitle(level.level),
+        xp: profile.xp,
+        xpPercent: level.progressPercent,
+        coins: profile.coins,
+        wins: profile.totalWins,
+        bio: profile.bio,
+        backgroundId: itemId,
+        frameId: profile.equipped_frame,
+        themeId: profile.equipped_theme,
+      });
+
+      const name = isDefault ? 'Background padrão' : item.name;
+      const price = isDefault ? 'Grátis / Padrão' : `${item.price} moedas`;
+      const ownership = isDefault
+        ? '✅ Padrão'
+        : db.hasUserItem(ctx.groupJid, ctx.senderJid, item.id)
+          ? '✅ Comprado'
+          : `Use *${ctx.prefix}comprar ${item.id}*`;
+      const fallbackNote = assetExists ? '' : '\n⚠️ PNG ainda não disponível; exibindo a prévia padrão/fallback.';
+      await ctx.transport.sendImage(
+        ctx.groupJid,
+        card,
+        `🖼️ *Prévia do item*\n${name} (*${itemId}*)\nPreço: ${price}\n${ownership}${fallbackNote}`,
+      );
+    },
+    async temas(ctx) {
+      const equippedTheme = db.getEquippedTheme(ctx.groupJid, ctx.senderJid);
+      const themes = Object.keys(CARD_THEMES)
+        .map((themeId) => `• ${themeId}${themeId === equippedTheme ? ' — equipado' : ''}`)
+        .join('\n');
+      await say(ctx, `🎨 *Temas gratuitos do card de perfil*\n${themes}`);
+    },
+    async tema(ctx, args = []) {
+      const themeId = args[0]?.toLowerCase();
+      if (!themeId || !Object.hasOwn(CARD_THEMES, themeId)) {
+        await say(
+          ctx,
+          `⚠️ Uso correto: *${ctx.prefix}tema <id>*.\nVeja os temas disponíveis com *${ctx.prefix}temas*.`,
+        );
+        return;
+      }
+      db.setEquippedTheme(ctx.groupJid, ctx.senderJid, themeId);
+      await say(ctx, `✅ Tema *${themeId}* equipado no seu card de perfil.`);
+    },
+    async daily(ctx) {
+      const result = db.claimDaily(ctx.groupJid, ctx.senderJid, Date.now());
+      if (!result.claimed) {
+        const totalSeconds = Math.ceil(result.remainingMs / 1000);
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor((totalSeconds % 3600) / 60);
+        const seconds = totalSeconds % 60;
+        const remaining = [
+          hours && `${hours}h`,
+          minutes && `${minutes}min`,
+          seconds && `${seconds}s`,
+        ].filter(Boolean).join(' ');
+        await say(ctx, `⏳ Você já resgatou seu daily. Tente novamente em *${remaining || '0s'}*.`);
+        return;
+      }
+      await say(
+        ctx,
+        `🎁 Você recebeu *${result.reward} moedas* no daily! 🪙\n` +
+          `🔥 Streak: *${result.dailyStreak}* ${plural(result.dailyStreak, 'dia', 'dias')}.`,
+      );
+    },
+    async money(ctx) {
+      const userId = ctx.mentionedJids?.[0] ?? ctx.senderJid;
+      const balance = db.getProfile(ctx.groupJid, userId).coins;
+      if (userId === ctx.senderJid) {
+        await say(ctx, `🪙 Seu saldo atual é de *${balance} moedas*.`);
+        return;
+      }
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `🪙 Saldo de @${jidToNumber(userId)}: *${balance} moedas*.`,
+        [userId],
+      );
+    },
+    async inventario(ctx) {
+      const inventory = db.getInventory(ctx.groupJid, ctx.senderJid);
+      await say(
+        ctx,
+        `🎒 *Seu inventário*\n` +
+          `💡 Dicas: *${inventory.hints}* ficha(s)\n` +
+          `⏭️ Pulos: *${inventory.skips}* ficha(s)`,
+      );
+    },
+    async pagar(ctx, args = []) {
+      const recipient = ctx.mentionedJids?.[0];
+      if (!recipient) {
+        await say(ctx, `⚠️ Mencione alguém para pagar: *${ctx.prefix}pagar @pessoa <valor>*.`);
+        return;
+      }
+      if (recipient === ctx.senderJid) {
+        await say(ctx, '⚠️ Você não pode pagar a si mesmo.');
+        return;
+      }
+      if (args.length !== 2 || !/^\d+$/.test(args[1])) {
+        await say(ctx, `⚠️ Informe um valor inteiro positivo: *${ctx.prefix}pagar @pessoa <valor>*.`);
+        return;
+      }
+      const amount = Number(args[1]);
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        await say(ctx, '⚠️ O valor deve ser um inteiro positivo.');
+        return;
+      }
+      if (!db.transferCoins(ctx.groupJid, ctx.senderJid, recipient, amount)) {
+        await say(ctx, '🪙 Você não tem moedas suficientes para essa transferência.');
+        return;
+      }
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `✅ Você pagou *${amount} moedas* para @${jidToNumber(recipient)}.`,
+        [recipient],
       );
     },
     async recorde(ctx, args = []) {
@@ -370,13 +725,25 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
           `*📊 Ranking & Estatísticas*\n` +
           `• ${ctx.prefix}ranking [jogo] — top 10 por jogo; acertos em Gartic/Bandeiras, vitórias nos demais\n` +
           `• ${ctx.prefix}perfil [@pessoa] — consulta seu perfil ou o de uma pessoa mencionada\n` +
+          `• ${ctx.prefix}vip — consulta os benefícios e seu status VIP\n` +
+          `• ${ctx.prefix}bgcustom — equipa uma imagem personalizada como background (VIP)\n` +
           `• ${ctx.prefix}bio <texto> — define sua bio (até 60 caracteres); use *${ctx.prefix}bio limpar* para remover\n` +
+          `• ${ctx.prefix}temas — lista os temas gratuitos do card de perfil\n` +
+          `• ${ctx.prefix}tema <id> — equipa um tema; use ${ctx.prefix}temas para ver as opções\n` +
+          `• ${ctx.prefix}loja — lista backgrounds e itens para jogos e seu saldo\n` +
+          `• ${ctx.prefix}comprar <id> — compra um background ou uma ficha para jogos\n` +
+          `• ${ctx.prefix}equipar <id|default> — equipa um background comprado ou volta ao padrão\n` +
+          `• ${ctx.prefix}ver <id> — pré-visualiza um background sem equipá-lo\n` +
+          `• ${ctx.prefix}inventario — mostra suas fichas de dica e pulo\n` +
+          `• ${ctx.prefix}money (@pessoa) — consulta seu saldo ou o de alguém; ${ctx.prefix}dinheiro também funciona\n` +
+          `• ${ctx.prefix}daily (${ctx.prefix}diario) — resgata moedas a cada 24h; streaks de até 48h aumentam o bônus\n` +
+          `• ${ctx.prefix}pagar @pessoa <valor> — transfere moedas para alguém mencionado\n` +
           `• ${ctx.prefix}recorde [jogo] — recordes de ${recordGameNames}\n\n` +
           `*⚙️ Utilidades*\n` +
           `• ${ctx.prefix}prefixo [novo] — consulta ou altera o prefixo (alteração só por admins do grupo)\n` +
           `${configurationCommands(ctx.prefix)}\n` +
           `• ${ctx.prefix}ping — status do bot\n` +
-          `• ${ctx.prefix}id — mostra o ID deste chat\n` +
+          `• ${ctx.prefix}id — mostra os IDs deste chat e de um usuário\n` +
           `• ${ctx.prefix}ajuda (${ctx.prefix}help / ${ctx.prefix}menu) — esta mensagem`,
       );
     },
@@ -385,7 +752,8 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       await say(ctx, `🏓 Pong! *${latency}ms* • Online há *${formatUptime(process.uptime())}*`);
     },
     async id(ctx) {
-      await say(ctx, `🆔 ID deste chat: \`${ctx.groupJid}\``);
+      const userJid = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? ctx.senderJid;
+      await say(ctx, `🆔 ID do chat: \`${ctx.groupJid}\`\n👤 ID do usuário: \`${userJid}\``);
     },
   };
 
@@ -393,6 +761,9 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   globalCommands.help = globalCommands.ajuda;
   globalCommands.menu = globalCommands.ajuda;
   globalCommands.profile = globalCommands.perfil;
+  globalCommands.dinheiro = globalCommands.money;
+  globalCommands.diario = globalCommands.daily;
+  globalCommands.mochila = globalCommands.inventario;
 
   async function handleCommand(ctx, text) {
     const [raw = '', ...args] = text.slice(ctx.prefix.length).trim().split(/\s+/);
@@ -479,6 +850,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   /** Ponto de entrada: chamado para cada mensagem de texto recebida. */
   async function handle(rawCtx) {
     const startedAt = Date.now();
+    let commandName = null;
     try {
       // if (!rawCtx.isGroup) return; // v1: apenas grupos
       const activePrefix =
@@ -487,10 +859,17 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
         ? db.getGroupSettings(rawCtx.groupJid)
         : { prefix: null, allow_individual: 1, coop_admin_only: 0 };
       const ctx = { ...rawCtx, db, gameManager, prefix: activePrefix, groupSettings, startedAt };
+      const pushName = typeof ctx.senderName === 'string' ? ctx.senderName.trim() : '';
+      if (pushName && !(ctx.senderJid.endsWith('@lid') && pushName === jidToNumber(ctx.senderJid))) {
+        db.setUserName(ctx.senderJid, pushName);
+      }
       const text = (ctx.text ?? '').trim();
       if (!text) return;
 
-      if (text.startsWith(activePrefix)) return await handleCommand(ctx, text);
+      if (text.startsWith(activePrefix)) {
+        commandName = text.split(/\s+/)[0];
+        return await handleCommand(ctx, text);
+      }
 
       // Mensagem comum: se há partida ativa, é um possível palpite.
       const session = gameManager.get(ctx.groupJid);
@@ -504,7 +883,11 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       // Menção ao bot (que não seja reply para uma partida ativa): apresenta-se.
       if (ctx.isBotMentioned && !(session && ctx.isReplyToBot)) await introduce(ctx);
     } catch (e) {
-      log.error(`erro no router: ${errMsg(e)}`);
+      if (commandName) {
+        log.error(`[${rawCtx.groupJid}] falha ao processar ${commandName}: ${errMsg(e)}`);
+      } else {
+        log.error(`erro no router: ${errMsg(e)}`);
+      }
     }
   }
 

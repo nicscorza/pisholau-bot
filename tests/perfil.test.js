@@ -22,16 +22,16 @@ function createHarness({ getProfilePictureUrl = async () => null } = {}) {
     db,
     cooldownMs: 0,
   });
-  const send = (text, mentionedJids = []) => router.handle({
+  const send = (text, mentionedJids = [], groupJid = GROUP, senderJid = OWNER, senderName = 'Ana') => router.handle({
     transport: {
       sendText: async (_group, message, mentions = []) => sent.push({ message, mentions }),
       sendImage: async (_group, image, message, mentions = []) =>
         sent.push({ type: 'image', image, message, mentions }),
       getProfilePictureUrl,
     },
-    groupJid: GROUP,
-    senderJid: OWNER,
-    senderName: 'Ana',
+    groupJid,
+    senderJid,
+    senderName,
     mentionedJids,
     text,
   });
@@ -60,13 +60,14 @@ test('perfil separa vitórias individuais de acertos em jogos de grupo', async (
   db.addWin(GROUP, 'forca', OWNER, 'Ana');
   db.addWin(GROUP, 'termo', OWNER, 'Ana');
   db.addWin(GROUP, 'milhao', OWNER, 'Ana');
+  db.addWin('outro@g.us', 'termo', OWNER, 'Ana');
 
   await send('!profile');
 
   assert.match(sent[0].message, /🪙 Moedas: 0/);
-  assert.match(sent[0].message, /Total de vitórias: 3/);
+  assert.match(sent[0].message, /Total de vitórias: 4/);
   assert.match(sent[0].message, /Forca: 1 vitória/);
-  assert.match(sent[0].message, /Termo: 1 vitória/);
+  assert.match(sent[0].message, /Termo: 2 vitórias/);
   assert.match(sent[0].message, /Show do Milhão: 1 vitória/);
   assert.match(sent[0].message, /Gartic: 2 acertos/);
   assert.match(sent[0].message, /Bandeiras: 1 acerto/);
@@ -87,6 +88,20 @@ test('perfil consulta o JID mencionado e só menciona a pessoa consultada', asyn
   db.close();
 });
 
+test('perfil usa Jogador para LID sem nome salvo e persiste o pushName do remetente', async () => {
+  const { db, sent, send } = createHarness();
+  const lid = '256740427841637@lid';
+
+  await send('!perfil @LID', [lid]);
+  assert.match(sent[0].message, /\n\n\*Jogador\*/);
+  assert.doesNotMatch(sent[0].message, /\*256740427841637\*/);
+
+  await send('!perfil', [], GROUP, lid, '  Nico  ');
+  assert.equal(db.getProfile(GROUP, lid).user_name, 'Nico');
+  assert.match(sent[1].message, /\*Nico\*/);
+  db.close();
+});
+
 test('perfil mostra nível, XP, moedas e recordes do grupo', async () => {
   const { db, sent, send } = createHarness();
   db.addRewards(GROUP, OWNER, { coins: 12, xp: 70 });
@@ -101,6 +116,88 @@ test('perfil mostra nível, XP, moedas e recordes do grupo', async () => {
   db.close();
 });
 
+test('perfil, economia, bio e loja são compartilhados entre grupos pelo usuário', async () => {
+  const groupA = 'grupo-a@g.us';
+  const groupB = 'grupo-b@g.us';
+  const { db, sent, send } = createHarness();
+  try {
+    db.addRewards(groupA, OWNER, { coins: 200, xp: 70 });
+    db.saveMatchResult(groupA, 'gartic', 4);
+    db.addWin(groupA, 'forca', OWNER, 'Ana');
+    await send('!bio Perfil global', [], groupA);
+    await send('!tema blue', [], groupA);
+    await send('!comprar noite-neon', [], groupA);
+    await send('!comprar dica', [], groupA);
+
+    await send('!perfil', [], groupB);
+    const profile = db.getProfile(groupB, OWNER);
+    assert.equal(profile.coins, 50);
+    assert.equal(profile.xp, 70);
+    assert.equal(profile.bio, 'Perfil global');
+    assert.equal(profile.equipped_theme, 'blue');
+    assert.equal(profile.equipped_bg, 'noite-neon');
+    assert.equal(profile.wins.forca, 1);
+    assert.equal(profile.records.gartic, undefined);
+    assert.equal(db.getRanking(groupA, 'forca').length, 1);
+    assert.equal(db.getRanking(groupB, 'forca').length, 0);
+    assert.equal(db.getBio(groupB, OWNER), 'Perfil global');
+    assert.equal(db.getEquippedTheme(groupB, OWNER), 'blue');
+    assert.equal(db.hasUserItem(groupB, OWNER, 'noite-neon'), true);
+    assert.deepEqual(db.getInventory(groupB, OWNER), { hints: 1, skips: 0 });
+    assert.match(sent[4].message, /Nível 2 — Novato/);
+    assert.match(sent[4].message, /🪙 Moedas: 50/);
+    await send('!loja', [], groupB);
+    assert.match(sent[5].message, /noite-neon.*✅ Comprado/);
+  } finally {
+    db.close();
+  }
+});
+
+test('temas lista os temas gratuitos e indica o tema equipado', async () => {
+  const { db, sent, send } = createHarness();
+  try {
+    db.setEquippedTheme(GROUP, OWNER, 'purple');
+    await send('!temas');
+
+    for (const theme of Object.keys(CARD_THEMES)) {
+      assert.match(sent[0].message, new RegExp(`• ${theme}`));
+    }
+    assert.match(sent[0].message, /• purple — equipado/);
+    assert.doesNotMatch(sent[0].message, /• dark — equipado/);
+  } finally {
+    db.close();
+  }
+});
+
+test('tema equipa um tema válido para o usuário no grupo', async () => {
+  const { db, sent, send } = createHarness();
+  try {
+    await send('!tema blue');
+
+    assert.equal(db.getEquippedTheme(GROUP, OWNER), 'blue');
+    assert.match(sent[0].message, /Tema \*blue\* equipado/);
+  } finally {
+    db.close();
+  }
+});
+
+test('tema inválido ou ausente mostra o uso correto e não altera o tema', async () => {
+  const { db, sent, send } = createHarness();
+  try {
+    await send('!tema gold');
+
+    assert.equal(db.getEquippedTheme(GROUP, OWNER), 'dark');
+    assert.match(sent[0].message, /Uso correto: \*!tema <id>\*/);
+    assert.match(sent[0].message, /\*!temas\*/);
+
+    await send('!tema');
+    assert.match(sent[1].message, /Uso correto: \*!tema <id>\*/);
+    assert.match(sent[1].message, /\*!temas\*/);
+  } finally {
+    db.close();
+  }
+});
+
 test('perfil gera PNG válido com avatar e usa o avatar padrão no fallback', async () => {
   const avatar = await readFile(new URL('../src/assets/default-avatar.png', import.meta.url));
   const options = {
@@ -112,7 +209,7 @@ test('perfil gera PNG válido com avatar e usa o avatar padrão no fallback', as
     coins: 12,
     wins: 3,
     bio: 'Jogadora de minigames',
-    backgroundId: 'nao-existe',
+    backgroundId: 'noite-neon',
     frameId: 'nao-existe',
   };
   for (const avatarBufferOrUrl of [avatar, Buffer.from('imagem inválida')]) {

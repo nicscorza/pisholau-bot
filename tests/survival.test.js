@@ -96,6 +96,29 @@ test('limites: 3 dicas e 3 pulos por partida; pular não encerra a partida', asy
   assert.equal(t.gameManager.get('g3@g.us').data.hintsLeft, 1);
   await t.say('ana', '!parar', { admin: true });
 });
+
+test('ficha de pulo comprada é consumida após os pulos grátis do Gartic', async () => {
+  const t = setup('g6@g.us');
+  const ana = 'ana@s.whatsapp.net';
+  t.db.addRewards('g6@g.us', ana, { coins: 40 });
+  await t.say('ana', '!comprar pulo');
+  assert.equal(t.db.getInventory('g6@g.us', ana).skips, 1);
+
+  await t.say('ana', '!gartic');
+  let r = await t.readyRound();
+  for (let i = 0; i < 3; i++) {
+    await t.say('ana', '!pular');
+    r = await t.readyRound(r.id);
+  }
+  await t.say('ana', '!pular');
+  const next = await t.readyRound(r.id);
+
+  assert.equal(next.id, r.id + 1);
+  assert.equal(t.db.getInventory('g6@g.us', ana).skips, 0);
+  assert.ok(t.sent.some((message) => message.includes('Ficha de pulo usada')));
+  await t.say('ana', '!parar', { admin: true });
+});
+
 function round(t) {
   return t.round();
 }

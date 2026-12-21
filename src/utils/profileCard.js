@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { shopItems } from '../data/shopItems.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets');
 const TEMPLATE_PATH = path.join(ASSETS_DIR, 'profile-template.png');
@@ -212,8 +213,19 @@ export async function generateProfileCard({
   const canvas = createCanvas(LAYOUT.width, LAYOUT.height);
   const ctx = canvas.getContext('2d');
   const template = await loadTemplate();
-  const background = await loadOptionalLayer(BACKGROUNDS_DIR, backgroundPath, backgroundId);
-  const frame = await loadOptionalLayer(FRAMES_DIR, framePath, frameId);
+  const backgroundItem = shopItems.find((item) => item.id === backgroundId && item.type === 'bg');
+  const frameItem = shopItems.find((item) => item.id === frameId && item.type === 'frame');
+  const background = await loadOptionalLayer(
+    BACKGROUNDS_DIR,
+    backgroundPath ?? (backgroundItem ? path.join(BACKGROUNDS_DIR, backgroundItem.file) : null),
+    backgroundItem ? null : backgroundId,
+  );
+  const frame = await loadOptionalLayer(
+    FRAMES_DIR,
+    framePath ?? (frameItem ? path.join(FRAMES_DIR, frameItem.file) : null),
+    frameItem ? null : frameId,
+  );
+  const fallbackBackground = background ?? await loadOptionalLayer(BACKGROUNDS_DIR, null, 'default');
   const selectedThemeId = [themeId, theme].find(
     (id) => typeof id === 'string' && Object.hasOwn(CARD_THEMES, id),
   );
@@ -222,7 +234,7 @@ export async function generateProfileCard({
   const displayTitle = String(title ?? '');
   const photo = LAYOUT.photo;
 
-  if (background) drawCover(ctx, background, 0, photo.y, LAYOUT.width, photo.height);
+  if (fallbackBackground) drawCover(ctx, fallbackBackground, 0, photo.y, LAYOUT.width, photo.height);
   else if (template) drawCover(ctx, template, 0, photo.y, LAYOUT.width, photo.height);
   else {
     ctx.fillStyle = '#202533';

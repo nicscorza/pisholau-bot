@@ -162,13 +162,14 @@ export const forcaGame = {
     if (!state || state.over || state.processing) return;
 
     if (cmd === 'dica') {
-      if (state.hintUsed) {
-        return ctx.transport.sendText(ctx.groupJid, '⚠️ A dica desta rodada já foi usada!');
-      }
       const hidden = [...new Set([...state.normalizedWord])].filter(
         (ch) => /[a-z]/.test(ch) && !state.guessedLetters.has(ch),
       );
       if (!hidden.length) return;
+      const usedConsumable = state.hintUsed;
+      if (usedConsumable && !ctx.db?.consumeItem(ctx.groupJid, ctx.senderJid, 'dica')) {
+        return ctx.transport.sendText(ctx.groupJid, '⚠️ A dica grátis já foi usada e você não tem fichas de dica.');
+      }
 
       const reveal = hidden[Math.floor(Math.random() * hidden.length)];
       state.guessedLetters.add(reveal);
@@ -178,7 +179,7 @@ export const forcaGame = {
         if (isWordSolved(state.word, state.guessedLetters)) {
           state.over = true;
           clearInactivityTimers(session, state);
-          const caption = ownerCaption(session, buildCaption(state, `🎉 Dica revelou a letra *${reveal.toUpperCase()}* e completou a palavra!`));
+          const caption = ownerCaption(session, buildCaption(state, `🎉 ${usedConsumable ? 'Ficha de dica' : 'Dica'} revelou a letra *${reveal.toUpperCase()}* e completou a palavra!`));
           await sendImage(
             ctx,
             getImage('win'),
@@ -190,7 +191,7 @@ export const forcaGame = {
           return;
         }
 
-        const caption = ownerCaption(session, buildCaption(state, `💡 *Dica:* a palavra tem a letra *${reveal.toUpperCase()}*!`), 'Jogador');
+        const caption = ownerCaption(session, buildCaption(state, `💡 *${usedConsumable ? 'Ficha de dica' : 'Dica'}:* a palavra tem a letra *${reveal.toUpperCase()}*!`), 'Jogador');
         await sendImage(
           ctx,
           getStageImagePath(state.wrongLetters.size),
@@ -199,7 +200,8 @@ export const forcaGame = {
         );
       } catch (err) {
         state.guessedLetters.delete(reveal);
-        state.hintUsed = false;
+        if (usedConsumable) ctx.db.refundItem(ctx.groupJid, ctx.senderJid, 'dica');
+        state.hintUsed = usedConsumable;
         if (state.over && !session.ended) {
           state.over = false;
           resetInactivityTimers(ctx, session, state);

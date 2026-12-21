@@ -97,14 +97,15 @@ test('migra perfil antigo preservando moedas e inicializando XP', () => {
   }
 });
 
-test('addRewards soma moedas e XP independentemente e separa grupos', () => {
+test('addRewards soma moedas e XP independentemente entre grupos', () => {
   const db = createDatabase(':memory:');
   db.addRewards(GROUP, PLAYER, { coins: 5, xp: 20 });
   db.addRewards(GROUP, PLAYER, { coins: 3, xp: 10 });
 
   assert.equal(db.getProfile(GROUP, PLAYER).coins, 8);
   assert.equal(db.getProfile(GROUP, PLAYER).xp, 30);
-  assert.equal(db.getProfile('outro@g.us', PLAYER).coins, 0);
+  assert.equal(db.getProfile('outro@g.us', PLAYER).coins, 8);
+  assert.equal(db.getProfile('outro@g.us', PLAYER).xp, 30);
   assert.throws(() => db.addRewards(GROUP, PLAYER, { coins: -1 }), RangeError);
   db.close();
 });

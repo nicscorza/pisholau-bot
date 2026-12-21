@@ -273,30 +273,36 @@ async function onCommand(ctx, cmd, session) {
   if (!round.ready) return;
 
   if (cmd === 'dica') {
-    if (m.hintsLeft <= 0) return say(ctx, 'Não há mais dicas disponíveis nesta partida. 🤐');
     if (round.hintLevel >= MAX_HINT_LEVEL) {
       return say(ctx, 'Esta rodada já tem todas as dicas reveladas — nenhuma dica foi gasta. 😉');
     }
+    const usedConsumable = m.hintsLeft <= 0;
+    if (usedConsumable && !ctx.db?.consumeItem(ctx.groupJid, ctx.senderJid, 'dica')) {
+      return say(ctx, 'Não há mais dicas disponíveis nesta partida nem fichas de dica. 🤐');
+    }
     // Consumo síncrono: dois !dica simultâneos não gastam dicas a mais.
-    m.hintsLeft--;
+    if (!usedConsumable) m.hintsLeft--;
     round.hintLevel++;
     const mask = buildMask(round.entry.name, round.hintLevel >= 2 ? round.revealed : new Set());
     const body =
       round.hintLevel === 1
         ? `💡 *Dica*\n🔤 ${mask}  (${countLetters(round.entry.name)} letras)`
         : `💡 *Dica*\n🔤 ${mask}`;
-    return say(ctx, `${body}\n${resourcesLine(m)}`);
+    return say(ctx, `${body}\n${resourcesLine(m)}${usedConsumable ? '\n🎒 Ficha de dica usada.' : ''}`);
   }
 
   if (cmd === 'pular') {
-    if (m.skipsLeft <= 0) return say(ctx, 'Não há mais pulos disponíveis nesta partida. 🚫');
+    const usedConsumable = m.skipsLeft <= 0;
+    if (usedConsumable && !ctx.db?.consumeItem(ctx.groupJid, ctx.senderJid, 'pulo')) {
+      return say(ctx, 'Não há mais pulos disponíveis nesta partida nem fichas de pulo. 🚫');
+    }
     // Fecha a rodada de forma síncrona: impede acerto/timeout/outro pulo ao mesmo tempo.
     round.closed = true;
     session.clearTimer(round.timer);
-    m.skipsLeft--;
+    if (!usedConsumable) m.skipsLeft--;
     await say(
       ctx,
-      `⏭️ *Rodada pulada!* O país era *${answerOf(round.entry)}* ${emojiFlag(round.entry.code)}.\n${resourcesLine(m)}\n⏳ Próxima bandeira em ${Math.round(NEXT_ROUND_DELAY_MS / 1000)}s...`,
+      `⏭️ *Rodada pulada!* O país era *${answerOf(round.entry)}* ${emojiFlag(round.entry.code)}.\n${resourcesLine(m)}${usedConsumable ? '\n🎒 Ficha de pulo usada.' : ''}\n⏳ Próxima bandeira em ${Math.round(NEXT_ROUND_DELAY_MS / 1000)}s...`,
     );
     if (session.ended) return;
     scheduleNextRound(ctx, session);

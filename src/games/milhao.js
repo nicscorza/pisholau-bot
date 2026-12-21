@@ -248,12 +248,19 @@ export const milhaoGame = {
     }
 
     if (cmd === 'pular') {
-      if (state.skipsLeft <= 0) {
-        await say(ctx, state, '🚫 Você já usou os 3 pulos desta partida.');
-        return;
-      }
       if (state.usedHelpsInQuestion.has('pular')) {
         await say(ctx, state, '🚫 O pulo já foi usado nesta pergunta.');
+        return;
+      }
+      const difficulty = DIFFICULTIES[state.index];
+      const replacement = pickQuestion(difficulty, state.usedIds);
+      if (!replacement) {
+        await say(ctx, state, '😕 Não há outra pergunta disponível deste nível.');
+        return;
+      }
+      const usedConsumable = state.skipsLeft <= 0;
+      if (usedConsumable && !ctx.db?.consumeItem(ctx.groupJid, ctx.senderJid, 'pulo')) {
+        await say(ctx, state, '🚫 Você já usou os 3 pulos desta partida e não tem fichas de pulo.');
         return;
       }
       state.processingHelp = true;
@@ -261,15 +268,7 @@ export const milhaoGame = {
       state.usedHelpsInQuestion.add('pular');
       state.processed = true;
       removeTimer(session, state);
-      const difficulty = DIFFICULTIES[state.index];
-      const replacement = pickQuestion(difficulty, state.usedIds);
-      if (!replacement) {
-        state.processed = false;
-        state.processingHelp = false;
-        await say(ctx, state, '😕 Não há outra pergunta disponível deste nível.');
-        return;
-      }
-      state.skipsLeft--;
+      if (!usedConsumable) state.skipsLeft--;
       state.usedIds.add(replacement.id);
       state.question = prepareOptions(replacement);
       state.replaced = true;
