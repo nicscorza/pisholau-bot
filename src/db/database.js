@@ -3,6 +3,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OWNER_JID } from '../config.js';
+import { createIdentityStore } from './identity.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS game_wins (
@@ -14,6 +15,7 @@ CREATE TABLE IF NOT EXISTS game_wins (
   PRIMARY KEY (group_id, game_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_game_wins_group_game ON game_wins (group_id, game_id, wins DESC);
+CREATE INDEX IF NOT EXISTS idx_game_wins_user ON game_wins (user_id);
 
 CREATE TABLE IF NOT EXISTS game_records (
   group_id TEXT NOT NULL,
@@ -48,6 +50,18 @@ CREATE TABLE IF NOT EXISTS user_items (
 CREATE TABLE IF NOT EXISTS vip_users (
   user_jid TEXT PRIMARY KEY,
   granted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS user_links (
+  lid_jid TEXT PRIMARY KEY,
+  pn_jid TEXT NOT NULL UNIQUE,
+  canonical_jid TEXT
+);
+
+CREATE TABLE IF NOT EXISTS merged_profiles_archive (
+  user_jid TEXT NOT NULL,
+  data TEXT NOT NULL,
+  merged_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS group_settings (
@@ -219,6 +233,8 @@ export function createDatabase(dbPath) {
     VALUES (@userId, @userName)
     ON CONFLICT(user_jid) DO UPDATE SET
       user_name = COALESCE(excluded.user_name, user_profiles.user_name)
+    WHERE excluded.user_name IS NOT NULL
+      AND excluded.user_name IS NOT user_profiles.user_name
   `);
   const addRewardsStmt = db.prepare(`
     INSERT INTO user_profiles (user_jid, coins, xp)
@@ -473,7 +489,13 @@ export function createDatabase(dbPath) {
     groupPrefixCache.set(chatId, prefix);
   }
 
-  return {
+  const identity = createIdentityStore(db);
+
+  const api = {
+    linkIdentity: identity.link,
+    resolveUserId: identity.resolve,
+    pendingLinks: identity.pending,
+    mergeLinkedProfiles: identity.mergePending,
     addWin(groupId, gameId, userId, userName, reward = null) {
       const rewards = reward === null ? null : normalizeRewards(reward);
       addWinAndProfile(groupId, gameId, userId, userName, rewards);
@@ -629,6 +651,23 @@ export function createDatabase(dbPath) {
       db.close();
     },
   };
+
+  // Posições dos argumentos que são IDs de usuário: passam pelo ID canônico.
+  const userArgs = {
+    addWin: [2], setUserName: [0], addRewards: [1], listUserItems: [1], hasUserItem: [1],
+    purchaseItem: [1], purchaseConsumable: [1], getInventory: [1], consumeItem: [1], refundItem: [1],
+    transferCoins: [1, 2], claimDaily: [1], getProfile: [1], getBio: [1], setBio: [1],
+    getEquippedBg: [1], setEquippedBg: [1], getEquippedFrame: [1], setEquippedFrame: [1],
+    getEquippedTheme: [1], setEquippedTheme: [1], isVip: [0], addVip: [0], removeVip: [0],
+  };
+  for (const [name, positions] of Object.entries(userArgs)) {
+    const original = api[name];
+    api[name] = (...args) => {
+      for (const position of positions) args[position] = identity.resolve(args[position]);
+      return original(...args);
+    };
+  }
+  return api;
 }
 
 export function hasVipAccess(db, jid) {

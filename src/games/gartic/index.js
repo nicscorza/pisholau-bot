@@ -12,8 +12,9 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { matchRankingRows, registerCorrect, sendFinalSummary } from '../shared/survival.js';
 import { log, errMsg } from '../../core/logger.js';
-import { sleep, jidToNumber, formatRanking, plural } from '../../core/utils.js';
+import { sleep, formatRanking, plural } from '../../core/utils.js';
 import { classifyGuess, buildMask, pickRevealIndexes, countLetters, slugifyAnswer } from './utils.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets/gartic');
@@ -96,20 +97,13 @@ const coinLabel = (n) => `${n} ${plural(n, 'moeda', 'moedas')}`;
 const resourcesLine = (m) => `💡 Dicas: ${m.hintsLeft}/${MAX_HINTS} · ⏭️ Pulos: ${m.skipsLeft}/${MAX_SKIPS}`;
 const say = (ctx, text, mentions) => ctx.transport.sendText(ctx.groupJid, text, mentions);
 
-/** Ranking da PARTIDA (só quem acertou nesta partida), ordenado pelas moedas recebidas. */
-function matchRankingRows(match) {
-  return [...match.scores.values()]
-    .sort((a, b) => b.coins - a.coins || b.wins - a.wins || String(a.user_name).localeCompare(String(b.user_name)))
-    .slice(0, 10);
-}
-
 // ---- Ciclo de rodadas ----
 function scheduleNextRound(ctx, session) {
   // Timer da sessão: se alguém usar !parar durante a transição, end() o cancela.
   if (session.ended) return;
   session.setTimeout(() => {
     if (session.ended) return;
-    startRound(ctx, session);
+    return startRound(ctx, session); // erros caem no try/catch da sessão
   }, NEXT_ROUND_DELAY_MS);
 }
 
@@ -200,34 +194,7 @@ async function finishMatch(ctx, session, reason) {
     error: '😕 Não consegui enviar o desenho, então a partida foi encerrada.',
   }[reason];
   await say(ctx, header);
-  await sleep(PAUSE_MS);
-
-  let result = null;
-  try {
-    result = ctx.db.saveMatchResult(session.groupJid, 'gartic', m.solved);
-  } catch (e) {
-    log.error(`[${session.groupJid}] falha ao salvar recorde: ${errMsg(e)}`);
-  }
-
-  const lines = [
-    '🏁 *FIM DA PARTIDA*',
-    '',
-    m.scores.size
-      ? formatRanking(matchRankingRows(m), '🏆 *Ranking final da partida*', null)
-      : '🏆 *Ranking final da partida*\n\nNinguém acertou nesta partida.',
-    '',
-    `📊 Rodadas sobrevividas: *${m.solved}*`,
-  ];
-  if (result) {
-    if (result.newRoundsRecord) {
-      const was = result.prev.rounds ? `anterior: ${result.prev.rounds}` : 'primeiro registro!';
-      lines.push('', `🎉 *NOVO RECORDE de sequência!* ${m.solved} ${plural(m.solved, 'rodada', 'rodadas')} (${was})`);
-    }
-    if (!result.newRoundsRecord && result.record.rounds) {
-      lines.push('', `🎖️ Recorde do grupo: ${result.record.rounds} ${plural(result.record.rounds, 'rodada', 'rodadas')}`);
-    }
-  }
-  await say(ctx, lines.join('\n').replace(/\n{3,}/g, '\n\n'));
+  await sendFinalSummary(ctx, session, 'gartic', PAUSE_MS);
   log.info(`[${session.groupJid}] partida encerrada (${reason}): ${m.solved} rodadas, ${m.totalCoins} moedas`);
 }
 
@@ -328,16 +295,7 @@ async function onMessage(ctx, session) {
   clearRoundTimers(session, round);
 
   const coins = COINS_PER_CORRECT;
-  const number = jidToNumber(ctx.senderJid);
-  const name = ctx.senderName || number;
-
-  m.solved++;
-  m.totalCoins += coins;
-  const entry = m.scores.get(ctx.senderJid) ?? { user_id: ctx.senderJid, user_name: name, coins: 0, wins: 0 };
-  entry.user_name = name;
-  entry.coins += coins;
-  entry.wins += 1;
-  m.scores.set(ctx.senderJid, entry);
+  const { number, name } = registerCorrect(m, ctx, coins);
 
   try {
     ctx.db.addWin(ctx.groupJid, 'gartic', ctx.senderJid, name, { coins, xp: coins });

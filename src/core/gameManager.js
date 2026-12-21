@@ -15,6 +15,7 @@ export class GameSession {
 
   /** setTimeout rastreado: é cancelado automaticamente em end(). Erros async não derrubam o processo. */
   setTimeout(fn, ms) {
+    if (this.ended) return null;
     const timer = setTimeout(async () => {
       this.timers.delete(timer);
       if (this.ended) return;

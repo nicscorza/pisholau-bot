@@ -9,8 +9,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import countries from './bandeiraData.js';
+import { matchRankingRows, registerCorrect, sendFinalSummary } from './shared/survival.js';
 import { log, errMsg } from '../core/logger.js';
-import { sleep, jidToNumber, formatRanking, plural } from '../core/utils.js';
+import { sleep, formatRanking, plural } from '../core/utils.js';
 import { classifyGuess, compact, normalizeText, buildMask, pickRevealIndexes, countLetters } from './gartic/utils.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/bandeiras');
@@ -102,13 +103,6 @@ function reactNear(ctx, round) {
   );
 }
 
-/** Ranking da PARTIDA (só quem acertou nesta partida). */
-function matchRankingRows(match) {
-  return [...match.scores.values()]
-    .sort((a, b) => b.coins - a.coins || b.wins - a.wins || String(a.user_name).localeCompare(String(b.user_name)))
-    .slice(0, 10);
-}
-
 // ---- Ciclo de rodadas ----
 function scheduleNextRound(ctx, session) {
   // Timer da sessão: se alguém usar !parar durante a transição, end() o cancela.
@@ -158,6 +152,8 @@ async function startRound(ctx, session) {
     `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
     `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem o nome do país no chat!`;
 
+  // Como no Gartic: aceita palpites já durante o envio da imagem.
+  round.ready = true;
   try {
     if (buffer) {
       const sent = await ctx.transport.sendImage(session.groupJid, buffer, caption);
@@ -171,9 +167,8 @@ async function startRound(ctx, session) {
     round.closed = true;
     return finishMatch(ctx, session, 'error');
   }
-  if (session.ended || m.round !== round) return; // !parar enquanto a imagem subia
+  if (session.ended || round.closed || m.round !== round) return; // !parar ou acerto enquanto a imagem subia
 
-  round.ready = true;
   round.timer = session.setTimeout(() => onRoundTimeout(ctx, session, round), ROUND_MS);
   log.info(`[${session.groupJid}] Bandeira: rodada ${round.id} -> "${round.entry.code}"`);
 }
@@ -201,34 +196,7 @@ async function finishMatch(ctx, session, reason) {
     error: '😕 Não consegui enviar a bandeira, então a partida foi encerrada.',
   }[reason];
   await say(ctx, header);
-  await sleep(PAUSE_MS);
-
-  let result = null;
-  try {
-    result = ctx.db.saveMatchResult(session.groupJid, 'bandeira', m.solved);
-  } catch (e) {
-    log.error(`[${session.groupJid}] falha ao salvar recorde: ${errMsg(e)}`);
-  }
-
-  const lines = [
-    '🏁 *FIM DA PARTIDA*',
-    '',
-    m.scores.size
-      ? formatRanking(matchRankingRows(m), '🏆 *Ranking final da partida*', null)
-      : '🏆 *Ranking final da partida*\n\nNinguém acertou nesta partida.',
-    '',
-    `📊 Rodadas sobrevividas: *${m.solved}*`,
-  ];
-  if (result) {
-    if (result.newRoundsRecord) {
-      const was = result.prev.rounds ? `anterior: ${result.prev.rounds}` : 'primeiro registro!';
-      lines.push('', `🎉 *NOVO RECORDE de sequência!* ${m.solved} ${plural(m.solved, 'rodada', 'rodadas')} (${was})`);
-    }
-    if (!result.newRoundsRecord && result.record.rounds) {
-      lines.push('', `🎖️ Recorde do grupo: ${result.record.rounds} ${plural(result.record.rounds, 'rodada', 'rodadas')}`);
-    }
-  }
-  await say(ctx, lines.join('\n').replace(/\n{3,}/g, '\n\n'));
+  await sendFinalSummary(ctx, session, 'bandeira', PAUSE_MS);
   log.info(`[${session.groupJid}] Bandeira encerrada (${reason}): ${m.solved} rodadas, ${m.totalCoins} moedas`);
 }
 
@@ -325,16 +293,7 @@ async function onMessage(ctx, session) {
   session.clearTimer(round.timer);
 
   const coins = COINS_PER_CORRECT;
-  const number = jidToNumber(ctx.senderJid);
-  const name = ctx.senderName || number;
-
-  m.solved++;
-  m.totalCoins += coins;
-  const entry = m.scores.get(ctx.senderJid) ?? { user_id: ctx.senderJid, user_name: name, coins: 0, wins: 0 };
-  entry.user_name = name;
-  entry.coins += coins;
-  entry.wins += 1;
-  m.scores.set(ctx.senderJid, entry);
+  const { number, name } = registerCorrect(m, ctx, coins);
 
   try {
     await ctx.db?.addWin(ctx.groupJid, 'bandeira', ctx.senderJid, name, { coins, xp: coins });

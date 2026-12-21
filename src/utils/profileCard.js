@@ -56,13 +56,14 @@ async function loadAvatar(avatarBufferOrUrl) {
   try {
     if (Buffer.isBuffer(avatarBufferOrUrl)) return await loadImage(avatarBufferOrUrl);
     if (typeof avatarBufferOrUrl === 'string' && /^https?:\/\//i.test(avatarBufferOrUrl)) {
-      const response = await fetch(avatarBufferOrUrl);
+      const response = await fetch(avatarBufferOrUrl, { signal: AbortSignal.timeout(5_000) });
       if (!response.ok) throw new Error(`Falha ao carregar avatar: HTTP ${response.status}`);
       return await loadImage(Buffer.from(await response.arrayBuffer()));
     }
     if (typeof avatarBufferOrUrl === 'string') return await loadImage(avatarBufferOrUrl);
     throw new TypeError('Avatar ausente ou em formato inválido');
-  } catch {
+  } catch (error) {
+    console.warn(`[perfil] avatar indisponível, usando o padrão: ${error.message}`);
     return loadImage(DEFAULT_AVATAR_PATH);
   }
 }

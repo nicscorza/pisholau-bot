@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { WORDS } from './forcaWords.js'; // ou mantenha o array direto no arquivo se preferir!
 import { log, errMsg } from '../core/logger.js';
 import { formatMention } from '../core/utils.js';
+import {
+  clearInactivityTimers,
+  resetInactivityTimers as startInactivityTimers,
+} from './shared/inactivity.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/forca');
 const imageCache = new Map(); // nome (sem extensão) -> Buffer
@@ -22,8 +26,6 @@ function getImage(name) {
 }
 
 const MAX_ERRORS = 6;
-const INACTIVITY_TIMEOUT_MS = 3 * 60 * 1000;
-const INACTIVITY_WARNING_MS = INACTIVITY_TIMEOUT_MS - 30 * 1000;
 
 function normalize(str) {
   return str
@@ -97,30 +99,28 @@ async function saveWin(ctx, name) {
   }
 }
 
-function clearInactivityTimers(session, state) {
-  if (state.warningTimer) session.clearTimer(state.warningTimer);
-  if (state.timeoutTimer) session.clearTimer(state.timeoutTimer);
-  state.warningTimer = null;
-  state.timeoutTimer = null;
+const MAX_PENDING_PLAYS = 10;
+
+/** Executa as jogadas em ordem, para não descartar as que chegam durante um upload. */
+function enqueue(state, play) {
+  if ((state.pending ?? 0) >= MAX_PENDING_PLAYS) return Promise.resolve();
+  state.pending = (state.pending ?? 0) + 1;
+  const run = (state.queue ?? Promise.resolve()).then(play).finally(() => {
+    state.pending--;
+  });
+  state.queue = run.catch(() => {}); // o erro chega a quem chamou, sem travar a fila
+  return run;
 }
 
 function resetInactivityTimers(ctx, session, state) {
-  clearInactivityTimers(session, state);
-  state.warningTimer = session.setTimeout(
-    () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite na Forca!'),
-    INACTIVITY_WARNING_MS,
-  );
-  state.timeoutTimer = session.setTimeout(async () => {
-    if (state.over || session.ended) return;
-    state.over = true;
-    clearInactivityTimers(session, state);
-    session.end();
-    await sayOwner(
+  startInactivityTimers(session, state, {
+    onWarning: () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite na Forca!'),
+    onTimeout: () => sayOwner(
       ctx,
       session,
       `⏰ Partida de Forca encerrada por inatividade. A palavra era *${state.word.toUpperCase()}*.`,
-    );
-  }, INACTIVITY_TIMEOUT_MS);
+    ),
+  });
 }
 
 export const forcaGame = {
@@ -140,7 +140,6 @@ export const forcaGame = {
       category: picked.category,
       guessedLetters: new Set(),
       wrongLetters: new Set(),
-      processing: false,
       hintUsed: false,
       over: false,
       warningTimer: null,
@@ -157,11 +156,16 @@ export const forcaGame = {
     resetInactivityTimers(ctx, session, session.state);
   },
 
-  async onCommand(ctx, cmd, session, args) {
+  async onCommand(ctx, cmd, session) {
     const state = session.state;
-    if (!state || state.over || state.processing) return;
+    if (!state || state.over || cmd !== 'dica') return;
+    return enqueue(state, () => this.playHint(ctx, session));
+  },
 
-    if (cmd === 'dica') {
+  async playHint(ctx, session) {
+    const state = session.state;
+    if (state.over || session.ended) return;
+    {
       const hidden = [...new Set([...state.normalizedWord])].filter(
         (ch) => /[a-z]/.test(ch) && !state.guessedLetters.has(ch),
       );
@@ -214,7 +218,7 @@ export const forcaGame = {
 
   async onMessage(ctx, session) {
     const state = session.state;
-    if (!state || state.over || state.processing || ctx.senderJid !== session.ownerId) return;
+    if (!state || state.over || ctx.senderJid !== session.ownerId) return;
 
     const raw = (ctx.text ?? '').trim();
     const norm = normalize(raw);
@@ -231,10 +235,14 @@ export const forcaGame = {
 
   async handleGuess(ctx, session, rawInput, isFullWord) {
     const state = session.state;
-    if (!state || state.over || state.processing) return;
+    if (!state || state.over) return;
+    return enqueue(state, () => this.playGuess(ctx, session, rawInput, isFullWord));
+  },
 
-    state.processing = true;
-    try {
+  async playGuess(ctx, session, rawInput, isFullWord) {
+    const state = session.state;
+    if (state.over || session.ended) return;
+    {
       const input = normalize(rawInput);
       const name = playerLabel(ctx);
 
@@ -315,7 +323,7 @@ export const forcaGame = {
           }
         }
       } else {
-        resetInactivityTimers(ctx, session, state);
+        // Palavra errada é ignorada e não reinicia o tempo de inatividade.
         if (input === state.normalizedWord) {
           const prevGuessed = new Set(state.guessedLetters);
           for (const ch of state.normalizedWord) {
@@ -344,8 +352,6 @@ export const forcaGame = {
           }
         }
       }
-    } finally {
-      state.processing = false;
     }
   },
 

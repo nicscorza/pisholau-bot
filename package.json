@@ -11,7 +11,8 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "mock": "node src/mock.js",
-    "test": "node --test"
+    "test": "node --test",
+    "merge-profiles": "node scripts/merge-profiles.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",

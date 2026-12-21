@@ -20,6 +20,48 @@ const CONNECTION_POLL_INTERVAL_MS = 200;
 const MESSAGE_RETRY_CACHE_TTL_MS = 60 * 60 * 1_000;
 const MESSAGE_RETRY_CACHE_MAX_ENTRIES = 10_000;
 const DECRYPT_ERROR_LOG_INTERVAL_MS = 60 * 1_000;
+const SENT_MESSAGE_CACHE_MAX_ENTRIES = 1_000;
+const ADMIN_META_MAX_AGE_MS = 60 * 1_000;
+const SEND_META_MAX_AGE_MS = 5 * 60 * 1_000;
+
+/** Últimas mensagens enviadas, para o Baileys reenviar a quem não conseguiu descriptografar. */
+export function createSentMessageStore(maxEntries = SENT_MESSAGE_CACHE_MAX_ENTRIES) {
+  const messages = new Map();
+  return {
+    remember(sent) {
+      if (!sent?.key?.id || !sent.message) return;
+      if (messages.size >= maxEntries) messages.delete(messages.keys().next().value);
+      messages.set(sent.key.id, sent.message);
+    },
+    get: (id) => messages.get(id),
+  };
+}
+
+/** Cache de metadados de grupo. Invalidar descarta também buscas ainda em andamento. */
+export function createGroupMetadataCache(fetchMetadata) {
+  const entries = new Map();
+  return {
+    get(jid, maxAgeMs) {
+      const hit = entries.get(jid);
+      if (hit && Date.now() - hit.at < maxAgeMs) return hit.promise;
+      const entry = { at: Date.now() };
+      entry.promise = Promise.resolve()
+        .then(() => fetchMetadata(jid))
+        .catch((error) => {
+          if (entries.get(jid) === entry) entries.delete(jid);
+          throw error;
+        });
+      entries.set(jid, entry);
+      return entry.promise;
+    },
+    invalidate(jid) {
+      entries.delete(jid);
+    },
+    clear() {
+      entries.clear();
+    },
+  };
+}
 
 export function createMessageRetryCounterCache() {
   const entries = new Map();
@@ -136,12 +178,16 @@ async function sendWithRetry(label, send, isConnected) {
  * Transport = o que os jogos enxergam do WhatsApp. Recebe um getter para sempre usar o socket atual
  * (o socket muda a cada reconexão).
  */
-export function createWhatsAppTransport(getSock, isConnected = () => true) {
+export function createWhatsAppTransport(getSock, isConnected = () => true, sentMessages = null) {
+  async function send(jid, content, options = {}) {
+    const sent = await getSock().sendMessage(jid, content, { useCachedGroupMetadata: true, ...options });
+    sentMessages?.remember(sent);
+  }
+
   return {
     async sendText(jid, text, mentions = [], quoted = null) {
       return sendWithRetry('falha ao enviar texto', async () => {
-        const options = quoted ? { quoted } : undefined;
-        await getSock().sendMessage(jid, { text, mentions }, options);
+        await send(jid, { text, mentions }, quoted ? { quoted } : {});
       }, isConnected);
     },
     async sendImage(jid, filePath, caption, mentions = []) {
@@ -149,7 +195,7 @@ export function createWhatsAppTransport(getSock, isConnected = () => true) {
         const image = Buffer.isBuffer(filePath) ? filePath : await readFile(filePath);
         const message = { image, caption };
         if (mentions.length) message.mentions = mentions;
-        await getSock().sendMessage(jid, message);
+        await send(jid, message);
       }, isConnected);
     },
     async downloadImage(message) {
@@ -168,7 +214,7 @@ export function createWhatsAppTransport(getSock, isConnected = () => true) {
     },
     async react(jid, key, emoji) {
       return sendWithRetry('falha ao reagir', async () => {
-        await getSock().sendMessage(jid, { react: { text: emoji, key } });
+        await send(jid, { react: { text: emoji, key } });
       }, isConnected);
     },
   };
@@ -189,6 +235,7 @@ export async function connectToWhatsApp({
   allowSelfCommands,
   announceGroupId,
   onMessage,
+  onIdentity = () => {},
 }) {
   let sock = null;
   let stopped = false;
@@ -197,21 +244,35 @@ export async function connectToWhatsApp({
   let connectionOpen = false;
   let announcedOnline = false;
   const startedAt = Date.now() / 1000;
-  const transport = createWhatsAppTransport(() => sock, () => connectionOpen);
+  const sentMessages = createSentMessageStore();
+  const transport = createWhatsAppTransport(() => sock, () => connectionOpen, sentMessages);
   const msgRetryCounterCache = createMessageRetryCounterCache();
   const baileysLogger = createBaileysLogger(logLevel);
   const welcomed = new Map();
   const { state, saveCreds } = await useMultiFileAuthState(authDir);
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
 
-  // Cache curto de metadados de grupo: evita chamar groupMetadata a cada !parar (rate limit).
-  const groupCache = new Map();
-  async function getGroupMeta(jid) {
-    const hit = groupCache.get(jid);
-    if (hit && Date.now() - hit.at < 60_000) return hit.meta;
+  // Cache de metadados: usado na checagem de admin e nos envios para grupos.
+  const groupCache = createGroupMetadataCache(async (jid) => {
     const meta = await sock.groupMetadata(jid);
-    groupCache.set(jid, { at: Date.now(), meta });
+    for (const p of meta.participants) learnIdentity([p.id, p.jid, p.lid]);
     return meta;
+  });
+  /** Informa que estes IDs (PN e LID) são da mesma pessoa. Falhas não afetam a mensagem. */
+  function learnIdentity(ids) {
+    try {
+      onIdentity(ids.map(normJid).filter(Boolean));
+    } catch (e) {
+      log.error(`falha ao vincular IDs: ${errMsg(e)}`);
+    }
+  }
+  async function cachedGroupMetadata(jid) {
+    try {
+      return await groupCache.get(jid, SEND_META_MAX_AGE_MS);
+    } catch (e) {
+      log.warn(`[${jid}] metadados indisponíveis no cache: ${errMsg(e)}`);
+      return undefined; // o Baileys busca por conta própria
+    }
   }
 
   const normJid = (j) => (j ? jidNormalizedUser(j) : null);
@@ -223,7 +284,7 @@ export async function connectToWhatsApp({
       const mine = new Set(
         [msg.key.participant, msg.key.participantAlt, msg.key.participantPn, senderJid].map(normJid).filter(Boolean),
       );
-      const meta = await getGroupMeta(msg.key.remoteJid);
+      const meta = await groupCache.get(msg.key.remoteJid, ADMIN_META_MAX_AGE_MS);
       const p = meta.participants.find((x) => [x.id, x.lid, x.jid, x.phoneNumber].map(normJid).some((id) => id && mine.has(id)));
       return p?.admin === 'admin' || p?.admin === 'superadmin';
     } catch (e) {
@@ -250,6 +311,8 @@ export async function connectToWhatsApp({
     const groupJid = msg.key.remoteJid;
     // if (!groupJid.endsWith('@g.us')) return null; // v1: só grupos
     const isGroup = groupJid.endsWith('@g.us');
+    // Ignora status@broadcast, canais (@newsletter) e listas de transmissão.
+    if (!isGroup && !/@(s\.whatsapp\.net|lid)$/.test(groupJid)) return null;
     const activePrefix = isGroup ? getGroupPrefix(groupJid) ?? prefix : prefix;
 
     // Ignora histórico antigo entregue na reconexão.
@@ -272,10 +335,20 @@ export async function connectToWhatsApp({
       return null;
     }
 
+    // Outras formas do ID do remetente (PN e LID), só para checar dono/VIP.
+    const { key } = msg;
+    const senderAltJids = (fromMe
+      ? [sock.user.id, sock.user.lid]
+      : [key.participant, key.participantPn, key.participantLid, key.senderPn, key.senderLid]
+    ).map(normJid).filter(Boolean);
+
+    learnIdentity([senderJid, ...senderAltJids]);
+
     return {
       transport,
       groupJid,
       senderJid,
+      senderAltJids,
       senderName: msg.pushName || null,
       mentionedJids: (normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.mentionedJid ?? [])
         .map(normJid)
@@ -291,6 +364,19 @@ export async function connectToWhatsApp({
     };
   }
 
+  // Se a própria reconexão falhar, tenta de novo em vez de ficar offline.
+  function reconnect() {
+    start().catch((e) => {
+      log.error(`falha ao reconectar: ${errMsg(e)}`);
+      if (!stopped && !reconnectTimer) {
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          reconnect();
+        }, 30_000);
+      }
+    });
+  }
+
   async function start() {
     const currentSock = makeWASocket({
       version,
@@ -300,7 +386,8 @@ export async function connectToWhatsApp({
       markOnlineOnConnect: false,
       syncFullHistory: false,
       msgRetryCounterCache,
-      getMessage: async () => undefined,
+      getMessage: async (key) => sentMessages.get(key.id),
+      cachedGroupMetadata,
     });
     sock = currentSock;
 
@@ -314,6 +401,7 @@ export async function connectToWhatsApp({
       }
       if (connection === 'open') {
         connectionOpen = true;
+        groupCache.clear(); // eventos podem ter sido perdidos enquanto estava offline
         retries = 0;
         if (reconnectTimer) {
           clearTimeout(reconnectTimer);
@@ -346,7 +434,7 @@ export async function connectToWhatsApp({
         if (!reconnectTimer) {
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
-            start().catch((e) => log.error(`falha ao reconectar: ${errMsg(e)}`));
+            reconnect();
           }, delay);
         }
         currentSock.ev.removeAllListeners();
@@ -384,6 +472,7 @@ export async function connectToWhatsApp({
     // Gatilho 1: o bot aparece na lista de participantes adicionados.
     currentSock.ev.on('group-participants.update', async ({ id, participants, action }) => {
       if (sock !== currentSock) return;
+      groupCache.invalidate(id);
       try {
         log.info(`group-participants.update: ${action} em ${id}`);
         if (action !== 'add') return;
@@ -399,10 +488,16 @@ export async function connectToWhatsApp({
       }
     });
 
+    currentSock.ev.on('groups.update', (updates) => {
+      if (sock !== currentSock) return;
+      for (const update of updates) groupCache.invalidate(update.id);
+    });
+
     // Gatilho 2: o bot entrou em um grupo novo (o WhatsApp entrega os metadados do grupo).
     currentSock.ev.on('groups.upsert', async (groups) => {
       if (sock !== currentSock) return;
       for (const g of groups) {
+        groupCache.invalidate(g.id);
         try {
           log.info(`groups.upsert: ${g.id}`);
           await sendWelcome(g.id);

@@ -31,6 +31,7 @@ const connection = await connectToWhatsApp({
   allowSelfCommands: config.allowSelfCommands,
   announceGroupId: config.announceGroupId,
   onMessage: router.handle,
+  onIdentity: db.linkIdentity,
 });
 
 function shutdown(signal) {

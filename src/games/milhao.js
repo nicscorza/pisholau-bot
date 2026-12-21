@@ -88,8 +88,9 @@ function wrongPrize(state) {
   return PRIZES[state.index - 1] / 2;
 }
 
+/** Quem para leva o que já garantiu: o prêmio da última pergunta acertada. */
 function stopPrize(state) {
-  return PRIZES[state.index];
+  return state.index === 0 ? 0 : PRIZES[state.index - 1];
 }
 
 function isMillion(state) {
@@ -169,7 +170,7 @@ async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
   }
 }
 
-async function presentQuestion(ctx, session, state) {
+async function presentQuestion(ctx, session, state, announce = true) {
   state.eliminated = new Set();
   state.processed = false;
   state.processingHelp = false;
@@ -177,8 +178,31 @@ async function presentQuestion(ctx, session, state) {
   state.usedHelpsInQuestion = new Set();
   const header = state.replaced ? '⏭️ *Pergunta pulada!*' : '';
   state.replaced = false;
-  await say(ctx, state, renderQuestion(state, header));
+  const version = state.questionVersion;
+  const sent = await say(ctx, state, renderQuestion(state, header));
+  if (state.questionVersion !== version) return true;
+  if (sent === false) {
+    if (!session.ended) {
+      // Ninguém viu a pergunta: encerra em vez de deixar o tempo correr.
+      state.over = true;
+      removeTimer(session, state);
+      session.end();
+      log.error(`[${ctx.groupJid}] pergunta do milhão não enviada; partida encerrada`);
+      if (announce) await say(ctx, state, '😕 Não consegui enviar a pergunta, então a partida foi encerrada.');
+    }
+    return false;
+  }
   if (!session.ended) scheduleTimer(ctx, session, state);
+  return true;
+}
+
+/** Envia o resultado de uma ajuda; se falhar, devolve a ajuda e reinicia o tempo. */
+async function sendHelp(ctx, session, state, text, undo) {
+  const version = state.questionVersion;
+  const sent = await say(ctx, state, text);
+  if (sent !== false || session.ended || state.processed || state.questionVersion !== version) return;
+  undo();
+  scheduleTimer(ctx, session, state);
 }
 
 function starterOnly(ctx, state) {
@@ -225,7 +249,10 @@ export const milhaoGame = {
       `Responda apenas você; os demais não podem jogar esta partida.\n` +
       `Você tem *45 segundos* por pergunta.`,
     );
-    await presentQuestion(ctx, session, state);
+    // No início, o router já avisa o erro ao jogador.
+    if (!(await presentQuestion(ctx, session, state, false))) {
+      throw new Error('transporte não conseguiu enviar a pergunta');
+    }
   },
 
   async onCommand(ctx, cmd, session) {
@@ -274,7 +301,9 @@ export const milhaoGame = {
       state.replaced = true;
       state.questionVersion++;
       state.processed = false;
-      await presentQuestion(ctx, session, state);
+      if (!(await presentQuestion(ctx, session, state)) && usedConsumable) {
+        ctx.db.refundItem(ctx.groupJid, ctx.senderJid, 'pulo');
+      }
       return;
     }
 
@@ -298,9 +327,14 @@ export const milhaoGame = {
         .map((_, i) => i)
         .filter((i) => i !== state.question.correctIndex);
       state.eliminated = new Set(shuffle(wrongIndexes).slice(0, eliminateCount));
-      await say(ctx, state,
+      await sendHelp(ctx, session, state,
         `🃏 *Cartas:* saiu *${card}*! Eliminadas: *${eliminateCount}* alternativa${eliminateCount === 1 ? '' : 's'} errada${eliminateCount === 1 ? '' : 's'}.\n\n` +
         renderQuestion(state),
+        () => {
+          state.cardsUsed = false;
+          state.eliminated = new Set();
+          state.usedHelpsInQuestion.delete('cartas');
+        },
       );
       state.processingHelp = false;
       return;
@@ -342,7 +376,10 @@ export const milhaoGame = {
       const lines = votes.map((value, i) =>
         state.eliminated.has(i) ? null : `${String.fromCharCode(65 + i)}: ${value}%`,
       ).filter(Boolean).join(' · ');
-      await say(ctx, state, `🗣️ *Placas da plateia:* ${lines}`);
+      await sendHelp(ctx, session, state, `🗣️ *Placas da plateia:* ${lines}`, () => {
+        state.platesUsed = false;
+        state.usedHelpsInQuestion.delete('placas');
+      });
       state.processingHelp = false;
       return;
     }
@@ -379,7 +416,10 @@ export const milhaoGame = {
       const lines = guesses.map((guess, i) =>
         `${i + 1}º universitário: *${String.fromCharCode(65 + guess)}*`,
       ).join('\n');
-      await say(ctx, state, `🎓 *Universitários:* \n${lines}`);
+      await sendHelp(ctx, session, state, `🎓 *Universitários:* \n${lines}`, () => {
+        state.universitiesUsed = false;
+        state.usedHelpsInQuestion.delete('universitarios');
+      });
       state.processingHelp = false;
     }
   },
@@ -396,9 +436,13 @@ export const milhaoGame = {
     } else {
       const normalizedRaw = normalizeAnswer(raw);
       if (!normalizedRaw) return;
-      index = state.question.options.findIndex((option, i) =>
-        !state.eliminated.has(i) && normalizeAnswer(option) === normalizedRaw,
-      );
+      // Texto exato primeiro: a normalização confunde, por exemplo, "-1" com "1".
+      index = state.question.options.findIndex((option) => option.trim().toLowerCase() === raw.toLowerCase());
+      if (index < 0) {
+        index = state.question.options.findIndex((option, i) =>
+          !state.eliminated.has(i) && normalizeAnswer(option) === normalizedRaw,
+        );
+      }
     }
     if (index < 0) return;
     if (state.eliminated.has(index)) {
@@ -414,6 +458,13 @@ export const milhaoGame = {
         await finish(ctx, session, state, 'win', PRIZES[15], ctx);
       } else {
         const guaranteedPrize = PRIZES[state.index];
+        // Avança já: um !parar durante a pausa paga o valor que acabou de ser garantido.
+        state.index++;
+        state.question = prepareOptions(state.questions[state.index]);
+        state.replaced = false;
+        state.helpsAllowed = true;
+        state.eliminated = new Set();
+        state.questionVersion++;
         await say(
           ctx,
           state,
@@ -423,12 +474,6 @@ export const milhaoGame = {
         if (session.ended) return;
         await new Promise((resolve) => setTimeout(resolve, Math.max(300, 1_000 * SCALE)));
         if (session.ended) return;
-        state.index++;
-        state.question = prepareOptions(state.questions[state.index]);
-        state.replaced = false;
-        state.helpsAllowed = true;
-        state.eliminated = new Set();
-        state.questionVersion++;
         await presentQuestion(ctx, session, state);
       }
     } else {

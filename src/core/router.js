@@ -20,9 +20,14 @@ import { shopItems } from '../data/shopItems.js';
 import { OWNER_JID } from '../config.js';
 import { hasVipAccess } from '../db/database.js';
 
+const senderIds = (ctx) => [ctx.senderJid, ...(ctx.senderAltJids ?? [])];
+const isOwner = (ctx) => Boolean(OWNER_JID) && senderIds(ctx).includes(OWNER_JID);
+const isVip = (ctx, db) => senderIds(ctx).some((id) => hasVipAccess(db, id));
+
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets');
 const DEFAULT_AVATAR = path.join(ASSETS_DIR, 'default-avatar.png');
 const BACKGROUNDS_DIR = path.join(ASSETS_DIR, 'backgrounds');
+const MAX_BACKGROUND_SIZE = 1800; // o card desenha o fundo em 900x260
 
 async function fileExists(filePath) {
   try {
@@ -233,8 +238,8 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       try {
         const pictureUrl = await ctx.transport.getProfilePictureUrl?.(userId);
         if (pictureUrl) avatarBufferOrUrl = pictureUrl;
-      } catch {
-        log.warn(`[${ctx.groupJid}] foto de perfil indisponível; usando avatar padrão.`);
+      } catch (error) {
+        log.warn(`[${ctx.groupJid}] foto de perfil indisponível; usando avatar padrão (${errMsg(error)}).`);
       }
       try {
         const card = await generateProfileCard({
@@ -284,7 +289,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       );
     },
     async vip(ctx) {
-      const active = hasVipAccess(db, ctx.senderJid);
+      const active = isVip(ctx, db);
       await say(
         ctx,
         `💎 *VIP do Pisholau*\n` +
@@ -293,7 +298,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       );
     },
     async bgcustom(ctx) {
-      if (!hasVipAccess(db, ctx.senderJid)) {
+      if (!isVip(ctx, db)) {
         await say(ctx, '🔒 Este comando é exclusivo para usuários VIP.');
         return;
       }
@@ -317,8 +322,13 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
 
       try {
         const image = await loadImage(imageBuffer);
-        const canvas = createCanvas(image.width, image.height);
-        canvas.getContext('2d').drawImage(image, 0, 0);
+        const scale = Math.min(1, MAX_BACKGROUND_SIZE / image.width);
+        const width = Math.max(1, Math.round(image.width * scale));
+        const scaledHeight = Math.max(1, Math.round(image.height * scale));
+        // Imagens muito altas: corta pelo centro (o card já recorta pelo centro).
+        const height = Math.min(scaledHeight, MAX_BACKGROUND_SIZE);
+        const canvas = createCanvas(width, height);
+        canvas.getContext('2d').drawImage(image, 0, Math.round((height - scaledHeight) / 2), width, scaledHeight);
         const png = canvas.toBuffer('image/png');
         const backgroundId = `custom-${ctx.senderJid.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
         await mkdir(BACKGROUNDS_DIR, { recursive: true });
@@ -331,7 +341,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       }
     },
     async darvip(ctx) {
-      if (ctx.senderJid !== OWNER_JID || !OWNER_JID) {
+      if (!isOwner(ctx)) {
         await say(ctx, '🔒 Apenas o dono do bot pode conceder VIP.');
         return;
       }
@@ -348,7 +358,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       );
     },
     async remvip(ctx) {
-      if (ctx.senderJid !== OWNER_JID || !OWNER_JID) {
+      if (!isOwner(ctx)) {
         await say(ctx, '🔒 Apenas o dono do bot pode remover VIP.');
         return;
       }
@@ -368,7 +378,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       }
     },
     async dar(ctx, args = []) {
-      if (ctx.senderJid !== OWNER_JID || !OWNER_JID) {
+      if (!isOwner(ctx)) {
         await say(ctx, '🔒 Apenas o dono do bot pode conceder moedas e XP.');
         return;
       }
@@ -595,7 +605,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
         await say(ctx, `⚠️ Mencione alguém para pagar: *${ctx.prefix}pagar @pessoa <valor>*.`);
         return;
       }
-      if (recipient === ctx.senderJid) {
+      if (db.resolveUserId(recipient) === db.resolveUserId(ctx.senderJid)) {
         await say(ctx, '⚠️ Você não pode pagar a si mesmo.');
         return;
       }
@@ -639,19 +649,9 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       );
       await say(ctx, records.join('\n\n'));
     },
+    // Com partida ativa, o !parar é tratado em handleCommand.
     async parar(ctx) {
-      const session = gameManager.get(ctx.groupJid);
-      if (!session) return say(ctx, 'Não há nenhuma partida em andamento. 🙂');
-
-      const allowed = session.mode === 'solo' && session.ownerId === ctx.senderJid
-        ? true
-        : await isAdmin(ctx);
-      if (!allowed) return say(ctx, '🔒 Só admins do grupo podem encerrar a partida.');
-
-      const game = byType.get(session.type);
-      if (game?.onStop) return game.onStop(ctx, session); // o jogo fecha a partida (ranking final, recorde...)
-      session.end();
-      await say(ctx, '🛑 Partida encerrada.');
+      await say(ctx, 'Não há nenhuma partida em andamento. 🙂');
     },
     async prefixo(ctx, args = []) {
       const newPrefix = args.join(' ');
@@ -769,7 +769,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     const [raw = '', ...args] = text.slice(ctx.prefix.length).trim().split(/\s+/);
     const cmd = raw.toLowerCase();
 
-    const global = globalCommands[cmd];
+    const global = Object.hasOwn(globalCommands, cmd) ? globalCommands[cmd] : undefined;
     const startGame = startCommands.get(cmd);
     const candidates = gameCommands.get(cmd) ?? [];
     const activeNow = gameManager.get(ctx.groupJid);
@@ -822,8 +822,10 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       if (ctx.isGroup && startGame.mode === 'coop' && settings.coop_admin_only && !(await isAdmin(ctx))) {
         return say(ctx, '🔒 Apenas admins podem iniciar jogos cooperativos neste grupo.');
       }
-      if (active) {
-        const name = byType.get(active.type)?.name ?? active.type;
+      // Relê após o await acima: outra mensagem pode ter iniciado uma partida.
+      const running = gameManager.get(ctx.groupJid);
+      if (running) {
+        const name = byType.get(running.type)?.name ?? running.type;
         return say(ctx, `⚠️ Já existe uma partida de *${name}* em andamento. Use *${ctx.prefix}parar* para encerrar.`);
       }
       const session = gameManager.create(ctx.groupJid, startGame.type);

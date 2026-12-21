@@ -2,10 +2,12 @@
 import { termoWords } from './termoWords.js';
 import { log, errMsg } from '../core/logger.js';
 import { formatMention } from '../core/utils.js';
+import {
+  clearInactivityTimers,
+  resetInactivityTimers as startInactivityTimers,
+} from './shared/inactivity.js';
 
 const MAX_TRIES = 6;
-const INACTIVITY_TIMEOUT_MS = 3 * 60 * 1000;
-const INACTIVITY_WARNING_MS = INACTIVITY_TIMEOUT_MS - 30 * 1000;
 const GREEN = '🟩';
 const YELLOW = '🟨';
 const BLACK = '⬛';
@@ -75,30 +77,15 @@ function sayOwner(ctx, session, text, label = 'Jogador') {
   return ctx.transport.sendText(ctx.groupJid, message.text, message.mentions);
 }
 
-function clearInactivityTimers(session, state) {
-  if (state.warningTimer) session.clearTimer(state.warningTimer);
-  if (state.timeoutTimer) session.clearTimer(state.timeoutTimer);
-  state.warningTimer = null;
-  state.timeoutTimer = null;
-}
-
 function resetInactivityTimers(ctx, session, state) {
-  clearInactivityTimers(session, state);
-  state.warningTimer = session.setTimeout(
-    () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite no Termo!'),
-    INACTIVITY_WARNING_MS,
-  );
-  state.timeoutTimer = session.setTimeout(async () => {
-    if (state.over || session.ended) return;
-    state.over = true;
-    clearInactivityTimers(session, state);
-    session.end();
-    await sayOwner(
+  startInactivityTimers(session, state, {
+    onWarning: () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite no Termo!'),
+    onTimeout: () => sayOwner(
       ctx,
       session,
       `⏰ Partida de Termo encerrada por inatividade.\n\n💡 A palavra era *${state.secret.display.toUpperCase()}*`,
-    );
-  }, INACTIVITY_TIMEOUT_MS);
+    ),
+  });
 }
 
 export const termoGame = {
@@ -124,7 +111,7 @@ export const termoGame = {
       warningTimer: null,
       timeoutTimer: null,
     });
-    await sayOwner(
+    const sent = await sayOwner(
       ctx,
       session,
       `🟩 *TERMO* 🟨\n\n` +
@@ -134,6 +121,8 @@ export const termoGame = {
         `${GREEN} letra certa no lugar certo\n${YELLOW} letra existe, mas em outro lugar\n${BLACK} letra não existe (ou já usada)\n\n` +
         `Use *${ctx.prefix ?? '!'}parar* para encerrar (admins).`,
     );
+    // O router encerra a sessão e avisa o erro.
+    if (sent === false) throw new Error('transporte não conseguiu enviar a abertura do Termo');
     resetInactivityTimers(ctx, session, states.get(session));
   },
 
@@ -174,6 +163,11 @@ async function processGuess(ctx, session, raw) {
       }
       resetInactivityTimers(ctx, session, state);
       state.guessed.add(guess);
+      const before = {
+        found: new Set(state.found),
+        discarded: new Set(state.discarded),
+        pattern: [...state.pattern],
+      };
 
       const marks = evaluate(guess, state.secret.norm);
       state.history.push({ word: guess, marks });
@@ -218,7 +212,14 @@ async function processGuess(ctx, session, raw) {
         return;
       }
 
-      await sayOwner(ctx, session, render(state), 'Jogador');
+      const sent = await sayOwner(ctx, session, render(state), 'Jogador');
+      if (sent === false && !session.ended) {
+        // O jogador não viu o resultado: devolve a tentativa e reinicia o tempo.
+        state.history.pop();
+        state.guessed.delete(guess);
+        Object.assign(state, before);
+        resetInactivityTimers(ctx, session, state);
+      }
     } catch (e) {
       log.error(`[${ctx.groupJid}] erro no termo: ${errMsg(e)}`);
     } finally {
