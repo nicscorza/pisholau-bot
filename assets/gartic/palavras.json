@@ -1,1682 +1,2534 @@
-[
-  {
-    "id": "gato_01",
-    "imagem": "desenhos/gato_01.png",
-    "resposta": "gato",
-    "categoria": "Animais"
-  },
-  {
-    "id": "cachorro_01",
-    "imagem": "desenhos/cachorro_01.png",
-    "resposta": "cachorro",
-    "categoria": "Animais"
-  },
-  {
-    "id": "leao_01",
-    "imagem": "desenhos/leao_01.png",
-    "resposta": "leão",
-    "categoria": "Animais"
-  },
-  {
-    "id": "tigre_01",
-    "imagem": "desenhos/tigre_01.png",
-    "resposta": "tigre",
-    "categoria": "Animais"
-  },
-  {
-    "id": "elefante_01",
-    "imagem": "desenhos/elefante_01.png",
-    "resposta": "elefante",
-    "categoria": "Animais"
-  },
-  {
-    "id": "girafa_01",
-    "imagem": "desenhos/girafa_01.png",
-    "resposta": "girafa",
-    "categoria": "Animais"
-  },
-  {
-    "id": "zebra_01",
-    "imagem": "desenhos/zebra_01.png",
-    "resposta": "zebra",
-    "categoria": "Animais"
-  },
-  {
-    "id": "macaco_01",
-    "imagem": "desenhos/macaco_01.png",
-    "resposta": "macaco",
-    "categoria": "Animais"
-  },
-  {
-    "id": "pinguim_01",
-    "imagem": "desenhos/pinguim_01.png",
-    "resposta": "pinguim",
-    "categoria": "Animais"
-  },
-  {
-    "id": "canguru_01",
-    "imagem": "desenhos/canguru_01.png",
-    "resposta": "canguru",
-    "categoria": "Animais"
-  },
-  {
-    "id": "ornitorrinco_01",
-    "imagem": "desenhos/ornitorrinco_01.png",
-    "resposta": "ornitorrinco",
-    "categoria": "Animais"
-  },
-  {
-    "id": "polvo_01",
-    "imagem": "desenhos/polvo_01.png",
-    "resposta": "polvo",
-    "categoria": "Animais"
-  },
-  {
-    "id": "tubarao_01",
-    "imagem": "desenhos/tubarao_01.png",
-    "resposta": "tubarão",
-    "categoria": "Animais"
-  },
-  {
-    "id": "baleia_01",
-    "imagem": "desenhos/baleia_01.png",
-    "resposta": "baleia",
-    "categoria": "Animais"
-  },
-  {
-    "id": "golfinho_01",
-    "imagem": "desenhos/golfinho_01.png",
-    "resposta": "golfinho",
-    "categoria": "Animais"
-  },
-  {
-    "id": "tartaruga_01",
-    "imagem": "desenhos/tartaruga_01.png",
-    "resposta": "tartaruga",
-    "categoria": "Animais"
-  },
-  {
-    "id": "jacare_01",
-    "imagem": "desenhos/jacare_01.png",
-    "resposta": "jacaré",
-    "categoria": "Animais"
-  },
-  {
-    "id": "cobra_01",
-    "imagem": "desenhos/cobra_01.png",
-    "resposta": "cobra",
-    "categoria": "Animais"
-  },
-  {
-    "id": "sapo_01",
-    "imagem": "desenhos/sapo_01.png",
-    "resposta": "sapo",
-    "categoria": "Animais"
-  },
-  {
-    "id": "coruja_01",
-    "imagem": "desenhos/coruja_01.png",
-    "resposta": "coruja",
-    "categoria": "Animais"
-  },
-  {
-    "id": "aguia_01",
-    "imagem": "desenhos/aguia_01.png",
-    "resposta": "águia",
-    "categoria": "Animais"
-  },
-  {
-    "id": "flamingo_01",
-    "imagem": "desenhos/flamingo_01.png",
-    "resposta": "flamingo",
-    "categoria": "Animais"
-  },
-  {
-    "id": "pavao_01",
-    "imagem": "desenhos/pavao_01.png",
-    "resposta": "pavão",
-    "categoria": "Animais"
-  },
-  {
-    "id": "papagaio_01",
-    "imagem": "desenhos/papagaio_01.png",
-    "resposta": "papagaio",
-    "categoria": "Animais"
-  },
-  {
-    "id": "morcego_01",
-    "imagem": "desenhos/morcego_01.png",
-    "resposta": "morcego",
-    "categoria": "Animais"
-  },
-  {
-    "id": "borboleta_01",
-    "imagem": "desenhos/borboleta_01.png",
-    "resposta": "borboleta",
-    "categoria": "Animais"
-  },
-  {
-    "id": "aranha_01",
-    "imagem": "desenhos/aranha_01.png",
-    "resposta": "aranha",
-    "categoria": "Animais"
-  },
-  {
-    "id": "escorpiao_01",
-    "imagem": "desenhos/escorpiao_01.png",
-    "resposta": "escorpião",
-    "categoria": "Animais"
-  },
-  {
-    "id": "abelha_01",
-    "imagem": "desenhos/abelha_01.png",
-    "resposta": "abelha",
-    "categoria": "Animais"
-  },
-  {
-    "id": "formiga_01",
-    "imagem": "desenhos/formiga_01.png",
-    "resposta": "formiga",
-    "categoria": "Animais"
-  },
-  {
-    "id": "caracol_01",
-    "imagem": "desenhos/caracol_01.png",
-    "resposta": "caracol",
-    "categoria": "Animais"
-  },
-  {
-    "id": "caranguejo_01",
-    "imagem": "desenhos/caranguejo_01.png",
-    "resposta": "caranguejo",
-    "categoria": "Animais"
-  },
-  {
-    "id": "lagosta_01",
-    "imagem": "desenhos/lagosta_01.png",
-    "resposta": "lagosta",
-    "categoria": "Animais"
-  },
-  {
-    "id": "cavalo_marinho_01",
-    "imagem": "desenhos/cavalo_marinho_01.png",
-    "resposta": "cavalo-marinho",
-    "categoria": "Animais"
-  },
-  {
-    "id": "estrela_do_mar_01",
-    "imagem": "desenhos/estrela_do_mar_01.png",
-    "resposta": "estrela-do-mar",
-    "categoria": "Animais"
-  },
-  {
-    "id": "camelo_01",
-    "imagem": "desenhos/camelo_01.png",
-    "resposta": "camelo",
-    "categoria": "Animais"
-  },
-  {
-    "id": "hipopotamo_01",
-    "imagem": "desenhos/hipopotamo_01.png",
-    "resposta": "hipopótamo",
-    "categoria": "Animais"
-  },
-  {
-    "id": "rinoceronte_01",
-    "imagem": "desenhos/rinoceronte_01.png",
-    "resposta": "rinoceronte",
-    "categoria": "Animais"
-  },
-  {
-    "id": "bicho_preguica_01",
-    "imagem": "desenhos/bicho_preguica_01.png",
-    "resposta": "bicho-preguiça",
-    "categoria": "Animais"
-  },
-  {
-    "id": "ourico_01",
-    "imagem": "desenhos/ourico_01.png",
-    "resposta": "ouriço",
-    "categoria": "Animais"
-  },
-  {
-    "id": "esquilo_01",
-    "imagem": "desenhos/esquilo_01.png",
-    "resposta": "esquilo",
-    "categoria": "Animais"
-  },
-  {
-    "id": "raposa_01",
-    "imagem": "desenhos/raposa_01.png",
-    "resposta": "raposa",
-    "categoria": "Animais"
-  },
-  {
-    "id": "lobo_01",
-    "imagem": "desenhos/lobo_01.png",
-    "resposta": "lobo",
-    "categoria": "Animais"
-  },
-  {
-    "id": "urso_01",
-    "imagem": "desenhos/urso_01.png",
-    "resposta": "urso",
-    "categoria": "Animais"
-  },
-  {
-    "id": "cervo_01",
-    "imagem": "desenhos/cervo_01.png",
-    "resposta": "cervo",
-    "categoria": "Animais"
-  },
-  {
-    "id": "pizza_01",
-    "imagem": "desenhos/pizza_01.png",
-    "resposta": "pizza",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "hamburguer_01",
-    "imagem": "desenhos/hamburguer_01.png",
-    "resposta": "hambúrguer",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "cachorro_quente_01",
-    "imagem": "desenhos/cachorro_quente_01.png",
-    "resposta": "cachorro-quente",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "batata_frita_01",
-    "imagem": "desenhos/batata_frita_01.png",
-    "resposta": "batata frita",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "sushi_01",
-    "imagem": "desenhos/sushi_01.png",
-    "resposta": "sushi",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "taco_01",
-    "imagem": "desenhos/taco_01.png",
-    "resposta": "taco",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "macarrao_01",
-    "imagem": "desenhos/macarrao_01.png",
-    "resposta": "macarrão",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "pao_01",
-    "imagem": "desenhos/pao_01.png",
-    "resposta": "pão",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "croissant_01",
-    "imagem": "desenhos/croissant_01.png",
-    "resposta": "croissant",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "queijo_01",
-    "imagem": "desenhos/queijo_01.png",
-    "resposta": "queijo",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "ovo_frito_01",
-    "imagem": "desenhos/ovo_frito_01.png",
-    "resposta": "ovo frito",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "panqueca_01",
-    "imagem": "desenhos/panqueca_01.png",
-    "resposta": "panqueca",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "rosquinha_01",
-    "imagem": "desenhos/rosquinha_01.png",
-    "resposta": "rosquinha",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "cupcake_01",
-    "imagem": "desenhos/cupcake_01.png",
-    "resposta": "cupcake",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "bolo_01",
-    "imagem": "desenhos/bolo_01.png",
-    "resposta": "bolo",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "sorvete_01",
-    "imagem": "desenhos/sorvete_01.png",
-    "resposta": "sorvete",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "picole_01",
-    "imagem": "desenhos/picole_01.png",
-    "resposta": "picolé",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "pirulito_01",
-    "imagem": "desenhos/pirulito_01.png",
-    "resposta": "pirulito",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "chocolate_01",
-    "imagem": "desenhos/chocolate_01.png",
-    "resposta": "chocolate",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "pipoca_01",
-    "imagem": "desenhos/pipoca_01.png",
-    "resposta": "pipoca",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "maca_01",
-    "imagem": "desenhos/maca_01.png",
-    "resposta": "maçã",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "banana_01",
-    "imagem": "desenhos/banana_01.png",
-    "resposta": "banana",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "melancia_01",
-    "imagem": "desenhos/melancia_01.png",
-    "resposta": "melancia",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "abacaxi_01",
-    "imagem": "desenhos/abacaxi_01.png",
-    "resposta": "abacaxi",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "morango_01",
-    "imagem": "desenhos/morango_01.png",
-    "resposta": "morango",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "uva_01",
-    "imagem": "desenhos/uva_01.png",
-    "resposta": "uva",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "laranja_01",
-    "imagem": "desenhos/laranja_01.png",
-    "resposta": "laranja",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "limao_01",
-    "imagem": "desenhos/limao_01.png",
-    "resposta": "limão",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "abacate_01",
-    "imagem": "desenhos/abacate_01.png",
-    "resposta": "abacate",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "coco_01",
-    "imagem": "desenhos/coco_01.png",
-    "resposta": "coco",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "cereja_01",
-    "imagem": "desenhos/cereja_01.png",
-    "resposta": "cereja",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "pera_01",
-    "imagem": "desenhos/pera_01.png",
-    "resposta": "pera",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "cenoura_01",
-    "imagem": "desenhos/cenoura_01.png",
-    "resposta": "cenoura",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "brocolis_01",
-    "imagem": "desenhos/brocolis_01.png",
-    "resposta": "brócolis",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "milho_01",
-    "imagem": "desenhos/milho_01.png",
-    "resposta": "milho",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "tomate_01",
-    "imagem": "desenhos/tomate_01.png",
-    "resposta": "tomate",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "cebola_01",
-    "imagem": "desenhos/cebola_01.png",
-    "resposta": "cebola",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "alho_01",
-    "imagem": "desenhos/alho_01.png",
-    "resposta": "alho",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "pimenta_01",
-    "imagem": "desenhos/pimenta_01.png",
-    "resposta": "pimenta",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "cogumelo_01",
-    "imagem": "desenhos/cogumelo_01.png",
-    "resposta": "cogumelo",
-    "categoria": "Comidas"
-  },
-  {
-    "id": "cafe_01",
-    "imagem": "desenhos/cafe_01.png",
-    "resposta": "café",
-    "categoria": "Bebidas"
-  },
-  {
-    "id": "bule_01",
-    "imagem": "desenhos/bule_01.png",
-    "resposta": "bule",
-    "categoria": "Bebidas"
-  },
-  {
-    "id": "suco_01",
-    "imagem": "desenhos/suco_01.png",
-    "resposta": "suco",
-    "categoria": "Bebidas"
-  },
-  {
-    "id": "refrigerante_01",
-    "imagem": "desenhos/refrigerante_01.png",
-    "resposta": "refrigerante",
-    "categoria": "Bebidas"
-  },
-  {
-    "id": "leite_01",
-    "imagem": "desenhos/leite_01.png",
-    "resposta": "leite",
-    "categoria": "Bebidas"
-  },
-  {
-    "id": "guarda_chuva_01",
-    "imagem": "desenhos/guarda_chuva_01.png",
-    "resposta": "guarda-chuva",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "chave_01",
-    "imagem": "desenhos/chave_01.png",
-    "resposta": "chave",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "cadeado_01",
-    "imagem": "desenhos/cadeado_01.png",
-    "resposta": "cadeado",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "lanterna_01",
-    "imagem": "desenhos/lanterna_01.png",
-    "resposta": "lanterna",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "lâmpada_01",
-    "imagem": "desenhos/lâmpada_01.png",
-    "resposta": "lâmpada",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "vela_01",
-    "imagem": "desenhos/vela_01.png",
-    "resposta": "vela",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "ampulheta_01",
-    "imagem": "desenhos/ampulheta_01.png",
-    "resposta": "ampulheta",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "bussola_01",
-    "imagem": "desenhos/bussola_01.png",
-    "resposta": "bússola",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "lupa_01",
-    "imagem": "desenhos/lupa_01.png",
-    "resposta": "lupa",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "binoculos_01",
-    "imagem": "desenhos/binoculos_01.png",
-    "resposta": "binóculos",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "telescopio_01",
-    "imagem": "desenhos/telescopio_01.png",
-    "resposta": "telescópio",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "microscopio_01",
-    "imagem": "desenhos/microscopio_01.png",
-    "resposta": "microscópio",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "termômetro_01",
-    "imagem": "desenhos/termômetro_01.png",
-    "resposta": "termômetro",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "estetoscopio_01",
-    "imagem": "desenhos/estetoscopio_01.png",
-    "resposta": "estetoscópio",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "seringa_01",
-    "imagem": "desenhos/seringa_01.png",
-    "resposta": "seringa",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "tesoura_01",
-    "imagem": "desenhos/tesoura_01.png",
-    "resposta": "tesoura",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "clipe_01",
-    "imagem": "desenhos/clipe_01.png",
-    "resposta": "clipe",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "lapis_01",
-    "imagem": "desenhos/lapis_01.png",
-    "resposta": "lápis",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "pincel_01",
-    "imagem": "desenhos/pincel_01.png",
-    "resposta": "pincel",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "regua_01",
-    "imagem": "desenhos/regua_01.png",
-    "resposta": "régua",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "livro_01",
-    "imagem": "desenhos/livro_01.png",
-    "resposta": "livro",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "mochila_01",
-    "imagem": "desenhos/mochila_01.png",
-    "resposta": "mochila",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "mala_01",
-    "imagem": "desenhos/mala_01.png",
-    "resposta": "mala",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "despertador_01",
-    "imagem": "desenhos/despertador_01.png",
-    "resposta": "despertador",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "relogio_de_pulso_01",
-    "imagem": "desenhos/relogio_de_pulso_01.png",
-    "resposta": "relógio de pulso",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "oculos_de_sol_01",
-    "imagem": "desenhos/oculos_de_sol_01.png",
-    "resposta": "óculos de sol",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "espelho_01",
-    "imagem": "desenhos/espelho_01.png",
-    "resposta": "espelho",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "escova_de_cabelo_01",
-    "imagem": "desenhos/escova_de_cabelo_01.png",
-    "resposta": "escova de cabelo",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "escova_de_dente_01",
-    "imagem": "desenhos/escova_de_dente_01.png",
-    "resposta": "escova de dente",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "sabonete_01",
-    "imagem": "desenhos/sabonete_01.png",
-    "resposta": "sabonete",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "martelo_01",
-    "imagem": "desenhos/martelo_01.png",
-    "resposta": "martelo",
-    "categoria": "Ferramentas"
-  },
-  {
-    "id": "chave_inglesa_01",
-    "imagem": "desenhos/chave_inglesa_01.png",
-    "resposta": "chave inglesa",
-    "categoria": "Ferramentas"
-  },
-  {
-    "id": "chave_de_fenda_01",
-    "imagem": "desenhos/chave_de_fenda_01.png",
-    "resposta": "chave de fenda",
-    "categoria": "Ferramentas"
-  },
-  {
-    "id": "serrote_01",
-    "imagem": "desenhos/serrote_01.png",
-    "resposta": "serrote",
-    "categoria": "Ferramentas"
-  },
-  {
-    "id": "machado_01",
-    "imagem": "desenhos/machado_01.png",
-    "resposta": "machado",
-    "categoria": "Ferramentas"
-  },
-  {
-    "id": "pa_01",
-    "imagem": "desenhos/pa_01.png",
-    "resposta": "pá",
-    "categoria": "Ferramentas"
-  },
-  {
-    "id": "bigorna_01",
-    "imagem": "desenhos/bigorna_01.png",
-    "resposta": "bigorna",
-    "categoria": "Ferramentas"
-  },
-  {
-    "id": "ima_01",
-    "imagem": "desenhos/ima_01.png",
-    "resposta": "ímã",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "escada_01",
-    "imagem": "desenhos/escada_01.png",
-    "resposta": "escada",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "balde_01",
-    "imagem": "desenhos/balde_01.png",
-    "resposta": "balde",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "vassoura_01",
-    "imagem": "desenhos/vassoura_01.png",
-    "resposta": "vassoura",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "ferro_de_passar_01",
-    "imagem": "desenhos/ferro_de_passar_01.png",
-    "resposta": "ferro de passar",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "frigideira_01",
-    "imagem": "desenhos/frigideira_01.png",
-    "resposta": "frigideira",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "rolo_de_massa_01",
-    "imagem": "desenhos/rolo_de_massa_01.png",
-    "resposta": "rolo de massa",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "batedor_de_ovos_01",
-    "imagem": "desenhos/batedor_de_ovos_01.png",
-    "resposta": "batedor de ovos",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "funil_01",
-    "imagem": "desenhos/funil_01.png",
-    "resposta": "funil",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "saca_rolhas_01",
-    "imagem": "desenhos/saca_rolhas_01.png",
-    "resposta": "saca-rolhas",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "chaleira_01",
-    "imagem": "desenhos/chaleira_01.png",
-    "resposta": "chaleira",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "liquidificador_01",
-    "imagem": "desenhos/liquidificador_01.png",
-    "resposta": "liquidificador",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "torradeira_01",
-    "imagem": "desenhos/torradeira_01.png",
-    "resposta": "torradeira",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "micro_ondas_01",
-    "imagem": "desenhos/micro_ondas_01.png",
-    "resposta": "micro-ondas",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "maquina_de_lavar_01",
-    "imagem": "desenhos/maquina_de_lavar_01.png",
-    "resposta": "máquina de lavar",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "geladeira_01",
-    "imagem": "desenhos/geladeira_01.png",
-    "resposta": "geladeira",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "ventilador_01",
-    "imagem": "desenhos/ventilador_01.png",
-    "resposta": "ventilador",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "lixeira_01",
-    "imagem": "desenhos/lixeira_01.png",
-    "resposta": "lixeira",
-    "categoria": "Objetos"
-  },
-  {
-    "id": "carro_01",
-    "imagem": "desenhos/carro_01.png",
-    "resposta": "carro",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "ônibus_01",
-    "imagem": "desenhos/ônibus_01.png",
-    "resposta": "ônibus",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "caminhao_01",
-    "imagem": "desenhos/caminhao_01.png",
-    "resposta": "caminhão",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "ambulância_01",
-    "imagem": "desenhos/ambulância_01.png",
-    "resposta": "ambulância",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "caminhao_de_bombeiros_01",
-    "imagem": "desenhos/caminhao_de_bombeiros_01.png",
-    "resposta": "caminhão de bombeiros",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "viatura_01",
-    "imagem": "desenhos/viatura_01.png",
-    "resposta": "viatura",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "bicicleta_01",
-    "imagem": "desenhos/bicicleta_01.png",
-    "resposta": "bicicleta",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "moto_01",
-    "imagem": "desenhos/moto_01.png",
-    "resposta": "moto",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "skate_01",
-    "imagem": "desenhos/skate_01.png",
-    "resposta": "skate",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "patinete_01",
-    "imagem": "desenhos/patinete_01.png",
-    "resposta": "patinete",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "aviao_01",
-    "imagem": "desenhos/aviao_01.png",
-    "resposta": "avião",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "helicoptero_01",
-    "imagem": "desenhos/helicoptero_01.png",
-    "resposta": "helicóptero",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "balao_01",
-    "imagem": "desenhos/balao_01.png",
-    "resposta": "balão",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "foguete_01",
-    "imagem": "desenhos/foguete_01.png",
-    "resposta": "foguete",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "nave_espacial_01",
-    "imagem": "desenhos/nave_espacial_01.png",
-    "resposta": "nave espacial",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "trem_01",
-    "imagem": "desenhos/trem_01.png",
-    "resposta": "trem",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "trator_01",
-    "imagem": "desenhos/trator_01.png",
-    "resposta": "trator",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "escavadeira_01",
-    "imagem": "desenhos/escavadeira_01.png",
-    "resposta": "escavadeira",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "veleiro_01",
-    "imagem": "desenhos/veleiro_01.png",
-    "resposta": "veleiro",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "navio_01",
-    "imagem": "desenhos/navio_01.png",
-    "resposta": "navio",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "submarino_01",
-    "imagem": "desenhos/submarino_01.png",
-    "resposta": "submarino",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "canoa_01",
-    "imagem": "desenhos/canoa_01.png",
-    "resposta": "canoa",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "âncora_01",
-    "imagem": "desenhos/âncora_01.png",
-    "resposta": "âncora",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "paraquedas_01",
-    "imagem": "desenhos/paraquedas_01.png",
-    "resposta": "paraquedas",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "teleferico_01",
-    "imagem": "desenhos/teleferico_01.png",
-    "resposta": "teleférico",
-    "categoria": "Transporte"
-  },
-  {
-    "id": "farol_01",
-    "imagem": "desenhos/farol_01.png",
-    "resposta": "farol",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "castelo_01",
-    "imagem": "desenhos/castelo_01.png",
-    "resposta": "castelo",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "pirâmide_01",
-    "imagem": "desenhos/pirâmide_01.png",
-    "resposta": "pirâmide",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "iglu_01",
-    "imagem": "desenhos/iglu_01.png",
-    "resposta": "iglu",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "barraca_01",
-    "imagem": "desenhos/barraca_01.png",
-    "resposta": "barraca",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "moinho_de_vento_01",
-    "imagem": "desenhos/moinho_de_vento_01.png",
-    "resposta": "moinho de vento",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "ponte_01",
-    "imagem": "desenhos/ponte_01.png",
-    "resposta": "ponte",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "igreja_01",
-    "imagem": "desenhos/igreja_01.png",
-    "resposta": "igreja",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "hospital_01",
-    "imagem": "desenhos/hospital_01.png",
-    "resposta": "hospital",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "arranha_ceu_01",
-    "imagem": "desenhos/arranha_ceu_01.png",
-    "resposta": "arranha-céu",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "celeiro_01",
-    "imagem": "desenhos/celeiro_01.png",
-    "resposta": "celeiro",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "casa_na_arvore_01",
-    "imagem": "desenhos/casa_na_arvore_01.png",
-    "resposta": "casa na árvore",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "roda_gigante_01",
-    "imagem": "desenhos/roda_gigante_01.png",
-    "resposta": "roda-gigante",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "montanha_russa_01",
-    "imagem": "desenhos/montanha_russa_01.png",
-    "resposta": "montanha-russa",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "vulcao_01",
-    "imagem": "desenhos/vulcao_01.png",
-    "resposta": "vulcão",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "ilha_deserta_01",
-    "imagem": "desenhos/ilha_deserta_01.png",
-    "resposta": "ilha deserta",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "cachoeira_01",
-    "imagem": "desenhos/cachoeira_01.png",
-    "resposta": "cachoeira",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "caverna_01",
-    "imagem": "desenhos/caverna_01.png",
-    "resposta": "caverna",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "montanha_01",
-    "imagem": "desenhos/montanha_01.png",
-    "resposta": "montanha",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "praia_01",
-    "imagem": "desenhos/praia_01.png",
-    "resposta": "praia",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "piscina_01",
-    "imagem": "desenhos/piscina_01.png",
-    "resposta": "piscina",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "chafariz_01",
-    "imagem": "desenhos/chafariz_01.png",
-    "resposta": "chafariz",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "poco_01",
-    "imagem": "desenhos/poco_01.png",
-    "resposta": "poço",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "banco_01",
-    "imagem": "desenhos/banco_01.png",
-    "resposta": "banco",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "poste_de_luz_01",
-    "imagem": "desenhos/poste_de_luz_01.png",
-    "resposta": "poste de luz",
-    "categoria": "Lugares"
-  },
-  {
-    "id": "sol_01",
-    "imagem": "desenhos/sol_01.png",
-    "resposta": "sol",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "lua_01",
-    "imagem": "desenhos/lua_01.png",
-    "resposta": "lua",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "estrela_01",
-    "imagem": "desenhos/estrela_01.png",
-    "resposta": "estrela",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "nuvem_01",
-    "imagem": "desenhos/nuvem_01.png",
-    "resposta": "nuvem",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "arco_iris_01",
-    "imagem": "desenhos/arco_iris_01.png",
-    "resposta": "arco-íris",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "raio_01",
-    "imagem": "desenhos/raio_01.png",
-    "resposta": "raio",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "tornado_01",
-    "imagem": "desenhos/tornado_01.png",
-    "resposta": "tornado",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "floco_de_neve_01",
-    "imagem": "desenhos/floco_de_neve_01.png",
-    "resposta": "floco de neve",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "gota_de_chuva_01",
-    "imagem": "desenhos/gota_de_chuva_01.png",
-    "resposta": "gota de chuva",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "fogueira_01",
-    "imagem": "desenhos/fogueira_01.png",
-    "resposta": "fogueira",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "cacto_01",
-    "imagem": "desenhos/cacto_01.png",
-    "resposta": "cacto",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "palmeira_01",
-    "imagem": "desenhos/palmeira_01.png",
-    "resposta": "palmeira",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "pinheiro_01",
-    "imagem": "desenhos/pinheiro_01.png",
-    "resposta": "pinheiro",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "girassol_01",
-    "imagem": "desenhos/girassol_01.png",
-    "resposta": "girassol",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "rosa_01",
-    "imagem": "desenhos/rosa_01.png",
-    "resposta": "rosa",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "tulipa_01",
-    "imagem": "desenhos/tulipa_01.png",
-    "resposta": "tulipa",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "trevo_01",
-    "imagem": "desenhos/trevo_01.png",
-    "resposta": "trevo",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "folha_01",
-    "imagem": "desenhos/folha_01.png",
-    "resposta": "folha",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "bolota_01",
-    "imagem": "desenhos/bolota_01.png",
-    "resposta": "bolota",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "bambu_01",
-    "imagem": "desenhos/bambu_01.png",
-    "resposta": "bambu",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "coral_01",
-    "imagem": "desenhos/coral_01.png",
-    "resposta": "coral",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "concha_01",
-    "imagem": "desenhos/concha_01.png",
-    "resposta": "concha",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "pena_01",
-    "imagem": "desenhos/pena_01.png",
-    "resposta": "pena",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "ninho_01",
-    "imagem": "desenhos/ninho_01.png",
-    "resposta": "ninho",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "saturno_01",
-    "imagem": "desenhos/saturno_01.png",
-    "resposta": "saturno",
-    "categoria": "Natureza"
-  },
-  {
-    "id": "violino_01",
-    "imagem": "desenhos/violino_01.png",
-    "resposta": "violino",
-    "categoria": "Música"
-  },
-  {
-    "id": "violao_01",
-    "imagem": "desenhos/violao_01.png",
-    "resposta": "violão",
-    "categoria": "Música"
-  },
-  {
-    "id": "guitarra_01",
-    "imagem": "desenhos/guitarra_01.png",
-    "resposta": "guitarra",
-    "categoria": "Música"
-  },
-  {
-    "id": "piano_01",
-    "imagem": "desenhos/piano_01.png",
-    "resposta": "piano",
-    "categoria": "Música"
-  },
-  {
-    "id": "bateria_01",
-    "imagem": "desenhos/bateria_01.png",
-    "resposta": "bateria",
-    "categoria": "Música"
-  },
-  {
-    "id": "trompete_01",
-    "imagem": "desenhos/trompete_01.png",
-    "resposta": "trompete",
-    "categoria": "Música"
-  },
-  {
-    "id": "saxofone_01",
-    "imagem": "desenhos/saxofone_01.png",
-    "resposta": "saxofone",
-    "categoria": "Música"
-  },
-  {
-    "id": "flauta_01",
-    "imagem": "desenhos/flauta_01.png",
-    "resposta": "flauta",
-    "categoria": "Música"
-  },
-  {
-    "id": "harpa_01",
-    "imagem": "desenhos/harpa_01.png",
-    "resposta": "harpa",
-    "categoria": "Música"
-  },
-  {
-    "id": "sanfona_01",
-    "imagem": "desenhos/sanfona_01.png",
-    "resposta": "sanfona",
-    "categoria": "Música"
-  },
-  {
-    "id": "gaita_01",
-    "imagem": "desenhos/gaita_01.png",
-    "resposta": "gaita",
-    "categoria": "Música"
-  },
-  {
-    "id": "microfone_01",
-    "imagem": "desenhos/microfone_01.png",
-    "resposta": "microfone",
-    "categoria": "Música"
-  },
-  {
-    "id": "fone_de_ouvido_01",
-    "imagem": "desenhos/fone_de_ouvido_01.png",
-    "resposta": "fone de ouvido",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "alto_falante_01",
-    "imagem": "desenhos/alto_falante_01.png",
-    "resposta": "alto-falante",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "celular_01",
-    "imagem": "desenhos/celular_01.png",
-    "resposta": "celular",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "notebook_01",
-    "imagem": "desenhos/notebook_01.png",
-    "resposta": "notebook",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "mouse_01",
-    "imagem": "desenhos/mouse_01.png",
-    "resposta": "mouse",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "teclado_01",
-    "imagem": "desenhos/teclado_01.png",
-    "resposta": "teclado",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "televisao_01",
-    "imagem": "desenhos/televisao_01.png",
-    "resposta": "televisão",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "câmera_01",
-    "imagem": "desenhos/câmera_01.png",
-    "resposta": "câmera",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "controle_de_videogame_01",
-    "imagem": "desenhos/controle_de_videogame_01.png",
-    "resposta": "controle de videogame",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "robô_01",
-    "imagem": "desenhos/robô_01.png",
-    "resposta": "robô",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "bateria_01",
-    "imagem": "desenhos/bateria_01.png",
-    "resposta": "bateria",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "interruptor_01",
-    "imagem": "desenhos/interruptor_01.png",
-    "resposta": "interruptor",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "drone_01",
-    "imagem": "desenhos/drone_01.png",
-    "resposta": "drone",
-    "categoria": "Tecnologia"
-  },
-  {
-    "id": "bola_de_futebol_01",
-    "imagem": "desenhos/bola_de_futebol_01.png",
-    "resposta": "bola de futebol",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "bola_de_basquete_01",
-    "imagem": "desenhos/bola_de_basquete_01.png",
-    "resposta": "bola de basquete",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "raquete_de_tênis_01",
-    "imagem": "desenhos/raquete_de_tênis_01.png",
-    "resposta": "raquete de tênis",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "taco_de_beisebol_01",
-    "imagem": "desenhos/taco_de_beisebol_01.png",
-    "resposta": "taco de beisebol",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "luva_de_boxe_01",
-    "imagem": "desenhos/luva_de_boxe_01.png",
-    "resposta": "luva de boxe",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "pino_de_boliche_01",
-    "imagem": "desenhos/pino_de_boliche_01.png",
-    "resposta": "pino de boliche",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "trofeu_01",
-    "imagem": "desenhos/trofeu_01.png",
-    "resposta": "troféu",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "medalha_01",
-    "imagem": "desenhos/medalha_01.png",
-    "resposta": "medalha",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "apito_01",
-    "imagem": "desenhos/apito_01.png",
-    "resposta": "apito",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "prancha_de_surfe_01",
-    "imagem": "desenhos/prancha_de_surfe_01.png",
-    "resposta": "prancha de surfe",
-    "categoria": "Esportes"
-  },
-  {
-    "id": "pipa_01",
-    "imagem": "desenhos/pipa_01.png",
-    "resposta": "pipa",
-    "categoria": "Lazer"
-  },
-  {
-    "id": "bexiga_01",
-    "imagem": "desenhos/bexiga_01.png",
-    "resposta": "bexiga",
-    "categoria": "Lazer"
-  },
-  {
-    "id": "presente_01",
-    "imagem": "desenhos/presente_01.png",
-    "resposta": "presente",
-    "categoria": "Lazer"
-  },
-  {
-    "id": "dado_01",
-    "imagem": "desenhos/dado_01.png",
-    "resposta": "dado",
-    "categoria": "Lazer"
-  },
-  {
-    "id": "peca_de_xadrez_01",
-    "imagem": "desenhos/peca_de_xadrez_01.png",
-    "resposta": "peça de xadrez",
-    "categoria": "Lazer"
-  },
-  {
-    "id": "quebra_cabeca_01",
-    "imagem": "desenhos/quebra_cabeca_01.png",
-    "resposta": "quebra-cabeça",
-    "categoria": "Lazer"
-  },
-  {
-    "id": "carta_de_baralho_01",
-    "imagem": "desenhos/carta_de_baralho_01.png",
-    "resposta": "carta de baralho",
-    "categoria": "Lazer"
-  },
-  {
-    "id": "varinha_magica_01",
-    "imagem": "desenhos/varinha_magica_01.png",
-    "resposta": "varinha mágica",
-    "categoria": "Fantasia"
-  },
-  {
-    "id": "coroa_01",
-    "imagem": "desenhos/coroa_01.png",
-    "resposta": "coroa",
-    "categoria": "Fantasia"
-  },
-  {
-    "id": "escudo_01",
-    "imagem": "desenhos/escudo_01.png",
-    "resposta": "escudo",
-    "categoria": "Fantasia"
-  },
-  {
-    "id": "espada_01",
-    "imagem": "desenhos/espada_01.png",
-    "resposta": "espada",
-    "categoria": "Fantasia"
-  },
-  {
-    "id": "arco_e_flecha_01",
-    "imagem": "desenhos/arco_e_flecha_01.png",
-    "resposta": "arco e flecha",
-    "categoria": "Fantasia"
-  },
-  {
-    "id": "bau_do_tesouro_01",
-    "imagem": "desenhos/bau_do_tesouro_01.png",
-    "resposta": "baú do tesouro",
-    "categoria": "Fantasia"
-  },
-  {
-    "id": "chapeu_de_pirata_01",
-    "imagem": "desenhos/chapeu_de_pirata_01.png",
-    "resposta": "chapéu de pirata",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "chapeu_de_bruxo_01",
-    "imagem": "desenhos/chapeu_de_bruxo_01.png",
-    "resposta": "chapéu de bruxo",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "camiseta_01",
-    "imagem": "desenhos/camiseta_01.png",
-    "resposta": "camiseta",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "vestido_01",
-    "imagem": "desenhos/vestido_01.png",
-    "resposta": "vestido",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "calca_01",
-    "imagem": "desenhos/calca_01.png",
-    "resposta": "calça",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "tênis_01",
-    "imagem": "desenhos/tênis_01.png",
-    "resposta": "tênis",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "bota_01",
-    "imagem": "desenhos/bota_01.png",
-    "resposta": "bota",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "meia_01",
-    "imagem": "desenhos/meia_01.png",
-    "resposta": "meia",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "cachecol_01",
-    "imagem": "desenhos/cachecol_01.png",
-    "resposta": "cachecol",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "gravata_01",
-    "imagem": "desenhos/gravata_01.png",
-    "resposta": "gravata",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "cinto_01",
-    "imagem": "desenhos/cinto_01.png",
-    "resposta": "cinto",
-    "categoria": "Roupas"
-  },
-  {
-    "id": "bone_01",
-    "imagem": "desenhos/bone_01.png",
-    "resposta": "boné",
-    "categoria": "Roupas"
-  }
-]
+{
+  "objetos": [
+    {
+      "pt": "Abajur",
+      "prompt_en": "table lamp"
+    },
+    {
+      "pt": "Abridor",
+      "prompt_en": "bottle opener"
+    },
+    {
+      "pt": "Agulha",
+      "prompt_en": "sewing needle"
+    },
+    {
+      "pt": "Alarme",
+      "prompt_en": "alarm clock"
+    },
+    {
+      "pt": "Algema",
+      "prompt_en": "handcuffs"
+    },
+    {
+      "pt": "Alicate",
+      "prompt_en": "pliers"
+    },
+    {
+      "pt": "Almofada",
+      "prompt_en": "cushion"
+    },
+    {
+      "pt": "Ampulheta",
+      "prompt_en": "hourglass"
+    },
+    {
+      "pt": "Âncora",
+      "prompt_en": "anchor"
+    },
+    {
+      "pt": "Anel",
+      "prompt_en": "ring"
+    },
+    {
+      "pt": "Antena",
+      "prompt_en": "antenna"
+    },
+    {
+      "pt": "Apagador",
+      "prompt_en": "blackboard eraser"
+    },
+    {
+      "pt": "Apito",
+      "prompt_en": "whistle"
+    },
+    {
+      "pt": "Apontador",
+      "prompt_en": "pencil sharpener"
+    },
+    {
+      "pt": "Aquário",
+      "prompt_en": "fish tank"
+    },
+    {
+      "pt": "Ar-condicionado",
+      "prompt_en": "air conditioner"
+    },
+    {
+      "pt": "Arco",
+      "prompt_en": "archery bow"
+    },
+    {
+      "pt": "Armadilha",
+      "prompt_en": "mousetrap"
+    },
+    {
+      "pt": "Armário",
+      "prompt_en": "cabinet"
+    },
+    {
+      "pt": "Aspirador",
+      "prompt_en": "vacuum cleaner"
+    },
+    {
+      "pt": "Avental",
+      "prompt_en": "apron"
+    },
+    {
+      "pt": "Azulejo",
+      "prompt_en": "ceramic tile"
+    },
+    {
+      "pt": "Bacia",
+      "prompt_en": "washbasin"
+    },
+    {
+      "pt": "Balança",
+      "prompt_en": "weighing scale"
+    },
+    {
+      "pt": "Balão",
+      "prompt_en": "balloon"
+    },
+    {
+      "pt": "Balde",
+      "prompt_en": "bucket"
+    },
+    {
+      "pt": "Bambu",
+      "prompt_en": "bamboo stick"
+    },
+    {
+      "pt": "Bandeira",
+      "prompt_en": "flag"
+    },
+    {
+      "pt": "Bandeja",
+      "prompt_en": "serving tray"
+    },
+    {
+      "pt": "Banheira",
+      "prompt_en": "bathtub"
+    },
+    {
+      "pt": "Banquinho",
+      "prompt_en": "stool"
+    },
+    {
+      "pt": "Barbante",
+      "prompt_en": "twine ball"
+    },
+    {
+      "pt": "Barraca",
+      "prompt_en": "camping tent"
+    },
+    {
+      "pt": "Barril",
+      "prompt_en": "wooden barrel"
+    },
+    {
+      "pt": "Batedeira",
+      "prompt_en": "stand mixer"
+    },
+    {
+      "pt": "Bateria",
+      "prompt_en": "drum set"
+    },
+    {
+      "pt": "Baú",
+      "prompt_en": "treasure chest"
+    },
+    {
+      "pt": "Bengala",
+      "prompt_en": "walking cane"
+    },
+    {
+      "pt": "Berço",
+      "prompt_en": "baby crib"
+    },
+    {
+      "pt": "Bíblia",
+      "prompt_en": "bible book"
+    },
+    {
+      "pt": "Bigorna",
+      "prompt_en": "anvil"
+    },
+    {
+      "pt": "Binóculo",
+      "prompt_en": "binoculars"
+    },
+    {
+      "pt": "Biquíni",
+      "prompt_en": "bikini"
+    },
+    {
+      "pt": "Bloco",
+      "prompt_en": "notepad"
+    },
+    {
+      "pt": "Boia",
+      "prompt_en": "swim ring"
+    },
+    {
+      "pt": "Bola",
+      "prompt_en": "soccer ball"
+    },
+    {
+      "pt": "Bolsa",
+      "prompt_en": "handbag"
+    },
+    {
+      "pt": "Bomba",
+      "prompt_en": "cartoon bomb"
+    },
+    {
+      "pt": "Boneca",
+      "prompt_en": "doll"
+    },
+    {
+      "pt": "Boné",
+      "prompt_en": "baseball cap"
+    },
+    {
+      "pt": "Borracha",
+      "prompt_en": "rubber eraser"
+    },
+    {
+      "pt": "Bota",
+      "prompt_en": "boot"
+    },
+    {
+      "pt": "Botão",
+      "prompt_en": "shirt button"
+    },
+    {
+      "pt": "Brinco",
+      "prompt_en": "earring"
+    },
+    {
+      "pt": "Broche",
+      "prompt_en": "brooch pin"
+    },
+    {
+      "pt": "Bule",
+      "prompt_en": "teapot"
+    },
+    {
+      "pt": "Bússola",
+      "prompt_en": "compass"
+    },
+    {
+      "pt": "Cabide",
+      "prompt_en": "clothes hanger"
+    },
+    {
+      "pt": "Cadeira",
+      "prompt_en": "chair"
+    },
+    {
+      "pt": "Caderno",
+      "prompt_en": "notebook"
+    },
+    {
+      "pt": "Cadeado",
+      "prompt_en": "padlock"
+    },
+    {
+      "pt": "Cafeteira",
+      "prompt_en": "coffee maker"
+    },
+    {
+      "pt": "Caixa",
+      "prompt_en": "cardboard box"
+    },
+    {
+      "pt": "Calculadora",
+      "prompt_en": "calculator"
+    },
+    {
+      "pt": "Calça",
+      "prompt_en": "jeans pants"
+    },
+    {
+      "pt": "Calendário",
+      "prompt_en": "wall calendar"
+    },
+    {
+      "pt": "Cama",
+      "prompt_en": "bed"
+    },
+    {
+      "pt": "Câmera",
+      "prompt_en": "camera"
+    },
+    {
+      "pt": "Camiseta",
+      "prompt_en": "t-shirt"
+    },
+    {
+      "pt": "Campainha",
+      "prompt_en": "doorbell"
+    },
+    {
+      "pt": "Caneca",
+      "prompt_en": "mug"
+    },
+    {
+      "pt": "Caneta",
+      "prompt_en": "ballpoint pen"
+    },
+    {
+      "pt": "Canudo",
+      "prompt_en": "drinking straw"
+    },
+    {
+      "pt": "Capa",
+      "prompt_en": "raincoat cape"
+    },
+    {
+      "pt": "Capacete",
+      "prompt_en": "helmet"
+    },
+    {
+      "pt": "Carregador",
+      "prompt_en": "phone charger"
+    },
+    {
+      "pt": "Carrinho",
+      "prompt_en": "shopping cart"
+    },
+    {
+      "pt": "Carta",
+      "prompt_en": "envelope letter"
+    },
+    {
+      "pt": "Carteira",
+      "prompt_en": "wallet"
+    },
+    {
+      "pt": "Cartola",
+      "prompt_en": "top hat"
+    },
+    {
+      "pt": "Casaco",
+      "prompt_en": "winter coat"
+    },
+    {
+      "pt": "Celular",
+      "prompt_en": "smartphone"
+    },
+    {
+      "pt": "Cesto",
+      "prompt_en": "wicker basket"
+    },
+    {
+      "pt": "Chaleira",
+      "prompt_en": "kettle"
+    },
+    {
+      "pt": "Chapéu",
+      "prompt_en": "hat"
+    },
+    {
+      "pt": "Chave",
+      "prompt_en": "key"
+    },
+    {
+      "pt": "Chaveiro",
+      "prompt_en": "keychain"
+    },
+    {
+      "pt": "Chinelo",
+      "prompt_en": "flip-flop sandal"
+    },
+    {
+      "pt": "Chupeta",
+      "prompt_en": "pacifier"
+    },
+    {
+      "pt": "Chuveiro",
+      "prompt_en": "shower head"
+    },
+    {
+      "pt": "Cinto",
+      "prompt_en": "leather belt"
+    },
+    {
+      "pt": "Clips",
+      "prompt_en": "paperclip"
+    },
+    {
+      "pt": "Cobertor",
+      "prompt_en": "blanket"
+    },
+    {
+      "pt": "Cofre",
+      "prompt_en": "piggy bank"
+    },
+    {
+      "pt": "Colar",
+      "prompt_en": "necklace"
+    },
+    {
+      "pt": "Colchão",
+      "prompt_en": "mattress"
+    },
+    {
+      "pt": "Colher",
+      "prompt_en": "spoon"
+    },
+    {
+      "pt": "Computador",
+      "prompt_en": "desktop computer"
+    },
+    {
+      "pt": "Concha",
+      "prompt_en": "seashell"
+    },
+    {
+      "pt": "Cone",
+      "prompt_en": "traffic cone"
+    },
+    {
+      "pt": "Controle",
+      "prompt_en": "game controller"
+    },
+    {
+      "pt": "Copo",
+      "prompt_en": "drinking glass"
+    },
+    {
+      "pt": "Corda",
+      "prompt_en": "rope"
+    },
+    {
+      "pt": "Coroa",
+      "prompt_en": "gold crown"
+    },
+    {
+      "pt": "Corrente",
+      "prompt_en": "metal chain"
+    },
+    {
+      "pt": "Cortina",
+      "prompt_en": "curtain"
+    },
+    {
+      "pt": "Dado",
+      "prompt_en": "dice"
+    },
+    {
+      "pt": "Dardo",
+      "prompt_en": "dart"
+    },
+    {
+      "pt": "Desentupidor",
+      "prompt_en": "plunger"
+    },
+    {
+      "pt": "Despertador",
+      "prompt_en": "twin bell alarm clock"
+    },
+    {
+      "pt": "Diamante",
+      "prompt_en": "diamond"
+    },
+    {
+      "pt": "Diário",
+      "prompt_en": "diary book"
+    },
+    {
+      "pt": "Dicionário",
+      "prompt_en": "dictionary"
+    },
+    {
+      "pt": "Disco",
+      "prompt_en": "vinyl record"
+    },
+    {
+      "pt": "Dominó",
+      "prompt_en": "domino tile"
+    },
+    {
+      "pt": "Elástico",
+      "prompt_en": "rubber band"
+    },
+    {
+      "pt": "Enxada",
+      "prompt_en": "garden hoe"
+    },
+    {
+      "pt": "Envelope",
+      "prompt_en": "envelope"
+    },
+    {
+      "pt": "Escada",
+      "prompt_en": "ladder"
+    },
+    {
+      "pt": "Escova",
+      "prompt_en": "hairbrush"
+    },
+    {
+      "pt": "Escudo",
+      "prompt_en": "shield"
+    },
+    {
+      "pt": "Esfregão",
+      "prompt_en": "mop"
+    },
+    {
+      "pt": "Espada",
+      "prompt_en": "sword"
+    },
+    {
+      "pt": "Espelho",
+      "prompt_en": "mirror"
+    },
+    {
+      "pt": "Espeto",
+      "prompt_en": "skewer"
+    },
+    {
+      "pt": "Esponja",
+      "prompt_en": "cleaning sponge"
+    },
+    {
+      "pt": "Estante",
+      "prompt_en": "bookshelf"
+    },
+    {
+      "pt": "Estátua",
+      "prompt_en": "statue"
+    },
+    {
+      "pt": "Estojo",
+      "prompt_en": "pencil case"
+    },
+    {
+      "pt": "Extintor",
+      "prompt_en": "fire extinguisher"
+    },
+    {
+      "pt": "Faca",
+      "prompt_en": "knife"
+    },
+    {
+      "pt": "Fantoche",
+      "prompt_en": "hand puppet"
+    },
+    {
+      "pt": "Farol",
+      "prompt_en": "lighthouse lamp"
+    },
+    {
+      "pt": "Fita",
+      "prompt_en": "adhesive tape"
+    },
+    {
+      "pt": "Flauta",
+      "prompt_en": "flute"
+    },
+    {
+      "pt": "Flecha",
+      "prompt_en": "arrow"
+    },
+    {
+      "pt": "Fogão",
+      "prompt_en": "stove"
+    },
+    {
+      "pt": "Foguete",
+      "prompt_en": "toy rocket"
+    },
+    {
+      "pt": "Foice",
+      "prompt_en": "sickle"
+    },
+    {
+      "pt": "Fone",
+      "prompt_en": "headphones"
+    },
+    {
+      "pt": "Forno",
+      "prompt_en": "oven"
+    },
+    {
+      "pt": "Fósforo",
+      "prompt_en": "matchstick"
+    },
+    {
+      "pt": "Fralda",
+      "prompt_en": "diaper"
+    },
+    {
+      "pt": "Frigideira",
+      "prompt_en": "frying pan"
+    },
+    {
+      "pt": "Funil",
+      "prompt_en": "funnel"
+    },
+    {
+      "pt": "Furadeira",
+      "prompt_en": "power drill"
+    },
+    {
+      "pt": "Gaiola",
+      "prompt_en": "birdcage"
+    },
+    {
+      "pt": "Gaita",
+      "prompt_en": "harmonica"
+    },
+    {
+      "pt": "Gancho",
+      "prompt_en": "hook"
+    },
+    {
+      "pt": "Garfo",
+      "prompt_en": "fork"
+    },
+    {
+      "pt": "Garrafa",
+      "prompt_en": "bottle"
+    },
+    {
+      "pt": "Gaveta",
+      "prompt_en": "drawer"
+    },
+    {
+      "pt": "Geladeira",
+      "prompt_en": "refrigerator"
+    },
+    {
+      "pt": "Giz",
+      "prompt_en": "chalk"
+    },
+    {
+      "pt": "Globo",
+      "prompt_en": "globe"
+    },
+    {
+      "pt": "Grampeador",
+      "prompt_en": "stapler"
+    },
+    {
+      "pt": "Grampo",
+      "prompt_en": "bobby pin"
+    },
+    {
+      "pt": "Gravata",
+      "prompt_en": "necktie"
+    },
+    {
+      "pt": "Guarda-chuva",
+      "prompt_en": "umbrella"
+    },
+    {
+      "pt": "Guitarra",
+      "prompt_en": "electric guitar"
+    },
+    {
+      "pt": "Harpa",
+      "prompt_en": "harp"
+    },
+    {
+      "pt": "Imã",
+      "prompt_en": "horseshoe magnet"
+    },
+    {
+      "pt": "Impressora",
+      "prompt_en": "printer"
+    },
+    {
+      "pt": "Injeção",
+      "prompt_en": "syringe"
+    },
+    {
+      "pt": "Interruptor",
+      "prompt_en": "light switch"
+    },
+    {
+      "pt": "Isqueiro",
+      "prompt_en": "lighter"
+    },
+    {
+      "pt": "Janela",
+      "prompt_en": "window"
+    },
+    {
+      "pt": "Jarra",
+      "prompt_en": "pitcher"
+    },
+    {
+      "pt": "Jaqueta",
+      "prompt_en": "jacket"
+    },
+    {
+      "pt": "Jornal",
+      "prompt_en": "newspaper"
+    },
+    {
+      "pt": "Lâmpada",
+      "prompt_en": "light bulb"
+    },
+    {
+      "pt": "Lança",
+      "prompt_en": "spear"
+    },
+    {
+      "pt": "Lanterna",
+      "prompt_en": "flashlight"
+    },
+    {
+      "pt": "Lápis",
+      "prompt_en": "pencil"
+    },
+    {
+      "pt": "Lata",
+      "prompt_en": "tin can"
+    },
+    {
+      "pt": "Leque",
+      "prompt_en": "hand fan"
+    },
+    {
+      "pt": "Liquidificador",
+      "prompt_en": "blender"
+    },
+    {
+      "pt": "Lixeira",
+      "prompt_en": "trash can"
+    },
+    {
+      "pt": "Livro",
+      "prompt_en": "book"
+    },
+    {
+      "pt": "Lousa",
+      "prompt_en": "chalkboard"
+    },
+    {
+      "pt": "Luminária",
+      "prompt_en": "desk lamp"
+    },
+    {
+      "pt": "Lupa",
+      "prompt_en": "magnifying glass"
+    },
+    {
+      "pt": "Luva",
+      "prompt_en": "glove"
+    },
+    {
+      "pt": "Machado",
+      "prompt_en": "axe"
+    },
+    {
+      "pt": "Mala",
+      "prompt_en": "suitcase"
+    },
+    {
+      "pt": "Mamadeira",
+      "prompt_en": "baby bottle"
+    },
+    {
+      "pt": "Mangueira",
+      "prompt_en": "garden hose"
+    },
+    {
+      "pt": "Mapa",
+      "prompt_en": "map"
+    },
+    {
+      "pt": "Maquiagem",
+      "prompt_en": "makeup kit"
+    },
+    {
+      "pt": "Martelo",
+      "prompt_en": "hammer"
+    },
+    {
+      "pt": "Máscara",
+      "prompt_en": "mask"
+    },
+    {
+      "pt": "Medalha",
+      "prompt_en": "gold medal"
+    },
+    {
+      "pt": "Meia",
+      "prompt_en": "sock"
+    },
+    {
+      "pt": "Mesa",
+      "prompt_en": "table"
+    },
+    {
+      "pt": "Microfone",
+      "prompt_en": "microphone"
+    },
+    {
+      "pt": "Micro-ondas",
+      "prompt_en": "microwave oven"
+    },
+    {
+      "pt": "Mochila",
+      "prompt_en": "backpack"
+    },
+    {
+      "pt": "Moeda",
+      "prompt_en": "coin"
+    },
+    {
+      "pt": "Mola",
+      "prompt_en": "metal spring"
+    },
+    {
+      "pt": "Monitor",
+      "prompt_en": "computer monitor"
+    },
+    {
+      "pt": "Mouse",
+      "prompt_en": "computer mouse"
+    },
+    {
+      "pt": "Navalha",
+      "prompt_en": "razor"
+    },
+    {
+      "pt": "Notebook",
+      "prompt_en": "laptop"
+    },
+    {
+      "pt": "Óculos",
+      "prompt_en": "eyeglasses"
+    },
+    {
+      "pt": "Ouro",
+      "prompt_en": "gold bar"
+    },
+    {
+      "pt": "Pá",
+      "prompt_en": "shovel"
+    },
+    {
+      "pt": "Panela",
+      "prompt_en": "cooking pot"
+    },
+    {
+      "pt": "Pandeiro",
+      "prompt_en": "tambourine"
+    },
+    {
+      "pt": "Pano",
+      "prompt_en": "cleaning cloth"
+    },
+    {
+      "pt": "Papel",
+      "prompt_en": "paper sheet"
+    },
+    {
+      "pt": "Parafuso",
+      "prompt_en": "screw"
+    },
+    {
+      "pt": "Patins",
+      "prompt_en": "roller skates"
+    },
+    {
+      "pt": "Pedra",
+      "prompt_en": "stone"
+    },
+    {
+      "pt": "Peneira",
+      "prompt_en": "sieve"
+    },
+    {
+      "pt": "Pente",
+      "prompt_en": "comb"
+    },
+    {
+      "pt": "Pêndulo",
+      "prompt_en": "pendulum"
+    },
+    {
+      "pt": "Perfume",
+      "prompt_en": "perfume bottle"
+    },
+    {
+      "pt": "Peruca",
+      "prompt_en": "wig"
+    },
+    {
+      "pt": "Peteca",
+      "prompt_en": "shuttlecock"
+    },
+    {
+      "pt": "Piano",
+      "prompt_en": "piano"
+    },
+    {
+      "pt": "Picareta",
+      "prompt_en": "pickaxe"
+    },
+    {
+      "pt": "Pilha",
+      "prompt_en": "battery"
+    },
+    {
+      "pt": "Pincel",
+      "prompt_en": "paintbrush"
+    },
+    {
+      "pt": "Pipa",
+      "prompt_en": "kite"
+    },
+    {
+      "pt": "Pires",
+      "prompt_en": "saucer"
+    },
+    {
+      "pt": "Placa",
+      "prompt_en": "road sign"
+    },
+    {
+      "pt": "Pneu",
+      "prompt_en": "tire"
+    },
+    {
+      "pt": "Pote",
+      "prompt_en": "jar"
+    },
+    {
+      "pt": "Porta",
+      "prompt_en": "door"
+    },
+    {
+      "pt": "Prateleira",
+      "prompt_en": "wall shelf"
+    },
+    {
+      "pt": "Prato",
+      "prompt_en": "plate"
+    },
+    {
+      "pt": "Pregador",
+      "prompt_en": "clothespin"
+    },
+    {
+      "pt": "Prego",
+      "prompt_en": "iron nail"
+    },
+    {
+      "pt": "Presente",
+      "prompt_en": "gift box"
+    },
+    {
+      "pt": "Pulseira",
+      "prompt_en": "bracelet"
+    },
+    {
+      "pt": "Quadro",
+      "prompt_en": "framed painting"
+    },
+    {
+      "pt": "Rádio",
+      "prompt_en": "radio"
+    },
+    {
+      "pt": "Ralador",
+      "prompt_en": "grater"
+    },
+    {
+      "pt": "Raquete",
+      "prompt_en": "tennis racket"
+    },
+    {
+      "pt": "Ratoeira",
+      "prompt_en": "mouse trap"
+    },
+    {
+      "pt": "Rede",
+      "prompt_en": "hammock"
+    },
+    {
+      "pt": "Regador",
+      "prompt_en": "watering can"
+    },
+    {
+      "pt": "Régua",
+      "prompt_en": "ruler"
+    },
+    {
+      "pt": "Relógio",
+      "prompt_en": "wristwatch"
+    },
+    {
+      "pt": "Remo",
+      "prompt_en": "oar"
+    },
+    {
+      "pt": "Revista",
+      "prompt_en": "magazine"
+    },
+    {
+      "pt": "Roda",
+      "prompt_en": "wheel"
+    },
+    {
+      "pt": "Rodo",
+      "prompt_en": "squeegee"
+    },
+    {
+      "pt": "Rolha",
+      "prompt_en": "wine cork"
+    },
+    {
+      "pt": "Sabão",
+      "prompt_en": "soap bar"
+    },
+    {
+      "pt": "Sabonete",
+      "prompt_en": "bath soap"
+    },
+    {
+      "pt": "Saco",
+      "prompt_en": "sack"
+    },
+    {
+      "pt": "Sacola",
+      "prompt_en": "shopping bag"
+    },
+    {
+      "pt": "Saia",
+      "prompt_en": "skirt"
+    },
+    {
+      "pt": "Saleiro",
+      "prompt_en": "salt shaker"
+    },
+    {
+      "pt": "Sanfona",
+      "prompt_en": "accordion"
+    },
+    {
+      "pt": "Sapato",
+      "prompt_en": "shoe"
+    },
+    {
+      "pt": "Saxofone",
+      "prompt_en": "saxophone"
+    },
+    {
+      "pt": "Secador",
+      "prompt_en": "hair dryer"
+    },
+    {
+      "pt": "Selo",
+      "prompt_en": "postage stamp"
+    },
+    {
+      "pt": "Semáforo",
+      "prompt_en": "traffic light"
+    },
+    {
+      "pt": "Serrote",
+      "prompt_en": "hand saw"
+    },
+    {
+      "pt": "Short",
+      "prompt_en": "shorts"
+    },
+    {
+      "pt": "Sino",
+      "prompt_en": "bell"
+    },
+    {
+      "pt": "Sirene",
+      "prompt_en": "siren"
+    },
+    {
+      "pt": "Sofá",
+      "prompt_en": "sofa"
+    },
+    {
+      "pt": "Sombrinha",
+      "prompt_en": "parasol"
+    },
+    {
+      "pt": "Tábua",
+      "prompt_en": "cutting board"
+    },
+    {
+      "pt": "Taça",
+      "prompt_en": "wine glass"
+    },
+    {
+      "pt": "Talher",
+      "prompt_en": "cutlery"
+    },
+    {
+      "pt": "Tambor",
+      "prompt_en": "drum"
+    },
+    {
+      "pt": "Tampa",
+      "prompt_en": "lid"
+    },
+    {
+      "pt": "Tapete",
+      "prompt_en": "rug"
+    },
+    {
+      "pt": "Teclado",
+      "prompt_en": "keyboard"
+    },
+    {
+      "pt": "Telefone",
+      "prompt_en": "telephone"
+    },
+    {
+      "pt": "Telescópio",
+      "prompt_en": "telescope"
+    },
+    {
+      "pt": "Televisão",
+      "prompt_en": "television"
+    },
+    {
+      "pt": "Telha",
+      "prompt_en": "roof tile"
+    },
+    {
+      "pt": "Tênis",
+      "prompt_en": "sneaker"
+    },
+    {
+      "pt": "Termômetro",
+      "prompt_en": "thermometer"
+    },
+    {
+      "pt": "Tesoura",
+      "prompt_en": "scissors"
+    },
+    {
+      "pt": "Tijolo",
+      "prompt_en": "brick"
+    },
+    {
+      "pt": "Toalha",
+      "prompt_en": "towel"
+    },
+    {
+      "pt": "Tomada",
+      "prompt_en": "power outlet"
+    },
+    {
+      "pt": "Torneira",
+      "prompt_en": "faucet"
+    },
+    {
+      "pt": "Torradeira",
+      "prompt_en": "toaster"
+    },
+    {
+      "pt": "Travesseiro",
+      "prompt_en": "pillow"
+    },
+    {
+      "pt": "Troféu",
+      "prompt_en": "trophy"
+    },
+    {
+      "pt": "Trompete",
+      "prompt_en": "trumpet"
+    },
+    {
+      "pt": "Ursinho",
+      "prompt_en": "teddy bear"
+    },
+    {
+      "pt": "Varal",
+      "prompt_en": "clothesline"
+    },
+    {
+      "pt": "Vassoura",
+      "prompt_en": "broom"
+    },
+    {
+      "pt": "Vela",
+      "prompt_en": "candle"
+    },
+    {
+      "pt": "Ventilador",
+      "prompt_en": "electric fan"
+    },
+    {
+      "pt": "Vestido",
+      "prompt_en": "dress"
+    },
+    {
+      "pt": "Violão",
+      "prompt_en": "acoustic guitar"
+    },
+    {
+      "pt": "Violino",
+      "prompt_en": "violin"
+    },
+    {
+      "pt": "Vaso",
+      "prompt_en": "flower vase"
+    },
+    {
+      "pt": "Xícara",
+      "prompt_en": "teacup"
+    },
+    {
+      "pt": "Zíper",
+      "prompt_en": "zipper"
+    }
+  ],
+  "comidas": [
+    {
+      "pt": "Abacate",
+      "prompt_en": "avocado"
+    },
+    {
+      "pt": "Abacaxi",
+      "prompt_en": "pineapple"
+    },
+    {
+      "pt": "Abóbora",
+      "prompt_en": "pumpkin"
+    },
+    {
+      "pt": "Açaí",
+      "prompt_en": "acai bowl"
+    },
+    {
+      "pt": "Açúcar",
+      "prompt_en": "sugar bowl"
+    },
+    {
+      "pt": "Água",
+      "prompt_en": "glass of water"
+    },
+    {
+      "pt": "Alface",
+      "prompt_en": "lettuce"
+    },
+    {
+      "pt": "Alho",
+      "prompt_en": "garlic"
+    },
+    {
+      "pt": "Ameixa",
+      "prompt_en": "plum"
+    },
+    {
+      "pt": "Amendoim",
+      "prompt_en": "peanut"
+    },
+    {
+      "pt": "Arroz",
+      "prompt_en": "bowl of rice"
+    },
+    {
+      "pt": "Azeitona",
+      "prompt_en": "olive"
+    },
+    {
+      "pt": "Bacon",
+      "prompt_en": "bacon strips"
+    },
+    {
+      "pt": "Bala",
+      "prompt_en": "wrapped candy"
+    },
+    {
+      "pt": "Banana",
+      "prompt_en": "banana"
+    },
+    {
+      "pt": "Batata",
+      "prompt_en": "potato"
+    },
+    {
+      "pt": "Berinjela",
+      "prompt_en": "eggplant"
+    },
+    {
+      "pt": "Beterraba",
+      "prompt_en": "beetroot"
+    },
+    {
+      "pt": "Bife",
+      "prompt_en": "steak"
+    },
+    {
+      "pt": "Biscoito",
+      "prompt_en": "cookie"
+    },
+    {
+      "pt": "Bolo",
+      "prompt_en": "birthday cake"
+    },
+    {
+      "pt": "Brigadeiro",
+      "prompt_en": "chocolate truffle brigadeiro"
+    },
+    {
+      "pt": "Brócolis",
+      "prompt_en": "broccoli"
+    },
+    {
+      "pt": "Cachorro-quente",
+      "prompt_en": "hot dog"
+    },
+    {
+      "pt": "Café",
+      "prompt_en": "cup of coffee"
+    },
+    {
+      "pt": "Caju",
+      "prompt_en": "cashew fruit"
+    },
+    {
+      "pt": "Camarão",
+      "prompt_en": "shrimp"
+    },
+    {
+      "pt": "Carne",
+      "prompt_en": "raw meat"
+    },
+    {
+      "pt": "Castanha",
+      "prompt_en": "chestnut"
+    },
+    {
+      "pt": "Cebola",
+      "prompt_en": "onion"
+    },
+    {
+      "pt": "Cenoura",
+      "prompt_en": "carrot"
+    },
+    {
+      "pt": "Cereal",
+      "prompt_en": "cereal bowl"
+    },
+    {
+      "pt": "Cereja",
+      "prompt_en": "cherry"
+    },
+    {
+      "pt": "Cerveja",
+      "prompt_en": "beer mug"
+    },
+    {
+      "pt": "Chá",
+      "prompt_en": "cup of tea"
+    },
+    {
+      "pt": "Chiclete",
+      "prompt_en": "bubblegum"
+    },
+    {
+      "pt": "Chocolate",
+      "prompt_en": "chocolate bar"
+    },
+    {
+      "pt": "Churrasco",
+      "prompt_en": "barbecue skewer"
+    },
+    {
+      "pt": "Churros",
+      "prompt_en": "churros"
+    },
+    {
+      "pt": "Coco",
+      "prompt_en": "coconut"
+    },
+    {
+      "pt": "Couve",
+      "prompt_en": "kale"
+    },
+    {
+      "pt": "Coxinha",
+      "prompt_en": "brazilian coxinha"
+    },
+    {
+      "pt": "Crepe",
+      "prompt_en": "crepe"
+    },
+    {
+      "pt": "Croissant",
+      "prompt_en": "croissant"
+    },
+    {
+      "pt": "Empada",
+      "prompt_en": "small savory pie"
+    },
+    {
+      "pt": "Espaguete",
+      "prompt_en": "spaghetti"
+    },
+    {
+      "pt": "Farofa",
+      "prompt_en": "bowl of farofa"
+    },
+    {
+      "pt": "Feijão",
+      "prompt_en": "bowl of beans"
+    },
+    {
+      "pt": "Figo",
+      "prompt_en": "fig fruit"
+    },
+    {
+      "pt": "Frango",
+      "prompt_en": "roast chicken"
+    },
+    {
+      "pt": "Gelatina",
+      "prompt_en": "jello"
+    },
+    {
+      "pt": "Gelo",
+      "prompt_en": "ice cube"
+    },
+    {
+      "pt": "Goiaba",
+      "prompt_en": "guava"
+    },
+    {
+      "pt": "Hambúrguer",
+      "prompt_en": "hamburger"
+    },
+    {
+      "pt": "Iogurte",
+      "prompt_en": "yogurt cup"
+    },
+    {
+      "pt": "Kiwi",
+      "prompt_en": "kiwi fruit"
+    },
+    {
+      "pt": "Laranja",
+      "prompt_en": "orange fruit"
+    },
+    {
+      "pt": "Lasanha",
+      "prompt_en": "lasagna"
+    },
+    {
+      "pt": "Leite",
+      "prompt_en": "milk carton"
+    },
+    {
+      "pt": "Limão",
+      "prompt_en": "lemon"
+    },
+    {
+      "pt": "Linguiça",
+      "prompt_en": "sausage"
+    },
+    {
+      "pt": "Maçã",
+      "prompt_en": "red apple"
+    },
+    {
+      "pt": "Macarrão",
+      "prompt_en": "pasta plate"
+    },
+    {
+      "pt": "Mamão",
+      "prompt_en": "papaya"
+    },
+    {
+      "pt": "Manga",
+      "prompt_en": "mango"
+    },
+    {
+      "pt": "Manteiga",
+      "prompt_en": "butter stick"
+    },
+    {
+      "pt": "Maracujá",
+      "prompt_en": "passion fruit"
+    },
+    {
+      "pt": "Mel",
+      "prompt_en": "honey jar"
+    },
+    {
+      "pt": "Melancia",
+      "prompt_en": "watermelon"
+    },
+    {
+      "pt": "Melão",
+      "prompt_en": "melon"
+    },
+    {
+      "pt": "Milho",
+      "prompt_en": "corn on the cob"
+    },
+    {
+      "pt": "Morango",
+      "prompt_en": "strawberry"
+    },
+    {
+      "pt": "Mousse",
+      "prompt_en": "chocolate mousse"
+    },
+    {
+      "pt": "Noz",
+      "prompt_en": "walnut"
+    },
+    {
+      "pt": "Omelete",
+      "prompt_en": "omelette"
+    },
+    {
+      "pt": "Ovo",
+      "prompt_en": "egg"
+    },
+    {
+      "pt": "Paçoca",
+      "prompt_en": "peanut candy pacoca"
+    },
+    {
+      "pt": "Panqueca",
+      "prompt_en": "pancake"
+    },
+    {
+      "pt": "Pão",
+      "prompt_en": "bread loaf"
+    },
+    {
+      "pt": "Pastel",
+      "prompt_en": "fried pastel"
+    },
+    {
+      "pt": "Peixe",
+      "prompt_en": "cooked fish"
+    },
+    {
+      "pt": "Pepino",
+      "prompt_en": "cucumber"
+    },
+    {
+      "pt": "Pera",
+      "prompt_en": "pear"
+    },
+    {
+      "pt": "Pêssego",
+      "prompt_en": "peach"
+    },
+    {
+      "pt": "Picles",
+      "prompt_en": "pickle"
+    },
+    {
+      "pt": "Picolé",
+      "prompt_en": "popsicle"
+    },
+    {
+      "pt": "Pimenta",
+      "prompt_en": "chili pepper"
+    },
+    {
+      "pt": "Pipoca",
+      "prompt_en": "popcorn bucket"
+    },
+    {
+      "pt": "Pirulito",
+      "prompt_en": "lollipop"
+    },
+    {
+      "pt": "Pizza",
+      "prompt_en": "pizza slice"
+    },
+    {
+      "pt": "Pudim",
+      "prompt_en": "flan pudding"
+    },
+    {
+      "pt": "Queijo",
+      "prompt_en": "cheese wedge"
+    },
+    {
+      "pt": "Refrigerante",
+      "prompt_en": "soda can"
+    },
+    {
+      "pt": "Salada",
+      "prompt_en": "salad bowl"
+    },
+    {
+      "pt": "Sanduíche",
+      "prompt_en": "sandwich"
+    },
+    {
+      "pt": "Sopa",
+      "prompt_en": "soup bowl"
+    },
+    {
+      "pt": "Sorvete",
+      "prompt_en": "ice cream cone"
+    },
+    {
+      "pt": "Suco",
+      "prompt_en": "orange juice glass"
+    },
+    {
+      "pt": "Sushi",
+      "prompt_en": "sushi roll"
+    },
+    {
+      "pt": "Tomate",
+      "prompt_en": "tomato"
+    }
+  ],
+  "animais": [
+    {
+      "pt": "Abelha",
+      "prompt_en": "bee"
+    },
+    {
+      "pt": "Águia",
+      "prompt_en": "eagle"
+    },
+    {
+      "pt": "Alce",
+      "prompt_en": "moose"
+    },
+    {
+      "pt": "Andorinha",
+      "prompt_en": "swallow bird"
+    },
+    {
+      "pt": "Anta",
+      "prompt_en": "tapir"
+    },
+    {
+      "pt": "Aranha",
+      "prompt_en": "spider"
+    },
+    {
+      "pt": "Arara",
+      "prompt_en": "macaw parrot"
+    },
+    {
+      "pt": "Avestruz",
+      "prompt_en": "ostrich"
+    },
+    {
+      "pt": "Baleia",
+      "prompt_en": "whale"
+    },
+    {
+      "pt": "Barata",
+      "prompt_en": "cockroach"
+    },
+    {
+      "pt": "Besouro",
+      "prompt_en": "beetle"
+    },
+    {
+      "pt": "Bode",
+      "prompt_en": "goat"
+    },
+    {
+      "pt": "Boi",
+      "prompt_en": "ox"
+    },
+    {
+      "pt": "Borboleta",
+      "prompt_en": "butterfly"
+    },
+    {
+      "pt": "Boto",
+      "prompt_en": "pink river dolphin"
+    },
+    {
+      "pt": "Búfalo",
+      "prompt_en": "buffalo"
+    },
+    {
+      "pt": "Burro",
+      "prompt_en": "donkey"
+    },
+    {
+      "pt": "Cabra",
+      "prompt_en": "female goat"
+    },
+    {
+      "pt": "Cachorro",
+      "prompt_en": "dog"
+    },
+    {
+      "pt": "Camaleão",
+      "prompt_en": "chameleon"
+    },
+    {
+      "pt": "Camelo",
+      "prompt_en": "camel"
+    },
+    {
+      "pt": "Canguru",
+      "prompt_en": "kangaroo"
+    },
+    {
+      "pt": "Capivara",
+      "prompt_en": "capybara"
+    },
+    {
+      "pt": "Caracol",
+      "prompt_en": "snail"
+    },
+    {
+      "pt": "Caranguejo",
+      "prompt_en": "crab"
+    },
+    {
+      "pt": "Carneiro",
+      "prompt_en": "ram sheep"
+    },
+    {
+      "pt": "Castor",
+      "prompt_en": "beaver"
+    },
+    {
+      "pt": "Cavalo",
+      "prompt_en": "horse"
+    },
+    {
+      "pt": "Cavalo-marinho",
+      "prompt_en": "seahorse"
+    },
+    {
+      "pt": "Cegonha",
+      "prompt_en": "stork"
+    },
+    {
+      "pt": "Centopeia",
+      "prompt_en": "centipede"
+    },
+    {
+      "pt": "Cigarra",
+      "prompt_en": "cicada"
+    },
+    {
+      "pt": "Cisne",
+      "prompt_en": "swan"
+    },
+    {
+      "pt": "Cobra",
+      "prompt_en": "snake"
+    },
+    {
+      "pt": "Coelho",
+      "prompt_en": "rabbit"
+    },
+    {
+      "pt": "Coruja",
+      "prompt_en": "owl"
+    },
+    {
+      "pt": "Corvo",
+      "prompt_en": "crow"
+    },
+    {
+      "pt": "Crocodilo",
+      "prompt_en": "crocodile"
+    },
+    {
+      "pt": "Cupim",
+      "prompt_en": "termite"
+    },
+    {
+      "pt": "Elefante",
+      "prompt_en": "elephant"
+    },
+    {
+      "pt": "Ema",
+      "prompt_en": "rhea bird"
+    },
+    {
+      "pt": "Esquilo",
+      "prompt_en": "squirrel"
+    },
+    {
+      "pt": "Estrela-do-mar",
+      "prompt_en": "starfish"
+    },
+    {
+      "pt": "Falcão",
+      "prompt_en": "falcon"
+    },
+    {
+      "pt": "Flamingo",
+      "prompt_en": "flamingo"
+    },
+    {
+      "pt": "Foca",
+      "prompt_en": "seal"
+    },
+    {
+      "pt": "Formiga",
+      "prompt_en": "ant"
+    },
+    {
+      "pt": "Furão",
+      "prompt_en": "ferret"
+    },
+    {
+      "pt": "Gaivota",
+      "prompt_en": "seagull"
+    },
+    {
+      "pt": "Galo",
+      "prompt_en": "rooster"
+    },
+    {
+      "pt": "Gambá",
+      "prompt_en": "skunk"
+    },
+    {
+      "pt": "Ganso",
+      "prompt_en": "goose"
+    },
+    {
+      "pt": "Garça",
+      "prompt_en": "heron"
+    },
+    {
+      "pt": "Gato",
+      "prompt_en": "cat"
+    },
+    {
+      "pt": "Gavião",
+      "prompt_en": "hawk"
+    },
+    {
+      "pt": "Girafa",
+      "prompt_en": "giraffe"
+    },
+    {
+      "pt": "Golfinho",
+      "prompt_en": "dolphin"
+    },
+    {
+      "pt": "Gorila",
+      "prompt_en": "gorilla"
+    },
+    {
+      "pt": "Grilo",
+      "prompt_en": "cricket insect"
+    },
+    {
+      "pt": "Guaxinim",
+      "prompt_en": "raccoon"
+    },
+    {
+      "pt": "Hamster",
+      "prompt_en": "hamster"
+    },
+    {
+      "pt": "Hiena",
+      "prompt_en": "hyena"
+    },
+    {
+      "pt": "Hipopótamo",
+      "prompt_en": "hippopotamus"
+    },
+    {
+      "pt": "Iguana",
+      "prompt_en": "iguana"
+    },
+    {
+      "pt": "Jabuti",
+      "prompt_en": "tortoise"
+    },
+    {
+      "pt": "Jacaré",
+      "prompt_en": "alligator"
+    },
+    {
+      "pt": "Jaguar",
+      "prompt_en": "jaguar"
+    },
+    {
+      "pt": "Javali",
+      "prompt_en": "wild boar"
+    },
+    {
+      "pt": "Joaninha",
+      "prompt_en": "ladybug"
+    },
+    {
+      "pt": "Lagarta",
+      "prompt_en": "caterpillar"
+    },
+    {
+      "pt": "Lagartixa",
+      "prompt_en": "gecko"
+    },
+    {
+      "pt": "Lagarto",
+      "prompt_en": "lizard"
+    },
+    {
+      "pt": "Lagosta",
+      "prompt_en": "lobster"
+    },
+    {
+      "pt": "Leão",
+      "prompt_en": "lion"
+    },
+    {
+      "pt": "Lebre",
+      "prompt_en": "hare"
+    },
+    {
+      "pt": "Leopardo",
+      "prompt_en": "leopard"
+    },
+    {
+      "pt": "Lhama",
+      "prompt_en": "llama"
+    },
+    {
+      "pt": "Libélula",
+      "prompt_en": "dragonfly"
+    },
+    {
+      "pt": "Lobo",
+      "prompt_en": "wolf"
+    },
+    {
+      "pt": "Lontra",
+      "prompt_en": "otter"
+    },
+    {
+      "pt": "Lula",
+      "prompt_en": "squid"
+    },
+    {
+      "pt": "Macaco",
+      "prompt_en": "monkey"
+    },
+    {
+      "pt": "Mariposa",
+      "prompt_en": "moth"
+    },
+    {
+      "pt": "Minhoca",
+      "prompt_en": "earthworm"
+    },
+    {
+      "pt": "Morcego",
+      "prompt_en": "bat"
+    },
+    {
+      "pt": "Mosca",
+      "prompt_en": "housefly"
+    },
+    {
+      "pt": "Mosquito",
+      "prompt_en": "mosquito"
+    },
+    {
+      "pt": "Mula",
+      "prompt_en": "mule"
+    },
+    {
+      "pt": "Onça",
+      "prompt_en": "brazilian jaguar"
+    },
+    {
+      "pt": "Ornitorrinco",
+      "prompt_en": "platypus"
+    },
+    {
+      "pt": "Ovelha",
+      "prompt_en": "sheep"
+    },
+    {
+      "pt": "Panda",
+      "prompt_en": "panda"
+    },
+    {
+      "pt": "Papagaio",
+      "prompt_en": "parrot"
+    },
+    {
+      "pt": "Pato",
+      "prompt_en": "duck"
+    },
+    {
+      "pt": "Pavão",
+      "prompt_en": "peacock"
+    },
+    {
+      "pt": "Pinguim",
+      "prompt_en": "penguin"
+    },
+    {
+      "pt": "Polvo",
+      "prompt_en": "octopus"
+    },
+    {
+      "pt": "Porco",
+      "prompt_en": "pig"
+    },
+    {
+      "pt": "Raposa",
+      "prompt_en": "fox"
+    },
+    {
+      "pt": "Rato",
+      "prompt_en": "mouse"
+    }
+  ],
+  "lugares": [
+    {
+      "pt": "Academia",
+      "prompt_en": "gym"
+    },
+    {
+      "pt": "Aeroporto",
+      "prompt_en": "airport"
+    },
+    {
+      "pt": "Arco-íris",
+      "prompt_en": "rainbow"
+    },
+    {
+      "pt": "Árvore",
+      "prompt_en": "tree"
+    },
+    {
+      "pt": "Banco",
+      "prompt_en": "bank building"
+    },
+    {
+      "pt": "Biblioteca",
+      "prompt_en": "library"
+    },
+    {
+      "pt": "Cachoeira",
+      "prompt_en": "waterfall"
+    },
+    {
+      "pt": "Cacto",
+      "prompt_en": "cactus"
+    },
+    {
+      "pt": "Campo",
+      "prompt_en": "green field"
+    },
+    {
+      "pt": "Casa",
+      "prompt_en": "house"
+    },
+    {
+      "pt": "Castelo",
+      "prompt_en": "castle"
+    },
+    {
+      "pt": "Caverna",
+      "prompt_en": "cave"
+    },
+    {
+      "pt": "Cemitério",
+      "prompt_en": "cemetery"
+    },
+    {
+      "pt": "Céu",
+      "prompt_en": "sky"
+    },
+    {
+      "pt": "Chuva",
+      "prompt_en": "rain"
+    },
+    {
+      "pt": "Cinema",
+      "prompt_en": "movie theater"
+    },
+    {
+      "pt": "Circo",
+      "prompt_en": "circus tent"
+    },
+    {
+      "pt": "Deserto",
+      "prompt_en": "desert"
+    },
+    {
+      "pt": "Escola",
+      "prompt_en": "school building"
+    },
+    {
+      "pt": "Estádio",
+      "prompt_en": "soccer stadium"
+    },
+    {
+      "pt": "Estrela",
+      "prompt_en": "star"
+    },
+    {
+      "pt": "Farmácia",
+      "prompt_en": "pharmacy"
+    },
+    {
+      "pt": "Fazenda",
+      "prompt_en": "farm"
+    },
+    {
+      "pt": "Flor",
+      "prompt_en": "flower"
+    },
+    {
+      "pt": "Floresta",
+      "prompt_en": "forest"
+    },
+    {
+      "pt": "Fogo",
+      "prompt_en": "fire"
+    },
+    {
+      "pt": "Fogueira",
+      "prompt_en": "campfire"
+    },
+    {
+      "pt": "Hospital",
+      "prompt_en": "hospital"
+    },
+    {
+      "pt": "Hotel",
+      "prompt_en": "hotel"
+    },
+    {
+      "pt": "Igreja",
+      "prompt_en": "church"
+    },
+    {
+      "pt": "Ilha",
+      "prompt_en": "island"
+    },
+    {
+      "pt": "Jardim",
+      "prompt_en": "garden"
+    },
+    {
+      "pt": "Lago",
+      "prompt_en": "lake"
+    },
+    {
+      "pt": "Lua",
+      "prompt_en": "moon"
+    },
+    {
+      "pt": "Mar",
+      "prompt_en": "ocean waves"
+    },
+    {
+      "pt": "Montanha",
+      "prompt_en": "mountain"
+    },
+    {
+      "pt": "Neve",
+      "prompt_en": "snow"
+    },
+    {
+      "pt": "Nuvem",
+      "prompt_en": "cloud"
+    },
+    {
+      "pt": "Padaria",
+      "prompt_en": "bakery"
+    },
+    {
+      "pt": "Palmeira",
+      "prompt_en": "palm tree"
+    },
+    {
+      "pt": "Parque",
+      "prompt_en": "park"
+    },
+    {
+      "pt": "Piscina",
+      "prompt_en": "swimming pool"
+    },
+    {
+      "pt": "Planeta",
+      "prompt_en": "planet"
+    },
+    {
+      "pt": "Ponte",
+      "prompt_en": "bridge"
+    },
+    {
+      "pt": "Praia",
+      "prompt_en": "beach"
+    },
+    {
+      "pt": "Prédio",
+      "prompt_en": "building"
+    },
+    {
+      "pt": "Rio",
+      "prompt_en": "river"
+    },
+    {
+      "pt": "Sol",
+      "prompt_en": "sun"
+    },
+    {
+      "pt": "Supermercado",
+      "prompt_en": "supermarket"
+    },
+    {
+      "pt": "Vulcão",
+      "prompt_en": "volcano"
+    }
+  ],
+  "profissoes": [
+    {
+      "pt": "Advogado",
+      "prompt_en": "lawyer"
+    },
+    {
+      "pt": "Agricultor",
+      "prompt_en": "farmer"
+    },
+    {
+      "pt": "Arquiteto",
+      "prompt_en": "architect"
+    },
+    {
+      "pt": "Astronauta",
+      "prompt_en": "astronaut"
+    },
+    {
+      "pt": "Ator",
+      "prompt_en": "actor"
+    },
+    {
+      "pt": "Bailarina",
+      "prompt_en": "ballerina"
+    },
+    {
+      "pt": "Barbeiro",
+      "prompt_en": "barber"
+    },
+    {
+      "pt": "Bombeiro",
+      "prompt_en": "firefighter"
+    },
+    {
+      "pt": "Cabeleireiro",
+      "prompt_en": "hairdresser"
+    },
+    {
+      "pt": "Cantor",
+      "prompt_en": "singer"
+    },
+    {
+      "pt": "Carpinteiro",
+      "prompt_en": "carpenter"
+    },
+    {
+      "pt": "Carteiro",
+      "prompt_en": "mailman"
+    },
+    {
+      "pt": "Cientista",
+      "prompt_en": "scientist"
+    },
+    {
+      "pt": "Costureira",
+      "prompt_en": "seamstress"
+    },
+    {
+      "pt": "Cozinheiro",
+      "prompt_en": "chef"
+    },
+    {
+      "pt": "Dentista",
+      "prompt_en": "dentist"
+    },
+    {
+      "pt": "Detetive",
+      "prompt_en": "detective"
+    },
+    {
+      "pt": "Eletricista",
+      "prompt_en": "electrician"
+    },
+    {
+      "pt": "Encanador",
+      "prompt_en": "plumber"
+    },
+    {
+      "pt": "Enfermeiro",
+      "prompt_en": "nurse"
+    },
+    {
+      "pt": "Engenheiro",
+      "prompt_en": "engineer"
+    },
+    {
+      "pt": "Escritor",
+      "prompt_en": "writer"
+    },
+    {
+      "pt": "Fotógrafo",
+      "prompt_en": "photographer"
+    },
+    {
+      "pt": "Garçom",
+      "prompt_en": "waiter"
+    },
+    {
+      "pt": "Gari",
+      "prompt_en": "street sweeper"
+    },
+    {
+      "pt": "Jardineiro",
+      "prompt_en": "gardener"
+    },
+    {
+      "pt": "Jornalista",
+      "prompt_en": "journalist"
+    },
+    {
+      "pt": "Juiz",
+      "prompt_en": "judge"
+    },
+    {
+      "pt": "Lenhador",
+      "prompt_en": "lumberjack"
+    },
+    {
+      "pt": "Mágico",
+      "prompt_en": "magician"
+    },
+    {
+      "pt": "Mecânico",
+      "prompt_en": "mechanic"
+    },
+    {
+      "pt": "Médico",
+      "prompt_en": "doctor"
+    },
+    {
+      "pt": "Mergulhador",
+      "prompt_en": "scuba diver"
+    },
+    {
+      "pt": "Motorista",
+      "prompt_en": "bus driver"
+    },
+    {
+      "pt": "Músico",
+      "prompt_en": "musician"
+    },
+    {
+      "pt": "Padeiro",
+      "prompt_en": "baker"
+    },
+    {
+      "pt": "Palhaço",
+      "prompt_en": "clown"
+    },
+    {
+      "pt": "Pedreiro",
+      "prompt_en": "bricklayer"
+    },
+    {
+      "pt": "Pescador",
+      "prompt_en": "fisherman"
+    },
+    {
+      "pt": "Piloto",
+      "prompt_en": "airplane pilot"
+    },
+    {
+      "pt": "Pintor",
+      "prompt_en": "painter"
+    },
+    {
+      "pt": "Pirata",
+      "prompt_en": "pirate"
+    },
+    {
+      "pt": "Policial",
+      "prompt_en": "police officer"
+    },
+    {
+      "pt": "Professor",
+      "prompt_en": "teacher"
+    },
+    {
+      "pt": "Programador",
+      "prompt_en": "computer programmer"
+    },
+    {
+      "pt": "Rei",
+      "prompt_en": "king"
+    },
+    {
+      "pt": "Salva-vidas",
+      "prompt_en": "lifeguard"
+    },
+    {
+      "pt": "Soldado",
+      "prompt_en": "soldier"
+    },
+    {
+      "pt": "Taxista",
+      "prompt_en": "taxi driver"
+    },
+    {
+      "pt": "Veterinário",
+      "prompt_en": "veterinarian"
+    }
+  ],
+  "transportes": [
+    {
+      "pt": "Ambulância",
+      "prompt_en": "ambulance"
+    },
+    {
+      "pt": "Avião",
+      "prompt_en": "airplane"
+    },
+    {
+      "pt": "Balão de ar quente",
+      "prompt_en": "hot air balloon"
+    },
+    {
+      "pt": "Balsa",
+      "prompt_en": "ferry boat"
+    },
+    {
+      "pt": "Barco",
+      "prompt_en": "boat"
+    },
+    {
+      "pt": "Bonde",
+      "prompt_en": "tram"
+    },
+    {
+      "pt": "Caminhão",
+      "prompt_en": "truck"
+    },
+    {
+      "pt": "Canoa",
+      "prompt_en": "canoe"
+    },
+    {
+      "pt": "Caravela",
+      "prompt_en": "caravel ship"
+    },
+    {
+      "pt": "Carro",
+      "prompt_en": "car"
+    },
+    {
+      "pt": "Carroça",
+      "prompt_en": "wooden cart"
+    },
+    {
+      "pt": "Charrete",
+      "prompt_en": "horse carriage"
+    },
+    {
+      "pt": "Elevador",
+      "prompt_en": "elevator"
+    },
+    {
+      "pt": "Helicóptero",
+      "prompt_en": "helicopter"
+    },
+    {
+      "pt": "Iate",
+      "prompt_en": "yacht"
+    },
+    {
+      "pt": "Jangada",
+      "prompt_en": "raft"
+    },
+    {
+      "pt": "Jato",
+      "prompt_en": "jet plane"
+    },
+    {
+      "pt": "Jipe",
+      "prompt_en": "jeep"
+    },
+    {
+      "pt": "Metrô",
+      "prompt_en": "subway train"
+    },
+    {
+      "pt": "Moto",
+      "prompt_en": "motorcycle"
+    },
+    {
+      "pt": "Navio",
+      "prompt_en": "cruise ship"
+    },
+    {
+      "pt": "Ônibus",
+      "prompt_en": "bus"
+    },
+    {
+      "pt": "Patinete",
+      "prompt_en": "scooter"
+    },
+    {
+      "pt": "Skate",
+      "prompt_en": "skateboard"
+    },
+    {
+      "pt": "Submarino",
+      "prompt_en": "submarine"
+    },
+    {
+      "pt": "Táxi",
+      "prompt_en": "taxi"
+    },
+    {
+      "pt": "Trator",
+      "prompt_en": "tractor"
+    },
+    {
+      "pt": "Trem",
+      "prompt_en": "train"
+    },
+    {
+      "pt": "Triciclo",
+      "prompt_en": "tricycle"
+    },
+    {
+      "pt": "Van",
+      "prompt_en": "van"
+    }
+  ]
+}

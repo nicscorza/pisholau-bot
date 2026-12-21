@@ -16,6 +16,19 @@ export function normalizeText(str) {
     .trim();
 }
 
+/** Cria o slug usado nos nomes dos desenhos do Gartic. */
+export function slugifyAnswer(answer) {
+  return String(answer ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
 /** Forma normalizada sem nenhum espaço: 'guarda chuva' e 'guardachuva' ficam iguais. */
 export const compact = (str) => normalizeText(str).replace(/\s/g, '');
 

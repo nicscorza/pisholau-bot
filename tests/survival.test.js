@@ -3,21 +3,26 @@ process.env.GARTIC_TIME_SCALE = '0.02'; // rodada = 1,2s · intervalo = 60ms · 
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 
 const { createDatabase } = await import('../src/db/database.js');
 const { GameManager } = await import('../src/core/gameManager.js');
 const { createRouter } = await import('../src/core/router.js');
 const { games } = await import('../src/games/index.js');
+const { loadWords } = await import('../src/games/gartic/index.js');
 
-function setup(group) {
+function setup(group, { cooldownMs = 0, sendImage } = {}) {
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
-  const router = createRouter({ games, gameManager, db, prefix: '!', cooldownMs: 0 });
+  const router = createRouter({ games, gameManager, db, prefix: '!', cooldownMs });
   const sent = [];
   const reactions = [];
   const transport = {
     sendText: async (_j, text) => (sent.push(text), true),
-    sendImage: async (_j, _p, caption) => void sent.push(`[img] ${caption}`),
+    sendImage: async (_j, _p, caption) => {
+      sent.push(`[img] ${caption}`);
+      return sendImage?.();
+    },
     react: async (_j, _k, emoji) => (reactions.push(emoji), true),
   };
   let id = 0;
@@ -47,6 +52,23 @@ function setup(group) {
   return { db, gameManager, sent, reactions, say, waitFor, round, readyRound };
 }
 
+test('carrega as seis categorias usando pt e imagens existentes por slug', () => {
+  const words = loadWords();
+  const expected = ['objetos', 'comidas', 'animais', 'lugares', 'profissoes', 'transportes'];
+  assert.deepEqual([...new Set(words.map(({ categoria }) => categoria))].sort(), expected.sort());
+  assert.ok(words.every(({ resposta, imagem }) => resposta && existsAsset(imagem)));
+  assert.ok(words.some(({ resposta, categoria, imagem }) =>
+    categoria === 'objetos' && resposta === 'Âncora' && imagem === 'desenhos/objetos/ancora.jpg'));
+});
+
+test('rodadas com menos de 15 segundos não agendam avisos de tempo', async () => {
+  const t = setup('g-short-round@g.us');
+  await t.say('ana', '!gartic');
+  const round = await t.readyRound();
+  assert.deepEqual(round.warningTimers, []);
+  await t.say('ana', '!parar', { admin: true });
+});
+
 test('dois acertos simultâneos pontuam uma vez e avançam uma rodada', async () => {
   const t = setup('g1@g.us');
   await t.say('ana', '!gartic');
@@ -57,6 +79,37 @@ test('dois acertos simultâneos pontuam uma vez e avançam uma rodada', async ()
   const r2 = await t.readyRound(r1.id); // exatamente uma próxima rodada
   assert.equal(r2.id, r1.id + 1);
   assert.notEqual(r2.entry.id, r1.entry.id);
+  await t.say('ana', '!parar', { admin: true });
+});
+
+test('acerto que chega enquanto o envio da imagem termina não é descartado', async () => {
+  let releaseImage;
+  const imageDelivery = new Promise((resolve) => {
+    releaseImage = resolve;
+  });
+  const t = setup('g7@g.us', { sendImage: () => imageDelivery });
+  const start = t.say('ana', '!gartic');
+  await t.waitFor(() => t.sent.some((message) => message.startsWith('[img]')));
+
+  const round = t.round();
+  assert.equal(round.ready, true);
+  await t.say('bia', round.entry.resposta);
+  assert.equal(t.db.getRanking('g7@g.us', 'gartic')[0].user_name, 'bia');
+
+  releaseImage(true);
+  await start;
+  await t.readyRound(round.id);
+  await t.say('ana', '!parar', { admin: true });
+});
+
+test('palpite correto não é bloqueado pelo cooldown de outro comando', async () => {
+  const t = setup('g8@g.us', { cooldownMs: 60_000 });
+  await t.say('ana', '!gartic');
+  const round = await t.readyRound();
+  await t.say('bia', '!ajuda');
+  await t.say('bia', round.entry.resposta);
+
+  assert.equal(t.db.getRanking('g8@g.us', 'gartic')[0].user_name, 'bia');
   await t.say('ana', '!parar', { admin: true });
 });
 
@@ -136,17 +189,13 @@ test('tempo esgotado encerra a partida, revela a resposta e salva o recorde', as
   assert.ok(t.sent.some((s) => s.includes('NOVO RECORDE')));
 });
 
-test('banco acabou: embaralha e continua sem repetir dentro do ciclo', async () => {
+test('banco acabou: reseta o histórico e continua', async () => {
   const t = setup('g5@g.us');
   await t.say('ana', '!gartic');
-  const seen = [];
-  let r = await t.readyRound();
-  for (let i = 0; i < 13; i++) { // 12 desenhos + 1 -> força o reset
-    seen.push(r.entry.id);
-    await t.say('ana', r.entry.resposta);
-    if (i < 12) r = await t.readyRound(r.id);
-  }
-  assert.equal(new Set(seen.slice(0, 12)).size, 12); // sem repetição no primeiro ciclo
+  const r = await t.readyRound();
+  for (const { resposta } of loadWords()) t.gameManager.get('g5@g.us').data.usedIds.add(resposta);
+  await t.say('ana', r.entry.resposta);
+  await t.readyRound(r.id);
   assert.ok(t.sent.some((s) => s.includes('Embaralhando')));
   await t.say('ana', '!parar', { admin: true });
 });
@@ -161,3 +210,7 @@ test('recordes no banco: são separados por jogo e só sobem', () => {
   assert.equal(db.saveMatchResult('vazio', 'gartic', 0).newRoundsRecord, false);
   assert.equal(db.getRecord('vazio', 'gartic'), null);
 });
+
+function existsAsset(image) {
+  return existsSync(new URL(`../assets/gartic/${image}`, import.meta.url));
+}

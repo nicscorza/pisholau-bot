@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { log, errMsg } from '../../core/logger.js';
 import { sleep, jidToNumber, formatRanking, plural } from '../../core/utils.js';
-import { classifyGuess, buildMask, pickRevealIndexes, countLetters } from './utils.js';
+import { classifyGuess, buildMask, pickRevealIndexes, countLetters, slugifyAnswer } from './utils.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets/gartic');
 
@@ -33,17 +33,32 @@ const EMOJI = { near: '🔥', correct: '🎉' };
 
 // ---- Banco de palavras ----
 let wordsCache = null;
-function loadWords() {
+const CATEGORIES = new Set(['objetos', 'comidas', 'animais', 'lugares', 'profissoes', 'transportes']);
+
+export function loadWords() {
   if (wordsCache) return wordsCache;
   const raw = JSON.parse(readFileSync(path.join(ASSETS_DIR, 'palavras.json'), 'utf8'));
-  const valid = raw.filter((w) => {
-    const ok = w?.id && w.imagem && w.resposta;
-    if (!ok) log.warn(`palavras.json: entrada inválida ignorada (${JSON.stringify(w)?.slice(0, 80)})`);
-    return ok;
-  });
-  if (!valid.length) throw new Error('palavras.json não tem nenhuma entrada válida');
-  const missing = valid.filter((w) => !existsSync(path.join(ASSETS_DIR, w.imagem))).length;
-  if (missing) log.warn(`${missing} imagem(ns) de palavras.json não existem em assets/gartic/`);
+  const valid = [];
+  let missing = 0;
+  for (const [categoria, entries] of Object.entries(raw)) {
+    if (!CATEGORIES.has(categoria) || !Array.isArray(entries)) continue;
+    for (const word of entries) {
+      const resposta = typeof word?.pt === 'string' ? word.pt.trim() : '';
+      const slug = slugifyAnswer(resposta);
+      if (!resposta || !slug) {
+        log.warn(`palavras.json: entrada inválida ignorada (${JSON.stringify(word)?.slice(0, 80)})`);
+        continue;
+      }
+      const imagem = path.join('desenhos', categoria, `${slug}.jpg`);
+      if (!existsSync(path.join(ASSETS_DIR, imagem))) {
+        missing++;
+        continue;
+      }
+      valid.push({ id: `${categoria}/${slug}`, imagem, resposta, categoria });
+    }
+  }
+  if (missing) log.warn(`${missing} imagem(ns) de palavras.json não existem em assets/gartic/ e foram ignoradas`);
+  if (!valid.length) throw new Error('palavras.json não tem nenhuma entrada válida com imagem');
   log.info(`Gartic: ${valid.length} desenhos carregados`);
   return (wordsCache = valid);
 }
@@ -98,6 +113,23 @@ function scheduleNextRound(ctx, session) {
   }, NEXT_ROUND_DELAY_MS);
 }
 
+function clearRoundTimers(session, round) {
+  session.clearTimer(round.timer);
+  for (const timer of round.warningTimers) session.clearTimer(timer);
+}
+
+function scheduleRoundWarnings(ctx, session, round) {
+  for (const seconds of [30, 15]) {
+    const warningMs = seconds * 1_000;
+    if (ROUND_MS <= warningMs) continue;
+    const timer = session.setTimeout(() => {
+      if (session.ended || round.closed || session.data.round !== round) return;
+      return say(ctx, `⏳ Faltam ${seconds} segundos!`);
+    }, ROUND_MS - warningMs);
+    round.warningTimers.push(timer);
+  }
+}
+
 async function startRound(ctx, session) {
   if (session.ended) return;
   const m = session.data;
@@ -113,6 +145,7 @@ async function startRound(ctx, session) {
     nearCooldown: new Map(),
     nearCount: 0,
     timer: null,
+    warningTimers: [],
   };
   m.round = round;
 
@@ -126,6 +159,9 @@ async function startRound(ctx, session) {
     `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
     `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem a resposta no chat!`;
 
+  // Aceita palpites assim que o envio começa: a mensagem de resposta pode chegar antes
+  // de sendImage resolver, embora a imagem já tenha sido publicada no grupo.
+  round.ready = true;
   try {
     const sent = await ctx.transport.sendImage(session.groupJid, path.join(ASSETS_DIR, entry.imagem), caption);
     if (sent === false) throw new Error('transporte não conseguiu enviar a imagem');
@@ -136,8 +172,8 @@ async function startRound(ctx, session) {
   }
   if (session.ended || round.closed || m.round !== round) return; // !parar/fim enquanto a imagem subia
 
-  round.ready = true;
   round.timer = session.setTimeout(() => onRoundTimeout(ctx, session, round), ROUND_MS);
+  scheduleRoundWarnings(ctx, session, round);
   log.info(`[${session.groupJid}] Gartic: rodada ${round.id} -> "${entry.id}"`);
 }
 
@@ -155,7 +191,7 @@ async function finishMatch(ctx, session, reason) {
   if (round) {
     // síncrono, antes de qualquer await: palpites/comandos/timers tardios são ignorados
     round.closed = true;
-    session.clearTimer(round.timer);
+    clearRoundTimers(session, round);
   }
 
   const header = {
@@ -254,7 +290,7 @@ async function onCommand(ctx, cmd, session) {
     }
     // Fecha a rodada de forma síncrona: impede acerto/timeout/outro pulo ao mesmo tempo.
     round.closed = true;
-    session.clearTimer(round.timer);
+    clearRoundTimers(session, round);
     if (!usedConsumable) m.skipsLeft--;
     await say(
       ctx,
@@ -289,7 +325,7 @@ async function onMessage(ctx, session) {
   // Tudo até o primeiro `await` é síncrono: round.closed funciona como trava. Dois acertos
   // simultâneos só geram uma recompensa e só agendam UMA próxima rodada.
   round.closed = true;
-  session.clearTimer(round.timer);
+  clearRoundTimers(session, round);
 
   const coins = COINS_PER_CORRECT;
   const number = jidToNumber(ctx.senderJid);

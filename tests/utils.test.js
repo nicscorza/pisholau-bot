@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getLevelProgress, getLevelTitle } from '../src/core/utils.js';
-import { normalizeText, classifyGuess, levenshtein, buildMask } from '../src/games/gartic/utils.js';
+import { normalizeText, classifyGuess, levenshtein, buildMask, slugifyAnswer } from '../src/games/gartic/utils.js';
 
 test('getLevelProgress calcula nível, XP parcial, percentual e barra de dez blocos', () => {
   assert.deepEqual(getLevelProgress(0), {
@@ -37,6 +37,12 @@ test('normalizeText: minúsculas, acentos, cedilha, espaços e pontuação', () 
   assert.equal(normalizeText('Avião!!'), 'aviao');
   assert.equal(normalizeText('Guarda-Chuva'), 'guarda chuva');
   assert.equal(normalizeText('ÓCULOS'), 'oculos');
+});
+
+test('slugifyAnswer gera nome de arquivo sem acentos nem caracteres especiais', () => {
+  assert.equal(slugifyAnswer('Âncora'), 'ancora');
+  assert.equal(slugifyAnswer(' Balão de Ar Quente! '), 'balao-de-ar-quente');
+  assert.equal(slugifyAnswer('Cavalo-marinho'), 'cavalo-marinho');
 });
 
 test('classifyGuess: acerto exato (com variações de acento/caixa/espaço)', () => {
