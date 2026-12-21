@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createMessageRetryCounterCache,
+  createSentMessageStore,
   createWhatsAppTransport,
 } from '../src/core/connection.js';
 
@@ -63,6 +64,7 @@ test('transporte absorve bad-request sem retry nem rejeição', async () => {
 
 test('transporte envia figurinha como mídia sticker do Baileys', async () => {
   const sticker = Buffer.from('webp');
+  const sound = Buffer.from('audio');
   let sentMessage;
   const transport = createWhatsAppTransport(() => ({
     async sendMessage(_jid, message) {
@@ -70,22 +72,30 @@ test('transporte envia figurinha como mídia sticker do Baileys', async () => {
     },
   }));
 
-  assert.equal(await transport.sendSticker('group', sticker), true);
-  assert.deepEqual(sentMessage, { sticker });
+  assert.equal(await transport.sendSticker('group', sticker, sound), true);
+  assert.deepEqual(sentMessage, { sticker, sound });
 });
 
-test('transporte aguarda a reconexão em erros 428/1006 antes de repetir', async () => {
+test('cache de mensagens só devolve conteúdo quando fromMe corresponde à chave', () => {
+  const store = createSentMessageStore();
+  const message = { text: 'sent' };
+  store.remember({ key: { id: 'id', fromMe: true }, message });
+
+  assert.equal(store.get({ id: 'id', fromMe: true }), message);
+  assert.equal(store.get({ id: 'id', fromMe: false }), undefined);
+});
+
+test('transporte espera o evento de reconexão antes de repetir erro Connection Closed', async () => {
   let connected = true;
   let attempts = 0;
+  let waitCalls = 0;
+  let resolveConnection;
   const transport = createWhatsAppTransport(
     () => ({
       async sendMessage() {
         attempts++;
         if (attempts === 1) {
           connected = false;
-          setTimeout(() => {
-            connected = true;
-          }, 50);
           const error = new Error('Connection Closed');
           error.code = 1006;
           error.output = { statusCode: 428 };
@@ -95,8 +105,44 @@ test('transporte aguarda a reconexão em erros 428/1006 antes de repetir', async
       },
     }),
     () => connected,
+    null,
+    (timeoutMs) => {
+      waitCalls++;
+      assert.ok(timeoutMs > 0 && timeoutMs <= 20_000);
+      return new Promise((resolve) => {
+        resolveConnection = () => {
+          connected = true;
+          resolve(true);
+        };
+      });
+    },
   );
 
-  assert.equal(await transport.sendText('group', 'hello'), true);
+  const sending = transport.sendText('group', 'hello');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(attempts, 1);
+  assert.equal(waitCalls, 1);
+  resolveConnection();
+  assert.equal(await sending, true);
   assert.equal(attempts, 2);
+});
+
+test('transporte não repete envio se a reconexão não acontecer no prazo', async () => {
+  let attempts = 0;
+  const transport = createWhatsAppTransport(
+    () => ({
+      async sendMessage() {
+        attempts++;
+        const error = new Error('Connection Closed');
+        error.output = { statusCode: 408 };
+        throw error;
+      },
+    }),
+    () => false,
+    null,
+    async () => false,
+  );
+
+  assert.equal(await transport.sendText('group', 'hello'), false);
+  assert.equal(attempts, 1);
 });

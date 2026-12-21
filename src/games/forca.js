@@ -114,6 +114,7 @@ function enqueue(state, play) {
 
 function resetInactivityTimers(ctx, session, state) {
   startInactivityTimers(session, state, {
+    ctx,
     onWarning: () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite na Forca!'),
     onTimeout: () => sayOwner(
       ctx,

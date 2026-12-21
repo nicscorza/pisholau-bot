@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { log, errMsg } from '../core/logger.js';
 import { formatMention } from '../core/utils.js';
+import { setConnectionAwareTimeout } from './shared/connectionTimeout.js';
 
 const DATA_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/questions.json');
 const QUESTIONS = JSON.parse(fs.readFileSync(DATA_PATH, 'utf8'));
@@ -132,7 +133,13 @@ function renderQuestion(state, header = '') {
 
 function scheduleTimer(ctx, session, state) {
   removeTimer(session, state);
-  state.timer = session.setTimeout(() => timeoutQuestion(ctx, session), QUESTION_MS);
+  state.timer = setConnectionAwareTimeout(
+    ctx,
+    session,
+    () => timeoutQuestion(ctx, session),
+    QUESTION_MS,
+    (timer) => { state.timer = timer; },
+  );
 }
 
 async function timeoutQuestion(ctx, session) {

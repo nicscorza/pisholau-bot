@@ -58,6 +58,19 @@ As configurações de jogos também são independentes por grupo e podem ser alt
 
 Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`) e `milhao`. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira.
 
+### Figurinhas
+
+- `!fig`, `!s` e `!sticker` criam uma figurinha a partir de uma imagem ou vídeo anexado ou respondido.
+- `!figsom` cria uma figurinha animada de vídeo com som. O áudio é entregue como Opus mono, 48 kHz e 32 kb/s.
+- O enquadramento padrão é `crop` (ou `cortar`): centraliza e corta para uma figurinha quadrada de 512×512.
+- `inteiro` (ou `pad`) mantém toda a mídia em uma tela 512×512 com fundo transparente de verdade (`rgba`, `0x00000000`).
+- `esticar` (ou `fill`) estica a mídia para preencher 512×512.
+- Exemplos: `!fig inteiro`, `!fig esticar`, `!sticker crop`, `!figsom pad`.
+- Vídeos e animações são limitados automaticamente aos primeiros 10 segundos.
+- A saída usa até 12 perfis adaptativos de FPS/qualidade e escala até caber no limite de 500 KiB.
+- As figurinhas recebem metadados EXIF de pacote e autor com `node-webpmux`.
+- `!renomear` e `!rename` alteram esses metadados em uma figurinha respondida: `!renomear Pacote | Autor`.
+
 Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Cada vitória em um jogo individual concede `10 moedas` e `10 XP`; cada acerto em Gartic ou Bandeiras concede `1 moeda` e `1 XP`. Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. A cada `50 XP`, o jogador sobe um nível; `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual.
 
 O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adicionando os campos de moedas, fichas, daily, XP e perfil sem zerar dados. Também migra `group_settings` para incluir as configurações por grupo e, se o banco tiver perfis antigos separados por grupo, junta-os em um perfil por jogador. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
@@ -76,7 +89,17 @@ Consulte `!ajuda` no chat para ver as instruções atualizadas.
 ## Pré-requisitos
 
 - Node.js 20 ou superior e npm.
+- `@whiskeysockets/baileys` 7.2.4 ou superior.
+- Ferramentas de sistema: `ffmpeg` e `ffprobe`, usadas para vídeos, animações e áudio.
+- Pacotes Node: `sharp` para imagens WebP, `node-webpmux` para metadados EXIF das figurinhas.
 - Uma conta do WhatsApp para conectar o bot. Na primeira execução, será necessário parear pelo QR Code.
+
+Exemplo em Debian/Ubuntu:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ffmpeg
+```
 
 ## Instalação e configuração
 
@@ -119,6 +142,14 @@ npm run mock
 ```
 
 No modo mock, comece uma partida com um comando como `!gartic`. `/user Nome` troca o jogador, `/admin` alterna o status de administrador, `/resposta` mostra a resposta para depuração e `/sair` encerra o mock.
+
+## Testes
+
+Execute a suíte automatizada:
+
+```bash
+npm test
+```
 
 ## Unificação de perfis (`@lid` e número)
 

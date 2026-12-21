@@ -12,6 +12,7 @@ import countries from './bandeiraData.js';
 import { matchRankingRows, registerCorrect, sendFinalSummary } from './shared/survival.js';
 import { log, errMsg } from '../core/logger.js';
 import { sleep, formatRanking, plural } from '../core/utils.js';
+import { setConnectionAwareTimeout } from './shared/connectionTimeout.js';
 import { classifyGuess, compact, normalizeText, buildMask, pickRevealIndexes, countLetters } from './gartic/utils.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/bandeiras');
@@ -169,7 +170,13 @@ async function startRound(ctx, session) {
   }
   if (session.ended || round.closed || m.round !== round) return; // !parar ou acerto enquanto a imagem subia
 
-  round.timer = session.setTimeout(() => onRoundTimeout(ctx, session, round), ROUND_MS);
+  round.timer = setConnectionAwareTimeout(
+    ctx,
+    session,
+    () => onRoundTimeout(ctx, session, round),
+    ROUND_MS,
+    (timer) => { round.timer = timer; },
+  );
   log.info(`[${session.groupJid}] Bandeira: rodada ${round.id} -> "${round.entry.code}"`);
 }
 

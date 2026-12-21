@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { log, errMsg } from './logger.js';
 
 const CONNECTED_RETRY_DELAY_MS = 2_500;
-const CONNECTION_RETRY_TIMEOUT_MS = 7_000;
+const CONNECTION_RETRY_TIMEOUT_MS = 20_000;
 const CONNECTION_POLL_INTERVAL_MS = 200;
 const MESSAGE_RETRY_CACHE_TTL_MS = 60 * 60 * 1_000;
 const MESSAGE_RETRY_CACHE_MAX_ENTRIES = 10_000;
@@ -31,9 +31,14 @@ export function createSentMessageStore(maxEntries = SENT_MESSAGE_CACHE_MAX_ENTRI
     remember(sent) {
       if (!sent?.key?.id || !sent.message) return;
       if (messages.size >= maxEntries) messages.delete(messages.keys().next().value);
-      messages.set(sent.key.id, sent.message);
+      messages.set(sent.key.id, { fromMe: sent.key.fromMe, message: sent.message });
     },
-    get: (id) => messages.get(id),
+    get(key) {
+      const id = typeof key === 'string' ? key : key?.id;
+      const entry = messages.get(id);
+      if (key && typeof key === 'object' && entry?.fromMe !== key.fromMe) return undefined;
+      return entry?.message;
+    },
   };
 }
 
@@ -141,17 +146,20 @@ function isTemporarySendError(error) {
     || /timed?\s*out|timeout|connection\s+(?:closed|reset|lost)|socket\s+(?:closed|hang up)|\b(?:408|428|1006)\b/i.test(message);
 }
 
-async function waitBeforeRetry(isConnected) {
+async function waitBeforeRetry(isConnected, waitForConnection) {
   const deadline = Date.now() + CONNECTION_RETRY_TIMEOUT_MS;
   if (isConnected()) {
     await new Promise((resolve) => setTimeout(resolve, CONNECTED_RETRY_DELAY_MS));
   }
+  if (isConnected()) return true;
+  if (waitForConnection) return waitForConnection(Math.max(0, deadline - Date.now()));
   while (!isConnected() && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, CONNECTION_POLL_INTERVAL_MS));
   }
+  return isConnected();
 }
 
-async function sendWithRetry(label, send, isConnected) {
+async function sendWithRetry(label, send, isConnected, waitForConnection) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await send();
@@ -160,7 +168,11 @@ async function sendWithRetry(label, send, isConnected) {
       if (attempt === 0 && isTemporarySendError(error)) {
         log.warn(`${label}: falha temporária; aguardando reconexão antes do retry (${errMsg(error)})`);
         try {
-          await waitBeforeRetry(isConnected);
+          const connected = await waitBeforeRetry(isConnected, waitForConnection);
+          if (!connected) {
+            log.error(`${label}: conexão não foi restabelecida em ${CONNECTION_RETRY_TIMEOUT_MS / 1000}s`);
+            return false;
+          }
         } catch (waitError) {
           log.error(`${label}: falha ao aguardar reconexão: ${errMsg(waitError)}`);
           return false;
@@ -178,17 +190,23 @@ async function sendWithRetry(label, send, isConnected) {
  * Transport = o que os jogos enxergam do WhatsApp. Recebe um getter para sempre usar o socket atual
  * (o socket muda a cada reconexão).
  */
-export function createWhatsAppTransport(getSock, isConnected = () => true, sentMessages = null) {
+export function createWhatsAppTransport(
+  getSock,
+  isConnected = () => true,
+  sentMessages = null,
+  waitForConnection = null,
+) {
   async function send(jid, content, options = {}) {
     const sent = await getSock().sendMessage(jid, content, { useCachedGroupMetadata: true, ...options });
     sentMessages?.remember(sent);
   }
 
   return {
+    isConnected,
     async sendText(jid, text, mentions = [], quoted = null) {
       return sendWithRetry('falha ao enviar texto', async () => {
         await send(jid, { text, mentions }, quoted ? { quoted } : {});
-      }, isConnected);
+      }, isConnected, waitForConnection);
     },
     async sendImage(jid, filePath, caption, mentions = []) {
       return sendWithRetry('falha ao enviar imagem', async () => {
@@ -196,12 +214,12 @@ export function createWhatsAppTransport(getSock, isConnected = () => true, sentM
         const message = { image, caption };
         if (mentions.length) message.mentions = mentions;
         await send(jid, message);
-      }, isConnected);
+      }, isConnected, waitForConnection);
     },
-    async sendSticker(jid, sticker) {
+    async sendSticker(jid, sticker, sound = null) {
       return sendWithRetry('falha ao enviar figurinha', async () => {
-        await send(jid, { sticker });
-      }, isConnected);
+        await send(jid, { sticker, ...(sound ? { sound } : {}) });
+      }, isConnected, waitForConnection);
     },
     async downloadImage(message) {
       const content = normalizeMessageContent(message?.message);
@@ -220,7 +238,7 @@ export function createWhatsAppTransport(getSock, isConnected = () => true, sentM
     async react(jid, key, emoji) {
       return sendWithRetry('falha ao reagir', async () => {
         await send(jid, { react: { text: emoji, key } });
-      }, isConnected);
+      }, isConnected, waitForConnection);
     },
   };
 }
@@ -251,10 +269,38 @@ export async function connectToWhatsApp({
   let retries = 0;
   let reconnectTimer = null;
   let connectionOpen = false;
+  const connectionWaiters = new Set();
   let announcedOnline = false;
   const startedAt = Date.now() / 1000;
   const sentMessages = createSentMessageStore();
-  const transport = createWhatsAppTransport(() => sock, () => connectionOpen, sentMessages);
+  const isConnected = () => connectionOpen;
+  function waitForConnection(timeoutMs = CONNECTION_RETRY_TIMEOUT_MS) {
+    if (connectionOpen) return Promise.resolve(true);
+    if (stopped) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const waiter = {
+        timer: setTimeout(() => {
+          connectionWaiters.delete(waiter);
+          resolve(false);
+        }, timeoutMs),
+        resolve,
+      };
+      connectionWaiters.add(waiter);
+    });
+  }
+  function resolveConnectionWaiters(connected) {
+    for (const waiter of connectionWaiters) {
+      clearTimeout(waiter.timer);
+      waiter.resolve(connected);
+    }
+    connectionWaiters.clear();
+  }
+  const transport = createWhatsAppTransport(
+    () => sock,
+    isConnected,
+    sentMessages,
+    waitForConnection,
+  );
   const msgRetryCounterCache = createMessageRetryCounterCache();
   const baileysLogger = createBaileysLogger(logLevel);
   const welcomed = new Map();
@@ -264,7 +310,7 @@ export async function connectToWhatsApp({
   // Cache de metadados: usado na checagem de admin e nos envios para grupos.
   const groupCache = createGroupMetadataCache(async (jid) => {
     const meta = await sock.groupMetadata(jid);
-    for (const p of meta.participants) learnIdentity([p.id, p.jid, p.lid]);
+    for (const p of meta.participants) learnIdentity([p.id, p.jid, p.lid, p.phoneNumber]);
     return meta;
   });
   /** Informa que estes IDs (PN e LID) são da mesma pessoa. Falhas não afetam a mensagem. */
@@ -348,7 +394,15 @@ export async function connectToWhatsApp({
     const { key } = msg;
     const senderAltJids = (fromMe
       ? [sock.user.id, sock.user.lid]
-      : [key.participant, key.participantPn, key.participantLid, key.senderPn, key.senderLid]
+      : [
+          key.participant,
+          key.participantAlt,
+          key.participantPn,
+          key.participantLid,
+          key.senderPn,
+          key.senderLid,
+          ...(!isGroup ? [key.remoteJidAlt] : []),
+        ]
     ).map(normJid).filter(Boolean);
 
     learnIdentity([senderJid, ...senderAltJids]);
@@ -394,8 +448,9 @@ export async function connectToWhatsApp({
       browser: Browsers.ubuntu('Pisholau'),
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      keepAliveIntervalMs: 25_000,
       msgRetryCounterCache,
-      getMessage: async (key) => sentMessages.get(key.id),
+      getMessage: async (key) => sentMessages.get(key),
       cachedGroupMetadata,
     });
     sock = currentSock;
@@ -410,6 +465,7 @@ export async function connectToWhatsApp({
       }
       if (connection === 'open') {
         connectionOpen = true;
+        resolveConnectionWaiters(true);
         groupCache.clear(); // eventos podem ter sido perdidos enquanto estava offline
         retries = 0;
         if (reconnectTimer) {
@@ -522,6 +578,7 @@ export async function connectToWhatsApp({
   return {
     stop() {
       stopped = true;
+      resolveConnectionWaiters(false);
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
@@ -533,5 +590,7 @@ export async function connectToWhatsApp({
       }
       sock?.ev.removeAllListeners();
     },
+    isConnected,
+    waitForConnection,
   };
 }

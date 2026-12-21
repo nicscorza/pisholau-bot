@@ -155,14 +155,14 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
 
   // ---- Comandos globais ----
   const globalCommands = {
-    async fig(ctx) {
-      await createSticker(ctx, { memberName: stickerMemberName(ctx) });
+    async fig(ctx, args = []) {
+      await createSticker(ctx, { memberName: stickerMemberName(ctx), fit: args[0] });
     },
     async renomear(ctx, args = []) {
       await renameSticker(ctx, args.join(' '), stickerMemberName(ctx));
     },
-    async figsom(ctx) {
-      await createSticker(ctx, { videoOnly: true });
+    async figsom(ctx, args = []) {
+      await createSticker(ctx, { videoOnly: true, fit: args[0] });
     },
     async jogos(ctx) {
       const render = (mode) => games
@@ -733,37 +733,37 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       await say(
         ctx,
         `📖 *Ajuda do Pisholau*\n\n` +
-          `*🎮 Jogos*\n${gameSections(ctx)}\n\n` +
-          `*🕹️ Durante a partida*\n` +
-          `• ${ctx.prefix}dica — pede a próxima dica\n` +
-          `• ${ctx.prefix}pular — pula a rodada\n` +
-          `• ${ctx.prefix}parar — encerra a partida (iniciador em individuais; admins nos demais)\n\n` +
-          `*📊 Ranking & Estatísticas*\n` +
-          `• ${ctx.prefix}ranking [jogo] — top 10 por jogo; acertos em Gartic/Bandeiras, vitórias nos demais\n` +
-          `• ${ctx.prefix}perfil [@pessoa] — consulta seu perfil ou o de uma pessoa mencionada\n` +
-          `• ${ctx.prefix}vip — consulta os benefícios e seu status VIP\n` +
-          `• ${ctx.prefix}bgcustom — equipa uma imagem personalizada como background (VIP)\n` +
-          `• ${ctx.prefix}bio <texto> — define sua bio (até 60 caracteres); use *${ctx.prefix}bio limpar* para remover\n` +
-          `• ${ctx.prefix}temas — lista os temas gratuitos do card de perfil\n` +
-          `• ${ctx.prefix}tema <id> — equipa um tema; use ${ctx.prefix}temas para ver as opções\n` +
-          `• ${ctx.prefix}loja — lista backgrounds e itens para jogos e seu saldo\n` +
-          `• ${ctx.prefix}comprar <id> — compra um background ou uma ficha para jogos\n` +
-          `• ${ctx.prefix}equipar <id|default> — equipa um background comprado ou volta ao padrão\n` +
+          `*🎮 Jogos*\n${gameSections(ctx)}\n` +
+          `• ${ctx.prefix}jogos — lista completa e categorias\n` +
+          `• ${ctx.prefix}dica / ${ctx.prefix}pular — recursos durante as partidas\n` +
+          `• ${ctx.prefix}parar — encerra a partida\n` +
+          `• Aliases do milhao: ${ctx.prefix}milhao, ${ctx.prefix}show, ${ctx.prefix}showdomilhao\n\n` +
+          `*🖼️ Figurinhas*\n` +
+          `• ${ctx.prefix}fig — padrão _crop_: 512×512 centralizado\n` +
+          `• ${ctx.prefix}s / ${ctx.prefix}sticker — aliases de ${ctx.prefix}fig\n` +
+          `• Flags: _inteiro/pad_, _esticar/fill_, _crop/cortar_\n` +
+          `• ${ctx.prefix}figsom — vídeo com som; até 10 segundos\n` +
+          `• ${ctx.prefix}renomear / ${ctx.prefix}rename — \`Pacote | Autor\` em figurinha respondida\n\n` +
+          `*💰 Economia & Perfil*\n` +
+          `• ${ctx.prefix}money / ${ctx.prefix}dinheiro — saldo\n` +
+          `• ${ctx.prefix}daily / ${ctx.prefix}diario — moedas diárias\n` +
+          `• ${ctx.prefix}pagar @pessoa <valor> — transfere moedas\n` +
+          `• ${ctx.prefix}ranking [jogo] — ranking do grupo\n` +
+          `• ${ctx.prefix}recorde [jogo] — recordes disponíveis (${recordGameNames})\n` +
+          `• ${ctx.prefix}perfil / ${ctx.prefix}profile [@pessoa] — perfil e estatísticas\n` +
+          `• ${ctx.prefix}bio <texto> / _limpar_, ${ctx.prefix}temas / ${ctx.prefix}tema <id>\n` +
+          `• ${ctx.prefix}loja — lista os itens e seu saldo\n` +
+          `• ${ctx.prefix}comprar <id> — compra um item\n` +
+          `• ${ctx.prefix}equipar <id|default> — equipa um background ou volta ao padrão\n` +
           `• ${ctx.prefix}ver <id> — pré-visualiza um background sem equipá-lo\n` +
-          `• ${ctx.prefix}inventario — mostra suas fichas de dica e pulo\n` +
-          `• ${ctx.prefix}money (@pessoa) — consulta seu saldo ou o de alguém; ${ctx.prefix}dinheiro também funciona\n` +
-          `• ${ctx.prefix}daily (${ctx.prefix}diario) — resgata moedas a cada 24h; streaks de até 48h aumentam o bônus\n` +
-          `• ${ctx.prefix}pagar @pessoa <valor> — transfere moedas para alguém mencionado\n` +
-          `• ${ctx.prefix}recorde [jogo] — recordes de ${recordGameNames}\n\n` +
-          `*⚙️ Utilidades*\n` +
-          `• ${ctx.prefix}prefixo [novo] — consulta ou altera o prefixo (alteração só por admins do grupo)\n` +
-          `${configurationCommands(ctx.prefix)}\n` +
-          `• ${ctx.prefix}ping — status do bot\n` +
-          `• ${ctx.prefix}fig (ou ${ctx.prefix}s / ${ctx.prefix}sticker) — cria figurinha de imagem ou vídeo\n` +
-          `• ${ctx.prefix}renomear (ou ${ctx.prefix}rename) Pacote | Autor — renomeia uma figurinha respondida\n` +
-          `• ${ctx.prefix}figsom — figurinha de vídeo com som (ainda não suportada pelo Baileys atual)\n` +
-          `• ${ctx.prefix}id — mostra os IDs deste chat e de um usuário\n` +
-          `• ${ctx.prefix}ajuda (${ctx.prefix}help / ${ctx.prefix}menu) — esta mensagem`,
+          `• ${ctx.prefix}inventario / ${ctx.prefix}mochila — fichas de dica e pulo\n` +
+          `• ${ctx.prefix}vip / ${ctx.prefix}bgcustom — benefícios VIP e background personalizado\n\n` +
+          `*ℹ️ Outros / Dicas*\n` +
+          `• ${ctx.prefix}ajuda / ${ctx.prefix}help / ${ctx.prefix}menu — esta mensagem\n` +
+          `• ${ctx.prefix}prefixo [novo], ${ctx.prefix}config — configurações do grupo\n` +
+          `• ${ctx.prefix}individuais on/off, ${ctx.prefix}coop admin/todos — apenas admins\n` +
+          `• ${ctx.prefix}ping — status • ${ctx.prefix}id — IDs do chat e usuário\n\n` +
+          `Para mais detalhes, responda uma mídia com \`${ctx.prefix}fig\` ou \`${ctx.prefix}figsom\`.`,
       );
     },
     async ping(ctx) {

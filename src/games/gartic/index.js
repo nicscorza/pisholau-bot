@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { matchRankingRows, registerCorrect, sendFinalSummary } from '../shared/survival.js';
 import { log, errMsg } from '../../core/logger.js';
 import { sleep, formatRanking, plural } from '../../core/utils.js';
+import { setConnectionAwareTimeout } from '../shared/connectionTimeout.js';
 import { classifyGuess, buildMask, pickRevealIndexes, countLetters, slugifyAnswer } from './utils.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets/gartic');
@@ -166,7 +167,13 @@ async function startRound(ctx, session) {
   }
   if (session.ended || round.closed || m.round !== round) return; // !parar/fim enquanto a imagem subia
 
-  round.timer = session.setTimeout(() => onRoundTimeout(ctx, session, round), ROUND_MS);
+  round.timer = setConnectionAwareTimeout(
+    ctx,
+    session,
+    () => onRoundTimeout(ctx, session, round),
+    ROUND_MS,
+    (timer) => { round.timer = timer; },
+  );
   scheduleRoundWarnings(ctx, session, round);
   log.info(`[${session.groupJid}] Gartic: rodada ${round.id} -> "${entry.id}"`);
 }

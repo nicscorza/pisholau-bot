@@ -79,6 +79,7 @@ function sayOwner(ctx, session, text, label = 'Jogador') {
 
 function resetInactivityTimers(ctx, session, state) {
   startInactivityTimers(session, state, {
+    ctx,
     onWarning: () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite no Termo!'),
     onTimeout: () => sayOwner(
       ctx,
