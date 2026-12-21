@@ -19,6 +19,7 @@ import { CARD_THEMES, generateProfileCard } from '../utils/profileCard.js';
 import { shopItems } from '../data/shopItems.js';
 import { OWNER_JID } from '../config.js';
 import { hasVipAccess } from '../db/database.js';
+import { createSticker, renameSticker } from '../utils/sticker.js';
 
 const senderIds = (ctx) => [ctx.senderJid, ...(ctx.senderAltJids ?? [])];
 const isOwner = (ctx) => Boolean(OWNER_JID) && senderIds(ctx).includes(OWNER_JID);
@@ -87,6 +88,12 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   }
 
   const say = (ctx, text) => ctx.transport.sendText(ctx.groupJid, text);
+  function stickerMemberName(ctx) {
+    const savedName = ctx.db.getProfile(ctx.groupJid, ctx.senderJid).user_name?.trim();
+    const pushName = ctx.senderName?.trim();
+    const isRawLidName = (value) => ctx.senderJid.endsWith('@lid') && value === jidToNumber(ctx.senderJid);
+    return [savedName, pushName].find((value) => value && !isRawLidName(value)) || 'Jogador';
+  }
   const isAdmin = async (ctx) => (ctx.isAdmin ? ctx.isAdmin() : false);
   const gameSections = (ctx) => {
     const render = (mode) => games
@@ -148,6 +155,15 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
 
   // ---- Comandos globais ----
   const globalCommands = {
+    async fig(ctx) {
+      await createSticker(ctx, { memberName: stickerMemberName(ctx) });
+    },
+    async renomear(ctx, args = []) {
+      await renameSticker(ctx, args.join(' '), stickerMemberName(ctx));
+    },
+    async figsom(ctx) {
+      await createSticker(ctx, { videoOnly: true });
+    },
     async jogos(ctx) {
       const render = (mode) => games
         .filter((game) => game.mode === mode)
@@ -743,6 +759,9 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
           `• ${ctx.prefix}prefixo [novo] — consulta ou altera o prefixo (alteração só por admins do grupo)\n` +
           `${configurationCommands(ctx.prefix)}\n` +
           `• ${ctx.prefix}ping — status do bot\n` +
+          `• ${ctx.prefix}fig (ou ${ctx.prefix}s / ${ctx.prefix}sticker) — cria figurinha de imagem ou vídeo\n` +
+          `• ${ctx.prefix}renomear (ou ${ctx.prefix}rename) Pacote | Autor — renomeia uma figurinha respondida\n` +
+          `• ${ctx.prefix}figsom — figurinha de vídeo com som (ainda não suportada pelo Baileys atual)\n` +
           `• ${ctx.prefix}id — mostra os IDs deste chat e de um usuário\n` +
           `• ${ctx.prefix}ajuda (${ctx.prefix}help / ${ctx.prefix}menu) — esta mensagem`,
       );
@@ -764,6 +783,9 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   globalCommands.dinheiro = globalCommands.money;
   globalCommands.diario = globalCommands.daily;
   globalCommands.mochila = globalCommands.inventario;
+  globalCommands.s = globalCommands.fig;
+  globalCommands.sticker = globalCommands.fig;
+  globalCommands.rename = globalCommands.renomear;
 
   async function handleCommand(ctx, text) {
     const [raw = '', ...args] = text.slice(ctx.prefix.length).trim().split(/\s+/);

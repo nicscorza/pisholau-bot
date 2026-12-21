@@ -61,6 +61,19 @@ test('transporte absorve bad-request sem retry nem rejeição', async () => {
   assert.deepEqual(attempts, { text: 1, image: 1, reaction: 1 });
 });
 
+test('transporte envia figurinha como mídia sticker do Baileys', async () => {
+  const sticker = Buffer.from('webp');
+  let sentMessage;
+  const transport = createWhatsAppTransport(() => ({
+    async sendMessage(_jid, message) {
+      sentMessage = message;
+    },
+  }));
+
+  assert.equal(await transport.sendSticker('group', sticker), true);
+  assert.deepEqual(sentMessage, { sticker });
+});
+
 test('transporte aguarda a reconexão em erros 428/1006 antes de repetir', async () => {
   let connected = true;
   let attempts = 0;

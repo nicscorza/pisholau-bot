@@ -198,6 +198,11 @@ export function createWhatsAppTransport(getSock, isConnected = () => true, sentM
         await send(jid, message);
       }, isConnected);
     },
+    async sendSticker(jid, sticker) {
+      return sendWithRetry('falha ao enviar figurinha', async () => {
+        await send(jid, { sticker });
+      }, isConnected);
+    },
     async downloadImage(message) {
       const content = normalizeMessageContent(message?.message);
       const quoted = content?.extendedTextMessage?.contextInfo?.quotedMessage;
@@ -222,7 +227,11 @@ export function createWhatsAppTransport(getSock, isConnected = () => true, sentM
 
 function extractText(msg) {
   const content = normalizeMessageContent(msg.message); // desembrulha efêmeras/viewOnce
-  return content?.conversation ?? content?.extendedTextMessage?.text ?? content?.imageMessage?.caption ?? '';
+  return content?.conversation
+    ?? content?.extendedTextMessage?.text
+    ?? content?.imageMessage?.caption
+    ?? content?.videoMessage?.caption
+    ?? '';
 }
 
 const toSeconds = (ts) => (typeof ts === 'number' ? ts : (ts?.toNumber?.() ?? Number(ts) ?? 0));
