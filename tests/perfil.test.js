@@ -96,7 +96,7 @@ test('perfil mostra nível, XP, moedas e recordes do grupo', async () => {
   assert.match(sent[0].message, /Nível 2 — Novato/);
   assert.match(sent[0].message, /▰▰▰▰▱▱▱▱▱▱ 40% • 20\/50 XP/);
   assert.match(sent[0].message, /🪙 Moedas: 12/);
-  assert.match(sent[0].message, /🎖️ Recordes do grupo: Gartic: 4 rodadas/);
+  assert.match(sent[0].message, /🎖️ \*Recordes do grupo\*\n· Gartic: 4 rodadas/);
   db.close();
 });
 
@@ -110,10 +110,19 @@ test('perfil gera PNG válido com avatar e usa o avatar padrão no fallback', as
     xpPercent: 40,
     coins: 12,
     wins: 3,
+    bio: 'Jogadora de minigames',
+    backgroundId: 'nao-existe',
+    frameId: 'nao-existe',
   };
   for (const avatarBufferOrUrl of [avatar, Buffer.from('imagem inválida')]) {
     const card = await generateProfileCard({ ...options, avatarBufferOrUrl });
+    const cardWithoutBio = await generateProfileCard({
+      ...options,
+      avatarBufferOrUrl,
+      bio: '',
+    });
     assert.ok(Buffer.isBuffer(card));
+    assert.notDeepEqual(card, cardWithoutBio);
     assert.deepEqual([...card.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
     const decoded = await loadImage(card);
     assert.equal(decoded.width, 900);

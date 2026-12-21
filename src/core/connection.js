@@ -16,6 +16,72 @@ import { log, errMsg } from './logger.js';
 const CONNECTED_RETRY_DELAY_MS = 2_500;
 const CONNECTION_RETRY_TIMEOUT_MS = 7_000;
 const CONNECTION_POLL_INTERVAL_MS = 200;
+const MESSAGE_RETRY_CACHE_TTL_MS = 60 * 60 * 1_000;
+const MESSAGE_RETRY_CACHE_MAX_ENTRIES = 10_000;
+const DECRYPT_ERROR_LOG_INTERVAL_MS = 60 * 1_000;
+
+export function createMessageRetryCounterCache() {
+  const entries = new Map();
+  let writes = 0;
+
+  return {
+    get(key) {
+      const entry = entries.get(key);
+      if (!entry) return undefined;
+      if (entry.expiresAt <= Date.now()) {
+        entries.delete(key);
+        return undefined;
+      }
+      return entry.value;
+    },
+    set(key, value) {
+      if (++writes % 256 === 0) {
+        const now = Date.now();
+        for (const [entryKey, entry] of entries) {
+          if (entry.expiresAt <= now) entries.delete(entryKey);
+        }
+      }
+      if (!entries.has(key) && entries.size >= MESSAGE_RETRY_CACHE_MAX_ENTRIES) {
+        entries.delete(entries.keys().next().value);
+      }
+      entries.set(key, { value, expiresAt: Date.now() + MESSAGE_RETRY_CACHE_TTL_MS });
+      return true;
+    },
+    del(key) {
+      return entries.delete(key) ? 1 : 0;
+    },
+  };
+}
+
+function createBaileysLogger(logLevel) {
+  let lastDecryptErrorLogAt = 0;
+  let suppressedDecryptErrors = 0;
+
+  return pino({
+    level: logLevel,
+    hooks: {
+      logMethod(args, method) {
+        if (args[1] !== 'failed to decrypt message') return method.apply(this, args);
+
+        const now = Date.now();
+        if (now - lastDecryptErrorLogAt < DECRYPT_ERROR_LOG_INTERVAL_MS) {
+          suppressedDecryptErrors++;
+          return;
+        }
+
+        const suppressed = suppressedDecryptErrors;
+        suppressedDecryptErrors = 0;
+        lastDecryptErrorLogAt = now;
+        const errorMessage = args[0]?.err?.message;
+        return method.call(
+          this,
+          { error: typeof errorMessage === 'string' ? errorMessage : 'erro de descriptografia', suppressed },
+          `falha ao descriptografar mensagem antiga${suppressed ? `; ${suppressed} erros semelhantes suprimidos` : ''}`,
+        );
+      },
+    },
+  });
+}
 
 function isTemporarySendError(error) {
   const statusCode = error?.output?.statusCode ?? error?.statusCode ?? error?.status;
@@ -120,6 +186,11 @@ export async function connectToWhatsApp({
   let announcedOnline = false;
   const startedAt = Date.now() / 1000;
   const transport = createWhatsAppTransport(() => sock, () => connectionOpen);
+  const msgRetryCounterCache = createMessageRetryCounterCache();
+  const baileysLogger = createBaileysLogger(logLevel);
+  const welcomed = new Map();
+  const { state, saveCreds } = await useMultiFileAuthState(authDir);
+  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
 
   // Cache curto de metadados de grupo: evita chamar groupMetadata a cada !parar (rate limit).
   const groupCache = new Map();
@@ -201,21 +272,22 @@ export async function connectToWhatsApp({
   }
 
   async function start() {
-    const { state, saveCreds } = await useMultiFileAuthState(authDir);
-    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
-
-    sock = makeWASocket({
+    const currentSock = makeWASocket({
       version,
       auth: state,
-      logger: pino({ level: logLevel }),
+      logger: baileysLogger,
       browser: Browsers.ubuntu('Pisholau'),
       markOnlineOnConnect: false,
       syncFullHistory: false,
+      msgRetryCounterCache,
+      getMessage: async () => undefined,
     });
+    sock = currentSock;
 
-    sock.ev.on('creds.update', saveCreds);
+    currentSock.ev.on('creds.update', saveCreds);
 
-    sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    currentSock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+      if (sock !== currentSock) return;
       if (qr) {
         log.info('Escaneie o QR Code abaixo (WhatsApp > Aparelhos conectados):');
         qrcode.generate(qr, { small: true });
@@ -236,11 +308,16 @@ export async function connectToWhatsApp({
           );
         }
       }
-      if (connection === 'close' && !stopped) {
+      if (connection === 'close') {
         connectionOpen = false;
+        if (stopped) {
+          currentSock.ev.removeAllListeners();
+          return;
+        }
         const code = lastDisconnect?.error?.output?.statusCode;
         if (code === DisconnectReason.loggedOut) {
           log.error(`Sessão encerrada pelo WhatsApp. Apague a pasta "${authDir}" e reinicie para novo QR Code.`);
+          currentSock.ev.removeAllListeners();
           return;
         }
         // 515 (restartRequired) é normal logo após o pareamento: reconecta na hora.
@@ -252,10 +329,12 @@ export async function connectToWhatsApp({
             start().catch((e) => log.error(`falha ao reconectar: ${errMsg(e)}`));
           }, delay);
         }
+        currentSock.ev.removeAllListeners();
       }
     });
 
-     sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    currentSock.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (sock !== currentSock) return;
       if (type !== 'notify') return;
       for (const msg of messages) {
         try {
@@ -269,7 +348,6 @@ export async function connectToWhatsApp({
 
     // Boas-vindas quando o próprio bot é adicionado a um grupo.
     // Dois gatilhos (o WhatsApp/Baileys nem sempre dispara os dois); `welcomed` evita mensagem duplicada.
-    const welcomed = new Map();
     async function sendWelcome(groupJid) {
       const last = welcomed.get(groupJid) ?? 0;
       if (Date.now() - last < 60_000) return;
@@ -284,11 +362,12 @@ export async function connectToWhatsApp({
     }
 
     // Gatilho 1: o bot aparece na lista de participantes adicionados.
-    sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
+    currentSock.ev.on('group-participants.update', async ({ id, participants, action }) => {
+      if (sock !== currentSock) return;
       try {
         log.info(`group-participants.update: ${action} em ${id}`);
         if (action !== 'add') return;
-        const me = new Set([sock.user?.id, sock.user?.lid].map(normJid).filter(Boolean));
+        const me = new Set([currentSock.user?.id, currentSock.user?.lid].map(normJid).filter(Boolean));
         // `participants` pode ser string (JID) ou objeto { id, lid, phoneNumber, jid } conforme a versão do Baileys.
         const botAdded = participants.some((p) => {
           const ids = typeof p === 'string' ? [p] : [p.id, p.lid, p.jid, p.phoneNumber];
@@ -301,7 +380,8 @@ export async function connectToWhatsApp({
     });
 
     // Gatilho 2: o bot entrou em um grupo novo (o WhatsApp entrega os metadados do grupo).
-    sock.ev.on('groups.upsert', async (groups) => {
+    currentSock.ev.on('groups.upsert', async (groups) => {
+      if (sock !== currentSock) return;
       for (const g of groups) {
         try {
           log.info(`groups.upsert: ${g.id}`);
@@ -327,6 +407,7 @@ export async function connectToWhatsApp({
       } catch {
         /* já fechado */
       }
+      sock?.ev.removeAllListeners();
     },
   };
 }

@@ -6,6 +6,8 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets');
 const TEMPLATE_PATH = path.join(ASSETS_DIR, 'profile-template.png');
 const DEFAULT_AVATAR_PATH = path.join(ASSETS_DIR, 'default-avatar.png');
+const BACKGROUNDS_DIR = path.join(ASSETS_DIR, 'backgrounds');
+const FRAMES_DIR = path.join(ASSETS_DIR, 'frames');
 
 export const LAYOUT = {
   width: 900,
@@ -60,6 +62,21 @@ function drawFallbackBackground(ctx) {
   ctx.stroke();
 }
 
+async function loadOptionalLayer(assetDirectory, filePath, id) {
+  let layerPath = filePath;
+  if (!layerPath && typeof id === 'string' && /^[\w-]+$/.test(id)) {
+    layerPath = path.join(assetDirectory, `${id}.png`);
+  }
+  if (!layerPath) return null;
+
+  try {
+    return await loadImage(await readFile(layerPath));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 function drawCircleAvatar(ctx, avatar) {
   const { x, y, radius } = LAYOUT.avatar;
   ctx.save();
@@ -84,6 +101,14 @@ function fitText(ctx, text, maxWidth, initialSize, minimumSize = 16) {
   }
 }
 
+function truncateText(ctx, text, maxWidth) {
+  let result = text;
+  while (result && ctx.measureText(result).width > maxWidth) {
+    result = `${Array.from(result).slice(0, -1).join('')}…`;
+  }
+  return result;
+}
+
 export async function generateProfileCard({
   name,
   avatarBufferOrUrl,
@@ -93,21 +118,36 @@ export async function generateProfileCard({
   xpPercent,
   coins,
   wins,
+  bio = '',
+  backgroundPath,
+  backgroundId,
+  framePath,
+  frameId,
 }) {
   const canvas = createCanvas(LAYOUT.width, LAYOUT.height);
   const ctx = canvas.getContext('2d');
   const template = await loadTemplate();
+  const background = await loadOptionalLayer(BACKGROUNDS_DIR, backgroundPath, backgroundId);
+  const frame = await loadOptionalLayer(FRAMES_DIR, framePath, frameId);
 
-  if (!template) drawFallbackBackground(ctx);
-  drawCircleAvatar(ctx, await loadAvatar(avatarBufferOrUrl));
-  if (template) {
+  if (background) {
+    ctx.drawImage(background, 0, 0, LAYOUT.width, LAYOUT.height);
+  } else if (template) {
     ctx.drawImage(template, 0, 0, LAYOUT.width, LAYOUT.height);
   } else {
+    drawFallbackBackground(ctx);
+  }
+  drawCircleAvatar(ctx, await loadAvatar(avatarBufferOrUrl));
+  if (!frame) {
     ctx.strokeStyle = '#c4b5fd';
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.arc(LAYOUT.avatar.x, LAYOUT.avatar.y, LAYOUT.avatar.radius + 3, 0, Math.PI * 2);
     ctx.stroke();
+  }
+  if (frame) {
+    const { x, y, radius } = LAYOUT.avatar;
+    ctx.drawImage(frame, x - radius, y - radius, radius * 2, radius * 2);
   }
 
   ctx.fillStyle = '#f8fafc';
@@ -147,6 +187,12 @@ export async function generateProfileCard({
   ctx.font = '700 22px sans-serif';
   ctx.fillText(`Moedas: ${coins}`, LAYOUT.coins.x, LAYOUT.coins.y);
   ctx.fillText(`Vitórias: ${wins}`, LAYOUT.wins.x, LAYOUT.wins.y);
+
+  if (bio) {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '500 16px sans-serif';
+    ctx.fillText(truncateText(ctx, String(bio), LAYOUT.width - LAYOUT.coins.x - 45), LAYOUT.coins.x, 389);
+  }
 
   return canvas.toBuffer('image/png');
 }

@@ -183,20 +183,23 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       ];
       const details = [
         `*${name}*`,
+        '',
         `✨ *Nível ${level.level} — ${getLevelTitle(level.level)}*`,
         `${level.progressBar} ${level.progressPercent}% • ${level.currentLevelXp}/${level.nextLevelXp} XP`,
+        '',
         `🪙 Moedas: ${profile.coins}`,
         `🏆 Total de vitórias: ${profile.totalWins}`,
-        '*🎮 Resumo por jogo*',
+        '',
+        '🎮 *Resumo por jogo*',
         ...gameStats.map(([game, count, label]) =>
-          `• ${game}: ${count} ${label === 'vitórias' ? plural(count, 'vitória', 'vitórias') : plural(count, 'acerto', 'acertos')}`,
+          `· ${game}: ${count} ${label === 'vitórias' ? plural(count, 'vitória', 'vitórias') : plural(count, 'acerto', 'acertos')}`,
         ),
       ];
       const recordNames = { gartic: 'Gartic', bandeira: 'Bandeiras' };
       const records = Object.entries(profile.records)
         .filter(([, rounds]) => rounds > 0)
         .map(([game, rounds]) => `${recordNames[game] ?? game}: ${rounds} ${rounds === 1 ? 'rodada' : 'rodadas'}`);
-      if (records.length) details.push('', `🎖️ Recordes do grupo: ${records.join(' · ')}`);
+      if (records.length) details.push('', '🎖️ *Recordes do grupo*', ...records.map((r) => `· ${r}`));
       if (
         profile.totalWins === 0 &&
         profile.wins.gartic === 0 &&
@@ -223,12 +226,41 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
           xpPercent: level.progressPercent,
           coins: profile.coins,
           wins: profile.totalWins,
+          bio: profile.bio,
+          backgroundId: profile.equipped_bg,
+          frameId: profile.equipped_frame,
         });
         await ctx.transport.sendImage(ctx.groupJid, card, message.text, message.mentions);
       } catch (error) {
         log.warn(`[${ctx.groupJid}] falha ao gerar card do perfil; usando avatar padrão (${errMsg(error)}).`);
         await ctx.transport.sendImage(ctx.groupJid, DEFAULT_AVATAR, message.text, message.mentions);
       }
+    },
+    async bio(ctx, args = []) {
+      const currentBio = db.getBio(ctx.groupJid, ctx.senderJid);
+      const text = args.join(' ').replace(/\s+/gu, ' ').trim();
+      if (!text) {
+        await say(
+          ctx,
+          `📝 Sua bio: ${currentBio || 'ainda não definida'}\n` +
+            `Para alterar: *${ctx.prefix}bio <texto>* (até 60 caracteres). Use *${ctx.prefix}bio limpar* para remover.`,
+        );
+        return;
+      }
+      if (text.toLocaleLowerCase('pt-BR') === 'limpar') {
+        db.setBio(ctx.groupJid, ctx.senderJid, '');
+        await say(ctx, '✅ Sua bio foi removida.');
+        return;
+      }
+      const characters = Array.from(text);
+      const value = characters.slice(0, 60).join('');
+      db.setBio(ctx.groupJid, ctx.senderJid, value);
+      await say(
+        ctx,
+        characters.length > 60
+          ? '✅ Bio salva com o limite de 60 caracteres.'
+          : '✅ Bio salva e aparecerá no seu card de perfil.',
+      );
     },
     async recorde(ctx, args = []) {
       const requestedGame = args.join(' ').trim();
@@ -337,6 +369,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
           `*📊 Ranking & Estatísticas*\n` +
           `• ${ctx.prefix}ranking [jogo] — top 10 por jogo; acertos em Gartic/Bandeiras, vitórias nos demais\n` +
           `• ${ctx.prefix}perfil [@pessoa] — consulta seu perfil ou o de uma pessoa mencionada\n` +
+          `• ${ctx.prefix}bio <texto> — define sua bio (até 60 caracteres); use *${ctx.prefix}bio limpar* para remover\n` +
           `• ${ctx.prefix}recorde [jogo] — recordes de ${recordGameNames}\n\n` +
           `*⚙️ Utilidades*\n` +
           `• ${ctx.prefix}prefixo [novo] — consulta ou altera o prefixo (alteração só por admins do grupo)\n` +

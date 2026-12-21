@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS user_profiles (
   user_name TEXT,
   coins INTEGER NOT NULL DEFAULT 0,
   xp INTEGER NOT NULL DEFAULT 0,
+  bio TEXT NOT NULL DEFAULT '',
+  equipped_bg TEXT NOT NULL DEFAULT 'default',
+  equipped_frame TEXT DEFAULT NULL,
   PRIMARY KEY (group_id, user_id)
 );
 
@@ -53,6 +56,15 @@ export function createDatabase(dbPath) {
   }
   if (!profileColumns.has('xp')) {
     db.exec('ALTER TABLE user_profiles ADD COLUMN xp INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!profileColumns.has('bio')) {
+    db.exec("ALTER TABLE user_profiles ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
+  }
+  if (!profileColumns.has('equipped_bg')) {
+    db.exec("ALTER TABLE user_profiles ADD COLUMN equipped_bg TEXT NOT NULL DEFAULT 'default'");
+  }
+  if (!profileColumns.has('equipped_frame')) {
+    db.exec('ALTER TABLE user_profiles ADD COLUMN equipped_frame TEXT DEFAULT NULL');
   }
 
   const groupSettingsColumns = new Set(db.pragma('table_info(group_settings)').map((column) => column.name));
@@ -108,9 +120,24 @@ export function createDatabase(dbPath) {
     GROUP BY game_id
   `);
   const getUserProfileStmt = db.prepare(`
-    SELECT user_name, coins, xp
+    SELECT user_name, coins, xp, bio, equipped_bg, equipped_frame
     FROM user_profiles
     WHERE group_id = ? AND user_id = ?
+  `);
+  const setBioStmt = db.prepare(`
+    INSERT INTO user_profiles (group_id, user_id, bio)
+    VALUES (@groupId, @userId, @value)
+    ON CONFLICT(group_id, user_id) DO UPDATE SET bio = excluded.bio
+  `);
+  const setEquippedBgStmt = db.prepare(`
+    INSERT INTO user_profiles (group_id, user_id, equipped_bg)
+    VALUES (@groupId, @userId, @value)
+    ON CONFLICT(group_id, user_id) DO UPDATE SET equipped_bg = excluded.equipped_bg
+  `);
+  const setEquippedFrameStmt = db.prepare(`
+    INSERT INTO user_profiles (group_id, user_id, equipped_frame)
+    VALUES (@groupId, @userId, @value)
+    ON CONFLICT(group_id, user_id) DO UPDATE SET equipped_frame = excluded.equipped_frame
   `);
   const getProfileRecordsStmt = db.prepare(`
     SELECT game_id, best_rounds
@@ -217,10 +244,31 @@ export function createDatabase(dbPath) {
         user_name: userName,
         coins: profile?.coins ?? 0,
         xp: profile?.xp ?? 0,
+        bio: profile?.bio ?? '',
+        equipped_bg: profile?.equipped_bg ?? 'default',
+        equipped_frame: profile?.equipped_frame ?? null,
         wins,
         totalWins: wins.forca + wins.termo + wins.milhao,
         records,
       };
+    },
+    getBio(groupId, userId) {
+      return getUserProfileStmt.get(groupId, userId)?.bio ?? '';
+    },
+    setBio(groupId, userId, bio) {
+      setBioStmt.run({ groupId, userId, value: bio });
+    },
+    getEquippedBg(groupId, userId) {
+      return getUserProfileStmt.get(groupId, userId)?.equipped_bg ?? 'default';
+    },
+    setEquippedBg(groupId, userId, backgroundId) {
+      setEquippedBgStmt.run({ groupId, userId, value: backgroundId });
+    },
+    getEquippedFrame(groupId, userId) {
+      return getUserProfileStmt.get(groupId, userId)?.equipped_frame ?? null;
+    },
+    setEquippedFrame(groupId, userId, frameId) {
+      setEquippedFrameStmt.run({ groupId, userId, value: frameId });
     },
     getRanking(groupId, gameId = null, limit = 10) {
       return gameId

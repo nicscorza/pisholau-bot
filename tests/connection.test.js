@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWhatsAppTransport } from '../src/core/connection.js';
+import {
+  createMessageRetryCounterCache,
+  createWhatsAppTransport,
+} from '../src/core/connection.js';
+
+test('cache de retries mantém contadores e permite limpar chaves', () => {
+  const cache = createMessageRetryCounterCache();
+
+  assert.equal(cache.get('message:participant'), undefined);
+  assert.equal(cache.set('message:participant', 2), true);
+  assert.equal(cache.get('message:participant'), 2);
+  assert.equal(cache.del('message:participant'), 1);
+  assert.equal(cache.get('message:participant'), undefined);
+});
 
 test('transporte repete uma vez erros temporários de texto, imagem e reação', async () => {
   const attempts = { text: 0, image: 0, reaction: 0 };
