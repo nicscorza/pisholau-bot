@@ -11,7 +11,6 @@ const MAX_INPUT_SIZE = 16 * 1024 * 1024;
 const MAX_OUTPUT_SIZE = 500 * 1024;
 const OUTPUT_METADATA_RESERVE = 1024;
 const MAX_VIDEO_SECONDS = 10;
-const MAX_SOUND_SECONDS = MAX_VIDEO_SECONDS;
 const ANIMATION_PROFILES = [
   { fps: 12, quality: 60 },
   { fps: 10, quality: 45 },
@@ -19,6 +18,16 @@ const ANIMATION_PROFILES = [
   { fps: 6, quality: 20 },
 ];
 const ANIMATION_SCALES = [512, 384, 320];
+const AGGRESSIVE_ANIMATION_PROFILES = [
+  { scale: 256, fps: 6, quality: 15 },
+  { scale: 256, fps: 5, quality: 10 },
+  { scale: 224, fps: 5, quality: 8 },
+];
+const ANIMATION_COMPRESSION_STEPS = [
+  ...ANIMATION_SCALES.flatMap((scale) => ANIMATION_PROFILES.map((profile) => ({ scale, ...profile }))),
+  ...AGGRESSIVE_ANIMATION_PROFILES,
+];
+const ANIMATION_DURATIONS = [8, 6, 5, 4, 3, 2, 1];
 const COOLDOWN_MS = 10_000;
 const PROCESS_TIMEOUT_MS = 20_000;
 const lastStickerAt = new Map();
@@ -220,12 +229,19 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
     && originalWidth !== originalHeight;
 
   let sticker;
-  for (const scale of ANIMATION_SCALES) {
-    for (const { fps, quality } of ANIMATION_PROFILES) {
+  const maximumDuration = Math.min(duration, MAX_VIDEO_SECONDS);
+  const durations = [
+    maximumDuration,
+    ...ANIMATION_DURATIONS.filter((candidate) => candidate < maximumDuration),
+  ];
+  let selectedProfile;
+  let selectedDuration;
+  for (const targetDuration of durations) {
+    for (const { scale, fps, quality } of ANIMATION_COMPRESSION_STEPS) {
       await runProcess('ffmpeg', [
         '-hide_banner', '-loglevel', 'error', '-y',
         '-i', inputPath,
-        '-t', String(MAX_VIDEO_SECONDS),
+        '-t', String(targetDuration),
         '-an',
         '-vf', mode === 'crop'
           ? `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=increase:flags=lanczos,crop=${scale}:${scale},scale=512:512,format=rgba`
@@ -236,13 +252,16 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
         '-c:v', 'libwebp',
         '-lossless', '0',
         '-q:v', String(quality),
-        '-preset', 'picture',
+        '-compression_level', '6',
+        '-preset', 'default',
         '-threads', '2',
         outputPath,
       ]);
       const outputInfo = await stat(outputPath);
       if (outputInfo.size <= MAX_OUTPUT_SIZE - OUTPUT_METADATA_RESERVE) {
         sticker = await readFile(outputPath);
+        selectedProfile = { scale, fps, quality };
+        selectedDuration = targetDuration;
         break;
       }
     }
@@ -268,7 +287,7 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
       '-i', inputPath,
       '-map', '0:a:0',
       '-vn',
-      '-t', String(MAX_SOUND_SECONDS),
+      '-t', String(selectedDuration),
       '-c:a', 'libopus',
       '-b:a', '32k',
       '-ac', '1',
@@ -280,7 +299,10 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
   }
   return {
     buffer: sticker,
-    wasTrimmed: duration > MAX_VIDEO_SECONDS,
+    wasTrimmed: duration > MAX_VIDEO_SECONDS || selectedDuration < duration,
+    wasDurationReduced: selectedDuration < maximumDuration,
+    durationUsed: selectedDuration,
+    compressionProfile: selectedProfile,
     wasCropped,
     ...(sound ? { sound } : {}),
   };
@@ -321,7 +343,9 @@ export async function createSticker(ctx, { videoOnly = false, memberName = 'Joga
       await ctx.transport.sendText(ctx.groupJid, '😕 Não consegui enviar a figurinha. Tente novamente.');
     } else {
       const notices = [];
-      if (result.wasTrimmed) {
+      if (result.wasDurationReduced) {
+        notices.push(`✂️ Vídeo reduzido para ${result.durationUsed}s para caber no limite do WhatsApp.`);
+      } else if (result.wasTrimmed) {
         notices.push(videoOnly
           ? '✂️ A animação e o áudio usam os 10 primeiros segundos do vídeo.'
           : '✂️ O vídeo tinha mais de 10s; usei apenas os 10 primeiros segundos.');

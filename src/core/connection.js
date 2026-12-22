@@ -23,6 +23,7 @@ const DECRYPT_ERROR_LOG_INTERVAL_MS = 60 * 1_000;
 const SENT_MESSAGE_CACHE_MAX_ENTRIES = 1_000;
 const ADMIN_META_MAX_AGE_MS = 60 * 1_000;
 const SEND_META_MAX_AGE_MS = 5 * 60 * 1_000;
+const PROBE_TIMEOUT_MS = 10_000;
 
 /** Últimas mensagens enviadas, para o Baileys reenviar a quem não conseguiu descriptografar. */
 export function createSentMessageStore(maxEntries = SENT_MESSAGE_CACHE_MAX_ENTRIES) {
@@ -263,6 +264,9 @@ export async function connectToWhatsApp({
   announceGroupId,
   onMessage,
   onIdentity = () => {},
+  onDisconnect = () => {},
+  onReconnect = () => {},
+  onSynced = () => {},
 }) {
   let sock = null;
   let stopped = false;
@@ -301,6 +305,37 @@ export async function connectToWhatsApp({
     sentMessages,
     waitForConnection,
   );
+
+  function markDisconnected() {
+    if (!connectionOpen) return;
+    connectionOpen = false;
+    onDisconnect();
+  }
+
+  // Ping de verdade no servidor. Se não houver resposta, o socket está morto mesmo "aberto".
+  let probing = null;
+  function checkAlive() {
+    if (!connectionOpen) return Promise.resolve(false);
+    const probed = sock;
+    probing ??= probed
+      .query({ tag: 'iq', attrs: { to: '@s.whatsapp.net', type: 'get', xmlns: 'w:p' }, content: [{ tag: 'ping', attrs: {} }] }, PROBE_TIMEOUT_MS)
+      .then(() => true)
+      .catch((error) => {
+        if (!isTemporarySendError(error)) return true; // o servidor respondeu, ainda que com erro
+        if (probed === sock && connectionOpen) {
+          log.warn(`Socket sem resposta (${errMsg(error)}). Forçando reconexão...`);
+          markDisconnected();
+          Promise.resolve(probed.end(Object.assign(new Error('socket zumbi'), { output: { statusCode: 408 } })))
+            .catch((e) => log.error(`falha ao encerrar socket: ${errMsg(e)}`));
+        }
+        return false;
+      })
+      .finally(() => {
+        probing = null;
+      });
+    return probing;
+  }
+  transport.checkAlive = checkAlive;
   const msgRetryCounterCache = createMessageRetryCounterCache();
   const baileysLogger = createBaileysLogger(logLevel);
   const welcomed = new Map();
@@ -418,6 +453,7 @@ export async function connectToWhatsApp({
         .filter(Boolean),
       repliedJid: normJid(normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.participant),
       text,
+      sentAt: toSeconds(msg.messageTimestamp) * 1_000,
       key: msg.key,
       msg,
       raw: msg,
@@ -457,14 +493,16 @@ export async function connectToWhatsApp({
 
     currentSock.ev.on('creds.update', saveCreds);
 
-    currentSock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    currentSock.ev.on('connection.update', async ({ connection, lastDisconnect, qr, receivedPendingNotifications }) => {
       if (sock !== currentSock) return;
       if (qr) {
         log.info('Escaneie o QR Code abaixo (WhatsApp > Aparelhos conectados):');
         qrcode.generate(qr, { small: true });
       }
+      if (receivedPendingNotifications) onSynced(); // o servidor terminou de entregar o que ficou offline
       if (connection === 'open') {
         connectionOpen = true;
+        onReconnect();
         resolveConnectionWaiters(true);
         groupCache.clear(); // eventos podem ter sido perdidos enquanto estava offline
         retries = 0;
@@ -482,7 +520,7 @@ export async function connectToWhatsApp({
         }
       }
       if (connection === 'close') {
-        connectionOpen = false;
+        markDisconnected();
         if (stopped) {
           currentSock.ev.removeAllListeners();
           return;
@@ -508,11 +546,13 @@ export async function connectToWhatsApp({
 
     currentSock.ev.on('messages.upsert', async ({ messages, type }) => {
       if (sock !== currentSock) return;
-      if (type !== 'notify') return;
+      // 'append' = enviadas enquanto o bot estava fora. Quem decide se ainda valem é a resiliência.
+      if (type !== 'notify' && type !== 'append') return;
       for (const msg of messages) {
         try {
+          if (type === 'append' && msg.key?.fromMe) continue; // eco dos próprios envios
           const ctx = buildContext(msg);
-          if (ctx) await onMessage(ctx);
+          if (ctx) await onMessage(ctx, type);
         } catch (e) {
           log.error(`erro ao processar mensagem: ${errMsg(e)}`);
         }
@@ -530,6 +570,7 @@ export async function connectToWhatsApp({
         groupJid,
         `👋 Olá, pessoal! Eu sou o *Pisholau*, um bot de minigames para o grupo.\n\n` +
           `Meus comandos começam com *${activePrefix}*.\n` +
+          `Os jogos cooperativos e individuais já vêm liberados por padrão. Para controlar o spam, admins podem desativar novos jogos individuais com *${activePrefix}individuais off* ou restringir os cooperativos a admins com *${activePrefix}coop admin*.\n\n` +
           `Mande *${activePrefix}ajuda* (ou *${activePrefix}menu*) para ver os jogos disponíveis. 🎮`,
       );
     }
@@ -592,5 +633,6 @@ export async function connectToWhatsApp({
     },
     isConnected,
     waitForConnection,
+    checkAlive,
   };
 }

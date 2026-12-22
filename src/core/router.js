@@ -729,41 +729,60 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       );
     },
     async ajuda(ctx) {
-      const recordGameNames = recordGames.map((g) => g.name).join(' e ') || 'nenhum jogo no momento';
+      const p = ctx.prefix;
+      const ownerSection = isOwner(ctx)
+        ? `\n\n👑 *Dono do Bot*\n` +
+          `• ${p}darvip @pessoa — concede VIP\n` +
+          `• ${p}remvip @pessoa — remove VIP\n` +
+          `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP`
+        : '';
       await say(
         ctx,
         `📖 *Ajuda do Pisholau*\n\n` +
-          `*🎮 Jogos*\n${gameSections(ctx)}\n` +
-          `• ${ctx.prefix}jogos — lista completa e categorias\n` +
-          `• ${ctx.prefix}dica / ${ctx.prefix}pular — recursos durante as partidas\n` +
-          `• ${ctx.prefix}parar — encerra a partida\n` +
-          `• Aliases do milhao: ${ctx.prefix}milhao, ${ctx.prefix}show, ${ctx.prefix}showdomilhao\n\n` +
+          `*🎮 Jogos*\n` +
+          `_Cooperativos:_\n` +
+          `• ${p}gartic — acertem desenhos até o tempo acabar\n` +
+          `• ${p}bandeira (${p}bandeiras/${p}flag/${p}flags) — acertem bandeiras\n` +
+          `_Individuais:_\n` +
+          `• ${p}forca — adivinhe a palavra letra por letra\n` +
+          `• ${p}termo — descubra a palavra de 5 letras em 6 tentativas\n` +
+          `• ${p}showdomilhao (${p}show/${p}milhao) — 16 perguntas até R$ 1 milhão\n` +
+          `_Partida:_\n` +
+          `• ${p}dica — pede uma dica · ${p}pular — pula a rodada\n` +
+          `• ${p}parar — encerra a partida · ${p}jogos — lista detalhada\n\n` +
           `*🖼️ Figurinhas*\n` +
-          `• ${ctx.prefix}fig — padrão _crop_: 512×512 centralizado\n` +
-          `• ${ctx.prefix}s / ${ctx.prefix}sticker — aliases de ${ctx.prefix}fig\n` +
-          `• Flags: _inteiro/pad_, _esticar/fill_, _crop/cortar_\n` +
-          `• ${ctx.prefix}figsom — vídeo com som; até 10 segundos\n` +
-          `• ${ctx.prefix}renomear / ${ctx.prefix}rename — \`Pacote | Autor\` em figurinha respondida\n\n` +
-          `*💰 Economia & Perfil*\n` +
-          `• ${ctx.prefix}money / ${ctx.prefix}dinheiro — saldo\n` +
-          `• ${ctx.prefix}daily / ${ctx.prefix}diario — moedas diárias\n` +
-          `• ${ctx.prefix}pagar @pessoa <valor> — transfere moedas\n` +
-          `• ${ctx.prefix}ranking [jogo] — ranking do grupo\n` +
-          `• ${ctx.prefix}recorde [jogo] — recordes disponíveis (${recordGameNames})\n` +
-          `• ${ctx.prefix}perfil / ${ctx.prefix}profile [@pessoa] — perfil e estatísticas\n` +
-          `• ${ctx.prefix}bio <texto> / _limpar_, ${ctx.prefix}temas / ${ctx.prefix}tema <id>\n` +
-          `• ${ctx.prefix}loja — lista os itens e seu saldo\n` +
-          `• ${ctx.prefix}comprar <id> — compra um item\n` +
-          `• ${ctx.prefix}equipar <id|default> — equipa um background ou volta ao padrão\n` +
-          `• ${ctx.prefix}ver <id> — pré-visualiza um background sem equipá-lo\n` +
-          `• ${ctx.prefix}inventario / ${ctx.prefix}mochila — fichas de dica e pulo\n` +
-          `• ${ctx.prefix}vip / ${ctx.prefix}bgcustom — benefícios VIP e background personalizado\n\n` +
-          `*ℹ️ Outros / Dicas*\n` +
-          `• ${ctx.prefix}ajuda / ${ctx.prefix}help / ${ctx.prefix}menu — esta mensagem\n` +
-          `• ${ctx.prefix}prefixo [novo], ${ctx.prefix}config — configurações do grupo\n` +
-          `• ${ctx.prefix}individuais on/off, ${ctx.prefix}coop admin/todos — apenas admins\n` +
-          `• ${ctx.prefix}ping — status • ${ctx.prefix}id — IDs do chat e usuário\n\n` +
-          `Para mais detalhes, responda uma mídia com \`${ctx.prefix}fig\` ou \`${ctx.prefix}figsom\`.`,
+          `• ${p}fig [modo] (${p}s/${p}sticker) — cria figurinha (\`crop\` padrão)\n` +
+          `• ${p}figsom [modo] — figurinha de vídeo com som (até 10s)\n` +
+          `• [modo]: \`inteiro\`, \`esticar\` ou \`crop\`\n` +
+          `• ${p}renomear / ${p}rename — muda \`Pacote | Autor\` da figurinha\n\n` +
+          `*💰 Economia & Loja*\n` +
+          `• ${p}daily / ${p}diario — resgata moedas diárias\n` +
+          `• ${p}money / ${p}dinheiro — consulta seu saldo\n` +
+          `• ${p}pagar @pessoa <valor> — transfere moedas\n` +
+          `• ${p}loja — lista os itens à venda\n` +
+          `• ${p}comprar <id> — compra um item da loja\n` +
+          `• ${p}ver <id> — pré-visualiza um background\n` +
+          `• ${p}inventario / ${p}mochila — suas fichas de dica e pulo\n\n` +
+          `*👤 Perfil & Ranking*\n` +
+          `• ${p}perfil [@pessoa] — mostra seu card e estatísticas\n` +
+          `• ${p}bio <texto|limpar> — define ou apaga sua bio\n` +
+          `• ${p}temas — lista as cores/temas grátis do perfil\n` +
+          `• ${p}tema <id> — troca a cor do seu perfil\n` +
+          `• ${p}equipar <id|default> — equipa um background comprado\n` +
+          `• ${p}ranking [jogo] — ranking geral ou por jogo\n` +
+          `• ${p}recorde [jogo] — recordes de Gartic e Bandeira\n` +
+          `• ${p}vip — vê benefícios VIP\n` +
+          `• ${p}bgcustom — define background personalizado (VIP)\n\n` +
+          `*🛡️ Admins do Grupo*\n` +
+          `• ${p}config — mostra as configurações atuais\n` +
+          `• ${p}prefixo <novo> — altera o prefixo do bot\n` +
+          `• ${p}individuais on/off — liga/desliga jogos individuais\n` +
+          `• ${p}coop admin/todos — define quem inicia Gartic/Bandeira\n\n` +
+          `*ℹ️ Sistema*\n` +
+          `• ${p}ajuda / ${p}help / ${p}menu — mostra esta mensagem\n` +
+          `• ${p}ping — verifica se o bot está online\n` +
+          `• ${p}id — mostra IDs do chat e do usuário` +
+          ownerSection,
       );
     },
     async ping(ctx) {
@@ -852,6 +871,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       }
       const session = gameManager.create(ctx.groupJid, startGame.type);
       session.mode = startGame.mode;
+      session.ctx = ctx;
       if (startGame.mode === 'solo') session.ownerId = ctx.senderJid;
       try {
         await startGame.start(ctx, session, args);
@@ -864,6 +884,13 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
     }
 
     // Comando de jogo em andamento (ex.: !dica, !pular)
+    if (
+      !active &&
+      ['dica', 'pular'].includes(cmd) &&
+      candidates.some((game) => game.type === 'gartic' || game.type === 'bandeira')
+    ) {
+      return say(ctx, 'Não há nenhuma partida de Gartic ou Bandeira em andamento no momento.');
+    }
     if (!active || active.type !== inGame.type) {
       return say(ctx, `Não há partida de *${inGame.name}* em andamento. Use *${ctx.prefix}${inGame.startCommands[0]}* para começar.`);
     }

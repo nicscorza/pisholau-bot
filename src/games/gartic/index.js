@@ -13,9 +13,9 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matchRankingRows, registerCorrect, sendFinalSummary } from '../shared/survival.js';
+import { recordGroupRound } from '../shared/tips.js';
 import { log, errMsg } from '../../core/logger.js';
 import { sleep, formatRanking, plural } from '../../core/utils.js';
-import { setConnectionAwareTimeout } from '../shared/connectionTimeout.js';
 import { classifyGuess, buildMask, pickRevealIndexes, countLetters, slugifyAnswer } from './utils.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets/gartic');
@@ -108,21 +108,33 @@ function scheduleNextRound(ctx, session) {
   }, NEXT_ROUND_DELAY_MS);
 }
 
-function clearRoundTimers(session, round) {
-  session.clearTimer(round.timer);
-  for (const timer of round.warningTimers) session.clearTimer(timer);
-}
-
-function scheduleRoundWarnings(ctx, session, round) {
-  for (const seconds of [30, 15]) {
-    const warningMs = seconds * 1_000;
-    if (ROUND_MS <= warningMs) continue;
-    const timer = session.setTimeout(() => {
+function armRound(ctx, session, round, options = {}) {
+  const warnings = [30, 15].map((seconds) => ({
+    atMs: ROUND_MS > seconds * 1_000 ? ROUND_MS - seconds * 1_000 : 0, // 0 = sem aviso
+    fn: () => {
       if (session.ended || round.closed || session.data.round !== round) return;
       return say(ctx, `⏳ Faltam ${seconds} segundos!`);
-    }, ROUND_MS - warningMs);
-    round.warningTimers.push(timer);
-  }
+    },
+  }));
+  session.startTurn(ROUND_MS, () => onRoundTimeout(ctx, session, round), { ...options, warnings });
+}
+
+function sendRound(ctx, session, round) {
+  const m = session.data;
+  const caption =
+    `🎨 *GARTIC — Rodada ${round.id}* · 🔥 Sequência: *${m.solved}*\n` +
+    `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
+    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem a resposta no chat!`;
+  return ctx.transport.sendImage(session.groupJid, path.join(ASSETS_DIR, round.entry.imagem), caption);
+}
+
+/** Retomada após queda: reenvia o desenho da rodada aberta e renova o tempo. */
+async function resume(ctx, session) {
+  const round = session.data?.round;
+  if (!round?.ready || round.closed) return; // entre rodadas: a próxima já está agendada
+  const status = await session.deliver(() => sendRound(ctx, session, round));
+  if (status !== 'sent') return status;
+  if (!round.closed && session.data.round === round) armRound(ctx, session, round, { keepOpenedAt: true });
 }
 
 async function startRound(ctx, session) {
@@ -139,8 +151,6 @@ async function startRound(ctx, session) {
     revealed: new Set(pickRevealIndexes(entry.resposta, MAX_HINT_LEVEL)),
     nearCooldown: new Map(),
     nearCount: 0,
-    timer: null,
-    warningTimers: [],
   };
   m.round = round;
 
@@ -149,32 +159,20 @@ async function startRound(ctx, session) {
     if (session.ended || round.closed || m.round !== round) return;
   }
 
-  const caption =
-    `🎨 *GARTIC — Rodada ${round.id}* · 🔥 Sequência: *${m.solved}*\n` +
-    `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
-    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem a resposta no chat!`;
-
   // Aceita palpites assim que o envio começa: a mensagem de resposta pode chegar antes
   // de sendImage resolver, embora a imagem já tenha sido publicada no grupo.
   round.ready = true;
-  try {
-    const sent = await ctx.transport.sendImage(session.groupJid, path.join(ASSETS_DIR, entry.imagem), caption);
-    if (sent === false) throw new Error('transporte não conseguiu enviar a imagem');
-  } catch (e) {
-    log.error(`[${session.groupJid}] falha ao enviar imagem ${entry.imagem}: ${errMsg(e)}`);
+  const status = await session.deliver(() => sendRound(ctx, session, round));
+  if (status === 'deferred') return; // queda no envio: resume() reenvia
+  if (status === 'failed') {
+    log.error(`[${session.groupJid}] falha ao enviar imagem ${entry.imagem}`);
     round.closed = true;
     return finishMatch(ctx, session, 'error');
   }
   if (session.ended || round.closed || m.round !== round) return; // !parar/fim enquanto a imagem subia
 
-  round.timer = setConnectionAwareTimeout(
-    ctx,
-    session,
-    () => onRoundTimeout(ctx, session, round),
-    ROUND_MS,
-    (timer) => { round.timer = timer; },
-  );
-  scheduleRoundWarnings(ctx, session, round);
+  armRound(ctx, session, round);
+  await recordGroupRound(ctx);
   log.info(`[${session.groupJid}] Gartic: rodada ${round.id} -> "${entry.id}"`);
 }
 
@@ -192,7 +190,7 @@ async function finishMatch(ctx, session, reason) {
   if (round) {
     // síncrono, antes de qualquer await: palpites/comandos/timers tardios são ignorados
     round.closed = true;
-    clearRoundTimers(session, round);
+    session.stopTurn();
   }
 
   const header = {
@@ -264,7 +262,7 @@ async function onCommand(ctx, cmd, session) {
     }
     // Fecha a rodada de forma síncrona: impede acerto/timeout/outro pulo ao mesmo tempo.
     round.closed = true;
-    clearRoundTimers(session, round);
+    session.stopTurn();
     if (!usedConsumable) m.skipsLeft--;
     await say(
       ctx,
@@ -299,7 +297,7 @@ async function onMessage(ctx, session) {
   // Tudo até o primeiro `await` é síncrono: round.closed funciona como trava. Dois acertos
   // simultâneos só geram uma recompensa e só agendam UMA próxima rodada.
   round.closed = true;
-  clearRoundTimers(session, round);
+  session.stopTurn();
 
   const coins = COINS_PER_CORRECT;
   const { number, name } = registerCorrect(m, ctx, coins);
@@ -346,6 +344,7 @@ export const garticGame = {
   onCommand,
   onMessage,
   onStop,
+  resume,
 };
 
 export default garticGame;

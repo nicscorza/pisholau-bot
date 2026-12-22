@@ -177,6 +177,65 @@ test('8-second high-motion videos fit the animated sticker output limit', async 
   }
 });
 
+test('12-second detailed HD videos adapt compression and duration to fit with EXIF', async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'pisholau-sticker-hd-test-'));
+  try {
+    const sourcePath = path.join(directory, 'source.mp4');
+    const generated = spawnSync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24:duration=12',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12',
+      '-vf', 'scale=320:180:flags=neighbor,noise=alls=100:allf=t+u,scale=1280:720:flags=neighbor',
+      '-shortest', '-c:v', 'libx264', '-preset', 'ultrafast',
+      '-b:v', '10M', '-maxrate', '10M', '-bufsize', '20M',
+      '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-b:a', '64k',
+      sourcePath,
+    ]);
+    assert.equal(generated.status, 0, generated.stderr.toString());
+    const input = await readFile(sourcePath);
+    assert.ok(input.length < 16 * 1024 * 1024);
+
+    const result = await createAnimatedSticker(input, directory, { withSound: true });
+    const sticker = await injectStickerExif(
+      result.buffer,
+      createStickerMetadata('Maria'),
+      path.join(directory, 'sticker-with-metadata.webp'),
+    );
+    const stickerPath = path.join(directory, 'verified.webp');
+    await writeFile(stickerPath, sticker);
+    const probe = spawnSync('ffprobe', [
+      '-v', 'error',
+      '-show_entries', 'stream=codec_name,width,height',
+      '-of', 'json',
+      stickerPath,
+    ]);
+    assert.equal(probe.status, 0, probe.stderr.toString());
+    const videoStream = JSON.parse(probe.stdout.toString()).streams[0];
+    assert.equal(videoStream.codec_name, 'webp_anim');
+    assert.equal(Number(videoStream.width), 512);
+    assert.equal(Number(videoStream.height), 512);
+    assert.ok(sticker.length <= 500 * 1024);
+    assert.deepEqual(getExifJson(sticker)['sticker-pack-name'], '🤖 Pisholau Bot');
+
+    const soundPath = path.join(directory, 'sound.ogg');
+    await writeFile(soundPath, result.sound);
+    const soundProbe = spawnSync('ffprobe', [
+      '-v', 'error',
+      '-show_entries', 'format=duration',
+      '-of', 'default=noprint_wrappers=1:nokey=1',
+      soundPath,
+    ]);
+    assert.equal(soundProbe.status, 0, soundProbe.stderr.toString());
+    assert.ok(Number(soundProbe.stdout.toString().trim()) <= result.durationUsed + 0.1);
+    t.diagnostic(
+      `Perfil usado: ${result.compressionProfile.scale}px, ${result.compressionProfile.fps} fps, q:v ${result.compressionProfile.quality}; duração: ${result.durationUsed}s.`,
+    );
+    assert.ok(result.compressionProfile.scale <= 256 || result.wasDurationReduced);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('animated framing modes output 512x512 without FFmpeg errors', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'pisholau-sticker-framing-test-'));
   try {

@@ -20,7 +20,7 @@ function createHarness() {
   const sent = [];
   let downloadedImage = null;
   const router = createRouter({ games, gameManager: new GameManager(), db, cooldownMs: 0 });
-  const send = (text, senderJid = SENDER, mentionedJids = []) => router.handle({
+  const send = (text, senderJid = SENDER, mentionedJids = [], admin = true) => router.handle({
     transport: {
       sendText: async (_group, message, mentions = []) => sent.push({ message, mentions }),
       sendImage: async (_group, image, message, mentions = []) =>
@@ -32,7 +32,8 @@ function createHarness() {
     mentionedJids,
     text,
     msg: { message: {} },
-    isAdmin: async () => true,
+    isGroup: true,
+    isAdmin: async () => admin,
   });
   return {
     db,
@@ -88,13 +89,42 @@ test('remvip menciona o JID LID removido, assim como darvip', async () => {
   db.close();
 });
 
-test('help lista comandos VIP mas não revela comandos exclusivos do dono', async () => {
+test('help oculta comandos do dono para usuários e admins, mas os mostra ao dono', async () => {
   const { db, sent, send } = createHarness();
-  await send('!help');
+  await send('!help', SENDER, [], false);
+  await send('!help', '5541999999999@s.whatsapp.net');
 
-  assert.match(sent[0].message, /!vip/);
-  assert.match(sent[0].message, /!bgcustom/);
-  assert.doesNotMatch(sent[0].message, /!darvip|!dar\b/);
+  for (const { message } of sent.slice(0, 2)) {
+    assert.match(message, /!vip/);
+    assert.match(message, /!bgcustom/);
+    assert.doesNotMatch(message, /👑 \*Dono do Bot\*/);
+    assert.doesNotMatch(message, /!darvip|!remvip|!dar\b/);
+  }
+
+  await send('!help', OWNER);
+  assert.match(sent[2].message, /👑 \*Dono do Bot\*/);
+  assert.match(sent[2].message, /!darvip @pessoa — concede VIP/);
+  assert.match(sent[2].message, /!remvip @pessoa — remove VIP/);
+  assert.match(sent[2].message, /!dar @pessoa <moedas> \[xp\] — adiciona moedas e\/ou XP/);
+  db.close();
+});
+
+test('help usa o prefixo configurado e descreve os comandos por seção', async () => {
+  const { db, sent, send } = createHarness();
+  db.setGroupPrefix(GROUP, '#');
+  await send('#ajuda');
+
+  assert.match(sent[0].message, /_Cooperativos:_\n• #gartic — acertem desenhos até o tempo acabar/);
+  assert.match(sent[0].message, /#bandeira \(#bandeiras\/#flag\/#flags\) — acertem bandeiras/);
+  assert.match(sent[0].message, /_Individuais:_/);
+  assert.match(sent[0].message, /#showdomilhao \(#show\/#milhao\) — 16 perguntas até R\$ 1 milhão/);
+  assert.match(sent[0].message, /#dica — pede uma dica · #pular — pula a rodada/);
+  assert.match(sent[0].message, /#fig \[modo\] \(#s\/#sticker\) — cria figurinha/);
+  assert.match(sent[0].message, /#renomear \/ #rename — muda/);
+  assert.match(sent[0].message, /#perfil \[@pessoa\] — mostra seu card e estatísticas/);
+  assert.match(sent[0].message, /#individuais on\/off — liga\/desliga jogos individuais/);
+  assert.match(sent[0].message, /#ajuda \/ #help \/ #menu — mostra esta mensagem/);
+  assert.doesNotMatch(sent[0].message, /!(?:gartic|bandeira|showdomilhao|fig)\b/);
   db.close();
 });
 

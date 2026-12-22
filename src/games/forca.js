@@ -11,6 +11,7 @@ import {
   clearInactivityTimers,
   resetInactivityTimers as startInactivityTimers,
 } from './shared/inactivity.js';
+import { recordSoloGame } from './shared/tips.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/forca');
 const imageCache = new Map(); // nome (sem extensão) -> Buffer
@@ -112,15 +113,21 @@ function enqueue(state, play) {
   return run;
 }
 
-function resetInactivityTimers(ctx, session, state) {
+function resetInactivityTimers(ctx, session, state, keepOpenedAt = false) {
   startInactivityTimers(session, state, {
-    ctx,
+    keepOpenedAt,
     onWarning: () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite na Forca!'),
-    onTimeout: () => sayOwner(
-      ctx,
-      session,
-      `⏰ Partida de Forca encerrada por inatividade. A palavra era *${state.word.toUpperCase()}*.`,
-    ),
+    onTimeout: async () => {
+      try {
+        await sayOwner(
+          ctx,
+          session,
+          `⏰ Partida de Forca encerrada por inatividade. A palavra era *${state.word.toUpperCase()}*.`,
+        );
+      } finally {
+        await recordSoloGame(ctx, session);
+      }
+    },
   });
 }
 
@@ -143,8 +150,6 @@ export const forcaGame = {
       wrongLetters: new Set(),
       hintUsed: false,
       over: false,
-      warningTimer: null,
-      timeoutTimer: null,
     };
 
     const caption =
@@ -153,8 +158,27 @@ export const forcaGame = {
       `⏳ Você tem até *3 minutos por palpite*.`;
 
     const message = ownerCaption(session, caption);
-    await sendImage(ctx, getImage('stage_0'), message.text, message.mentions);
-    resetInactivityTimers(ctx, session, session.state);
+    const status = await session.deliver(
+      () => ctx.transport.sendImage(ctx.groupJid, getImage('stage_0'), message.text, message.mentions),
+    );
+    if (status === 'failed') throw new Error('transporte não conseguiu enviar a imagem');
+    resetInactivityTimers(ctx, session, session.state); // sem conexão, fica pausado
+  },
+
+  /** Retomada após queda: reenvia o boneco e a palavra e renova o tempo. */
+  async resume(ctx, session) {
+    const state = session.state;
+    if (!state || state.over) return;
+    if ((state.pending ?? 0) >= MAX_PENDING_PLAYS) return session.deferResume();
+    return enqueue(state, async () => {
+      if (state.over || session.ended) return;
+      const message = ownerCaption(session, buildCaption(state, '🔁 *Forca — de onde paramos:*'));
+      const status = await session.deliver(() => ctx.transport.sendImage(
+        ctx.groupJid, getStageImagePath(state.wrongLetters.size), message.text, message.mentions,
+      ));
+      if (status !== 'sent') return status;
+      if (!state.over) resetInactivityTimers(ctx, session, state, true);
+    });
   },
 
   async onCommand(ctx, cmd, session) {
@@ -193,6 +217,7 @@ export const forcaGame = {
           );
           await saveWin(ctx, playerLabel(ctx));
           session.end();
+          await recordSoloGame(ctx, session);
           return;
         }
 
@@ -272,6 +297,7 @@ export const forcaGame = {
               );
               await saveWin(ctx, name);
               session.end();
+              await recordSoloGame(ctx, session);
               return;
             }
 
@@ -304,6 +330,7 @@ export const forcaGame = {
                 caption.mentions,
               );
               session.end();
+              await recordSoloGame(ctx, session);
               return;
             }
 
@@ -342,6 +369,7 @@ export const forcaGame = {
             );
             await saveWin(ctx, name);
             session.end();
+            await recordSoloGame(ctx, session);
             return;
           } catch (err) {
             state.guessedLetters = prevGuessed;
@@ -363,6 +391,10 @@ export const forcaGame = {
     }
     const word = session.state?.word?.toUpperCase() ?? '?';
     session.end();
-    await sayOwner(ctx, session, `🛑 Partida de Forca encerrada! A palavra era *${word}*.`);
+    try {
+      await sayOwner(ctx, session, `🛑 Partida de Forca encerrada! A palavra era *${word}*.`);
+    } finally {
+      await recordSoloGame(ctx, session);
+    }
   },
 };

@@ -6,6 +6,7 @@ import { GameManager } from './core/gameManager.js';
 import { createRouter } from './core/router.js';
 import { connectToWhatsApp } from './core/connection.js';
 import { games } from './games/index.js';
+import { createResilience } from './core/resilience.js';
 
 process.on('unhandledRejection', (err) => {
   console.error('[unhandledRejection]', err?.stack || err?.message || err);
@@ -21,6 +22,13 @@ const router = createRouter({
   cooldownMs: config.commandCooldownMs,
 });
 
+const resilience = createResilience({
+  games,
+  gameManager,
+  handle: router.handle,
+  getPrefix: (jid) => db.getGroupPrefix(jid) ?? config.prefix,
+});
+
 log.info(`Pisholau iniciando — jogos: ${games.map((g) => g.name).join(', ')}`);
 
 const connection = await connectToWhatsApp({
@@ -30,12 +38,18 @@ const connection = await connectToWhatsApp({
   getGroupPrefix: db.getGroupPrefix,
   allowSelfCommands: config.allowSelfCommands,
   announceGroupId: config.announceGroupId,
-  onMessage: router.handle,
+  onMessage: resilience.receive,
+  onDisconnect: resilience.disconnected,
+  onReconnect: resilience.reconnected,
+  onSynced: resilience.synced,
   onIdentity: db.linkIdentity,
 });
 
+resilience.watch(connection.checkAlive);
+
 function shutdown(signal) {
   log.info(`${signal} recebido, encerrando...`);
+  resilience.stop();
   gameManager.endAll(); // cancela todos os timers
   connection.stop();
   db.close();

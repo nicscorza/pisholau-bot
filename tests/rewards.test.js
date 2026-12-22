@@ -30,6 +30,11 @@ function createSession(type, mode = 'solo') {
     data: null,
     state: null,
     ended: false,
+    deliver(send) {
+      return Promise.resolve(send()).then((result) => result === false ? 'failed' : 'sent');
+    },
+    startTurn() {},
+    stopTurn() {},
     setTimeout(fn, ms) {
       return { fn, ms };
     },
@@ -138,7 +143,7 @@ test('vitórias em Forca e Termo concedem 10 moedas e 10 XP', async () => {
   }
 });
 
-test('vitória no Show do Milhão concede 10 moedas e 10 XP', async () => {
+test('Show do Milhão concede moedas por dificuldade e 10 XP ao vencer', async () => {
   const db = createDatabase(':memory:');
   const { ctx } = createContext(db);
   const session = createSession('milhao');
@@ -156,7 +161,7 @@ test('vitória no Show do Milhão concede 10 moedas e 10 XP', async () => {
         session,
       );
     }
-    assertRewards(db, 'milhao', 10);
+    assertRewards(db, 'milhao', 40, 10);
   } finally {
     globalThis.setTimeout = originalTimeout;
     session.end();

@@ -64,8 +64,10 @@ test('carrega as seis categorias usando pt e imagens existentes por slug', () =>
 test('rodadas com menos de 15 segundos não agendam avisos de tempo', async () => {
   const t = setup('g-short-round@g.us');
   await t.say('ana', '!gartic');
-  const round = await t.readyRound();
-  assert.deepEqual(round.warningTimers, []);
+  await t.readyRound();
+  const turn = t.gameManager.get('g-short-round@g.us').turn;
+  assert.deepEqual(turn.warnings.filter(({ atMs }) => atMs > 0), []);
+  assert.equal(turn.timers.length, 1); // somente o prazo final da rodada
   await t.say('ana', '!parar', { admin: true });
 });
 

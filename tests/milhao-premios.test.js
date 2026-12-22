@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameManager } from '../src/core/gameManager.js';
+import { createDatabase } from '../src/db/database.js';
 import { milhaoGame } from '../src/games/milhao.js';
 
-function match(onText) {
+function match(onText, db = { recordTipProgress: () => null }) {
   const session = new GameManager().create('g@g.us', 'milhao');
   const sent = [];
   const ctx = {
+    db,
     groupJid: 'g@g.us',
     senderJid: 'p@s.whatsapp.net',
     senderName: 'P',
@@ -41,4 +43,36 @@ test('parar durante a pausa após acertar paga o valor recém-garantido', async 
   await milhaoGame.start(ctx, session);
   await milhaoGame.onMessage({ ...ctx, text: answer(session) }, session);
   assert.match(sent.at(-1), /conquistado:\* R\$ 1\.000$/);
+});
+
+test('respostas corretas do Milhão pagam 1, 2, 3 ou 10 moedas conforme a dificuldade', async () => {
+  const db = createDatabase(':memory:');
+  const { ctx, session } = match(null, db);
+  const originalTimeout = globalThis.setTimeout;
+  const rewards = [
+    ...Array(5).fill(1),
+    ...Array(5).fill(2),
+    ...Array(5).fill(3),
+    10,
+  ];
+  session.startTurn = () => {};
+  globalThis.setTimeout = (callback, ...args) => {
+    queueMicrotask(() => callback(...args));
+    return 0;
+  };
+
+  try {
+    await milhaoGame.start(ctx, session);
+    let expectedBalance = 0;
+    for (const reward of rewards) {
+      expectedBalance += reward;
+      await milhaoGame.onMessage({ ...ctx, text: answer(session) }, session);
+      assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).coins, expectedBalance);
+    }
+    assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).xp, 10);
+  } finally {
+    globalThis.setTimeout = originalTimeout;
+    session.end();
+    db.close();
+  }
 });

@@ -6,6 +6,7 @@ import {
   clearInactivityTimers,
   resetInactivityTimers as startInactivityTimers,
 } from './shared/inactivity.js';
+import { recordSoloGame } from './shared/tips.js';
 
 const MAX_TRIES = 6;
 const GREEN = '🟩';
@@ -77,15 +78,21 @@ function sayOwner(ctx, session, text, label = 'Jogador') {
   return ctx.transport.sendText(ctx.groupJid, message.text, message.mentions);
 }
 
-function resetInactivityTimers(ctx, session, state) {
+function resetInactivityTimers(ctx, session, state, keepOpenedAt = false) {
   startInactivityTimers(session, state, {
-    ctx,
+    keepOpenedAt,
     onWarning: () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite no Termo!'),
-    onTimeout: () => sayOwner(
-      ctx,
-      session,
-      `⏰ Partida de Termo encerrada por inatividade.\n\n💡 A palavra era *${state.secret.display.toUpperCase()}*`,
-    ),
+    onTimeout: async () => {
+      try {
+        await sayOwner(
+          ctx,
+          session,
+          `⏰ Partida de Termo encerrada por inatividade.\n\n💡 A palavra era *${state.secret.display.toUpperCase()}*`,
+        );
+      } finally {
+        await recordSoloGame(ctx, session);
+      }
+    },
   });
 }
 
@@ -109,10 +116,8 @@ export const termoGame = {
       pattern: Array(5).fill('_'),
       processing: false,
       over: false,
-      warningTimer: null,
-      timeoutTimer: null,
     });
-    const sent = await sayOwner(
+    const status = await session.deliver(() => sayOwner(
       ctx,
       session,
       `🟩 *TERMO* 🟨\n\n` +
@@ -121,10 +126,23 @@ export const termoGame = {
         `🧩 Palavra: _ _ _ _ _\n📝 Tentativas restantes: ${MAX_TRIES}/${MAX_TRIES}\n\n` +
         `${GREEN} letra certa no lugar certo\n${YELLOW} letra existe, mas em outro lugar\n${BLACK} letra não existe (ou já usada)\n\n` +
         `Use *${ctx.prefix ?? '!'}parar* para encerrar (admins).`,
-    );
+    ));
     // O router encerra a sessão e avisa o erro.
-    if (sent === false) throw new Error('transporte não conseguiu enviar a abertura do Termo');
+    if (status === 'failed') throw new Error('transporte não conseguiu enviar a abertura do Termo');
     resetInactivityTimers(ctx, session, states.get(session));
+  },
+
+  /** Retomada após queda: reenvia o tabuleiro e renova o tempo. */
+  async resume(ctx, session) {
+    const state = states.get(session);
+    if (!state || state.over) return;
+    if (state.processing) return session.deferResume();
+    const board = state.history.length
+      ? render(state, '🔁 *Termo — de onde paramos:*')
+      : `🔁 *Termo*\n\n🧩 Palavra: _ _ _ _ _\n📝 Tentativas restantes: ${MAX_TRIES}/${MAX_TRIES}`;
+    const status = await session.deliver(() => sayOwner(ctx, session, board));
+    if (status !== 'sent') return status;
+    if (!state.over) resetInactivityTimers(ctx, session, state, true);
   },
 
   // Mensagens comuns do jogador só valem quando contêm uma palavra válida de 5 letras.
@@ -144,7 +162,11 @@ export const termoGame = {
     }
     session.end();
     const reveal = state ? `\n\n💡 A palavra era *${state.secret.display.toUpperCase()}*` : '';
-    await sayOwner(ctx, session, `🛑 Partida de Termo encerrada.${reveal}`);
+    try {
+      await sayOwner(ctx, session, `🛑 Partida de Termo encerrada.${reveal}`);
+    } finally {
+      await recordSoloGame(ctx, session);
+    }
   },
 };
 
@@ -195,13 +217,17 @@ async function processGuess(ctx, session, raw) {
           log.error(`[${ctx.groupJid}] falha ao salvar vitória do termo: ${errMsg(e)}`);
         }
         session.end();
-        await sayOwner(
-          ctx,
-          session,
-          render(state, '🎉 *ACERTOU!*') +
-            `\n\n🏆 A palavra era *${secretName}*\n` +
-            `🪙 +10 moedas · ✨ +10 XP (${tries}/${MAX_TRIES}).`,
-        );
+        try {
+          await sayOwner(
+            ctx,
+            session,
+            render(state, '🎉 *ACERTOU!*') +
+              `\n\n🏆 A palavra era *${secretName}*\n` +
+              `🪙 +10 moedas · ✨ +10 XP (${tries}/${MAX_TRIES}).`,
+          );
+        } finally {
+          await recordSoloGame(ctx, session);
+        }
         return;
       }
 
@@ -209,7 +235,11 @@ async function processGuess(ctx, session, raw) {
         state.over = true;
         clearInactivityTimers(session, state);
         session.end();
-        await sayOwner(ctx, session, render(state, '😕 *Fim das tentativas!*') + `\n\n💡 A palavra era *${secretName}*`);
+        try {
+          await sayOwner(ctx, session, render(state, '😕 *Fim das tentativas!*') + `\n\n💡 A palavra era *${secretName}*`);
+        } finally {
+          await recordSoloGame(ctx, session);
+        }
         return;
       }
 

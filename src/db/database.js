@@ -70,6 +70,13 @@ CREATE TABLE IF NOT EXISTS group_settings (
   allow_individual INTEGER NOT NULL DEFAULT 1,
   coop_admin_only INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS group_tip_progress (
+  group_id TEXT PRIMARY KEY NOT NULL,
+  group_rounds INTEGER NOT NULL DEFAULT 0,
+  solo_games INTEGER NOT NULL DEFAULT 0,
+  next_tip_index INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 /** Cria o banco. Para começar do zero, remova o arquivo antes de iniciar o bot. */
@@ -473,6 +480,35 @@ export function createDatabase(dbPath) {
     };
   });
 
+  const recordTipProgressTransaction = db.transaction((groupId, kind, threshold, tipCount) => {
+    db.prepare('INSERT OR IGNORE INTO group_tip_progress (group_id) VALUES (?)').run(groupId);
+    const column = kind === 'group_round' ? 'group_rounds' : 'solo_games';
+    db.prepare(`UPDATE group_tip_progress SET ${column} = ${column} + 1 WHERE group_id = ?`).run(groupId);
+    const progress = db.prepare(`
+      SELECT ${column} AS count, next_tip_index
+      FROM group_tip_progress WHERE group_id = ?
+    `).get(groupId);
+    if (progress.count % threshold !== 0) return null;
+
+    const tipIndex = progress.next_tip_index % tipCount;
+    db.prepare('UPDATE group_tip_progress SET next_tip_index = ? WHERE group_id = ?')
+      .run((tipIndex + 1) % tipCount, groupId);
+    return { count: progress.count, tipIndex };
+  });
+
+  function recordTipProgress(groupId, kind, threshold, tipCount) {
+    if (!['group_round', 'solo_game'].includes(kind)) {
+      throw new TypeError('tipo de progresso de dica inválido');
+    }
+    if (!Number.isSafeInteger(threshold) || threshold < 1) {
+      throw new RangeError('o intervalo da dica deve ser um inteiro positivo');
+    }
+    if (!Number.isSafeInteger(tipCount) || tipCount < 1) {
+      throw new RangeError('a quantidade de dicas deve ser um inteiro positivo');
+    }
+    return recordTipProgressTransaction(groupId, kind, threshold, tipCount);
+  }
+
   function setGroupSettings(chatId, settings, defaultPrefix = '!') {
     const current = getGroupSettingsStmt.get(chatId) ?? {
       prefix: null,
@@ -496,6 +532,7 @@ export function createDatabase(dbPath) {
     resolveUserId: identity.resolve,
     pendingLinks: identity.pending,
     mergeLinkedProfiles: identity.mergePending,
+    recordTipProgress,
     addWin(groupId, gameId, userId, userName, reward = null) {
       const rewards = reward === null ? null : normalizeRewards(reward);
       addWinAndProfile(groupId, gameId, userId, userName, rewards);

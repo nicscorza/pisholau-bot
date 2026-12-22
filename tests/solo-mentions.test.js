@@ -26,14 +26,7 @@ function createMatch(type) {
         (sent.push({ type: 'image', text: caption, mentions }), true),
     },
   };
-  const scheduled = [];
-  const setTimeout = session.setTimeout.bind(session);
-  session.setTimeout = (fn, ms) => {
-    const timer = setTimeout(fn, ms);
-    scheduled.push({ fn, ms });
-    return timer;
-  };
-  return { ctx, session, sent, scheduled };
+  return { ctx, session, sent };
 }
 
 function assertMention(message, expectedText, labeled = true) {
@@ -63,9 +56,10 @@ test('Termo menciona o dono ao iniciar, alertar inatividade e encerrar por timeo
 
     await termoGame.onMessage({ ...match.ctx, text: 'zzzzz' }, match.session);
     assertMention(match.sent.at(-1), 'Descobertas', true);
-    await match.scheduled.find(({ ms }) => ms === 150_000).fn();
+    const turn = match.session.turn;
+    await turn.warnings[0].fn();
     assertMention(match.sent.at(-1), 'Faltam 30 segundos');
-    await match.scheduled.find(({ ms }) => ms === 180_000).fn();
+    await turn.onExpire();
     assertMention(match.sent.at(-1), 'encerrada por inatividade');
   } finally {
     Math.random = originalRandom;
@@ -110,9 +104,10 @@ test('Forca menciona o dono em imagem inicial, alerta de inatividade, timeout e 
   await forcaGame.handleGuess(match.ctx, match.session, wrongLetter, false);
   assertMention(match.sent.at(-1), 'errou', true);
 
-  await match.scheduled.find(({ ms }) => ms === 150_000).fn();
+  const turn = match.session.turn;
+  await turn.warnings[0].fn();
   assertMention(match.sent.at(-1), 'Faltam 30 segundos');
-  await match.scheduled.find(({ ms }) => ms === 180_000).fn();
+  await turn.onExpire();
   assertMention(match.sent.at(-1), 'encerrada por inatividade');
 
   const victory = createMatch('forca');

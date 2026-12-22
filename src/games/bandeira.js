@@ -10,9 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import countries from './bandeiraData.js';
 import { matchRankingRows, registerCorrect, sendFinalSummary } from './shared/survival.js';
+import { recordGroupRound } from './shared/tips.js';
 import { log, errMsg } from '../core/logger.js';
 import { sleep, formatRanking, plural } from '../core/utils.js';
-import { setConnectionAwareTimeout } from './shared/connectionTimeout.js';
 import { classifyGuess, compact, normalizeText, buildMask, pickRevealIndexes, countLetters } from './gartic/utils.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/bandeiras');
@@ -124,7 +124,6 @@ async function startRound(ctx, session) {
     revealed: new Set(),
     nearCooldown: new Map(),
     nearCount: 0,
-    timer: null,
   };
   m.round = round;
 
@@ -148,36 +147,45 @@ async function startRound(ctx, session) {
   if (session.ended || m.round !== round) return; // !parar durante a leitura
   round.revealed = new Set(pickRevealIndexes(round.entry.name, MAX_HINT_LEVEL));
 
-  const caption =
-    `🚩 *BANDEIRA — Rodada ${round.id}* · 🔥 Sequência: *${m.solved}*\n` +
-    `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
-    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem o nome do país no chat!`;
-
+  round.buffer = buffer;
   // Como no Gartic: aceita palpites já durante o envio da imagem.
   round.ready = true;
-  try {
-    if (buffer) {
-      const sent = await ctx.transport.sendImage(session.groupJid, buffer, caption);
-      if (sent === false) throw new Error('transporte não conseguiu enviar a bandeira');
-    } else {
-      // Fallback: nenhum arquivo local pôde ser lido -> usa o emoji da bandeira.
-      await say(ctx, `😕 Não consegui carregar a imagem, então vai em emoji:\n\n${emojiFlag(round.entry.code)}\n\n${caption}`);
-    }
-  } catch (e) {
-    log.error(`[${session.groupJid}] falha ao enviar bandeira ${round.entry.code}: ${errMsg(e)}`);
+  const status = await session.deliver(() => sendRound(ctx, session, round));
+  if (status === 'deferred') return; // queda no envio: resume() reenvia
+  if (status === 'failed') {
+    log.error(`[${session.groupJid}] falha ao enviar bandeira ${round.entry.code}`);
     round.closed = true;
     return finishMatch(ctx, session, 'error');
   }
   if (session.ended || round.closed || m.round !== round) return; // !parar ou acerto enquanto a imagem subia
 
-  round.timer = setConnectionAwareTimeout(
-    ctx,
-    session,
-    () => onRoundTimeout(ctx, session, round),
-    ROUND_MS,
-    (timer) => { round.timer = timer; },
-  );
+  armRound(ctx, session, round);
+  await recordGroupRound(ctx);
   log.info(`[${session.groupJid}] Bandeira: rodada ${round.id} -> "${round.entry.code}"`);
+}
+
+function sendRound(ctx, session, round) {
+  const m = session.data;
+  const caption =
+    `🚩 *BANDEIRA — Rodada ${round.id}* · 🔥 Sequência: *${m.solved}*\n` +
+    `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
+    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem o nome do país no chat!`;
+  if (round.buffer) return ctx.transport.sendImage(session.groupJid, round.buffer, caption);
+  // Fallback: nenhum arquivo local pôde ser lido -> usa o emoji da bandeira.
+  return say(ctx, `😕 Não consegui carregar a imagem, então vai em emoji:\n\n${emojiFlag(round.entry.code)}\n\n${caption}`);
+}
+
+function armRound(ctx, session, round, options) {
+  session.startTurn(ROUND_MS, () => onRoundTimeout(ctx, session, round), options);
+}
+
+/** Retomada após queda: reenvia a bandeira da rodada aberta e renova o tempo. */
+async function resume(ctx, session) {
+  const round = session.data?.round;
+  if (!round?.ready || round.closed) return; // entre rodadas: a próxima já está agendada
+  const status = await session.deliver(() => sendRound(ctx, session, round));
+  if (status !== 'sent') return status;
+  if (!round.closed && session.data.round === round) armRound(ctx, session, round, { keepOpenedAt: true });
 }
 
 async function onRoundTimeout(ctx, session, round) {
@@ -193,7 +201,7 @@ async function finishMatch(ctx, session, reason) {
   const round = m.round;
   if (round) {
     round.closed = true;
-    session.clearTimer(round.timer);
+    session.stopTurn();
   }
 
   const reveal = round ? `*${answerOf(round.entry)}* ${emojiFlag(round.entry.code)}` : '?';
@@ -273,7 +281,7 @@ async function onCommand(ctx, cmd, session) {
     }
     // Fecha a rodada de forma síncrona: impede acerto/timeout/outro pulo ao mesmo tempo.
     round.closed = true;
-    session.clearTimer(round.timer);
+    session.stopTurn();
     if (!usedConsumable) m.skipsLeft--;
     await say(
       ctx,
@@ -297,7 +305,7 @@ async function onMessage(ctx, session) {
 
   // ---- Acerto ---- (síncrono até o primeiro await: round.closed é a trava)
   round.closed = true;
-  session.clearTimer(round.timer);
+  session.stopTurn();
 
   const coins = COINS_PER_CORRECT;
   const { number, name } = registerCorrect(m, ctx, coins);
@@ -342,12 +350,13 @@ export const bandeiraGame = {
   rankingLabels: ['acerto', 'acertos'],
   supportsRecord: true,
   description: 'Modo sobrevivência: acertem bandeiras até o tempo esgotar!',
-  startCommands: ['bandeira', 'flag'],
+  startCommands: ['bandeira', 'bandeiras', 'flag', 'flags'],
   commands: ['dica', 'pular'],
   start,
   onCommand,
   onMessage,
   onStop,
+  resume,
 };
 
 export default bandeiraGame;

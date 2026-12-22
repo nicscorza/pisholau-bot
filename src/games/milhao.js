@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { log, errMsg } from '../core/logger.js';
 import { formatMention } from '../core/utils.js';
-import { setConnectionAwareTimeout } from './shared/connectionTimeout.js';
+import { recordSoloGame } from './shared/tips.js';
 
 const DATA_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/questions.json');
 const QUESTIONS = JSON.parse(fs.readFileSync(DATA_PATH, 'utf8'));
@@ -18,6 +18,7 @@ const PRIZES = [
   100_000, 200_000, 300_000, 400_000, 500_000, 1_000_000,
 ];
 const DIFFICULTIES = ['easy', 'easy', 'easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'medium', 'medium', 'hard', 'hard', 'hard', 'hard', 'hard', 'hard'];
+const COINS_PER_DIFFICULTY = { easy: 1, medium: 2, hard: 3 };
 
 const say = (ctx, state, text, quoteCtx = null) => {
   const quoted = quoteCtx?.msg ?? quoteCtx?.raw ?? quoteCtx?.quoted ?? null;
@@ -79,11 +80,6 @@ function prepareOptions(question) {
   };
 }
 
-function removeTimer(session, state) {
-  if (state.timer) session.clearTimer(state.timer);
-  state.timer = null;
-}
-
 function wrongPrize(state) {
   if (state.index === 0 || state.index === 15) return 0;
   return PRIZES[state.index - 1] / 2;
@@ -131,15 +127,8 @@ function renderQuestion(state, header = '') {
   return lines.join('\n');
 }
 
-function scheduleTimer(ctx, session, state) {
-  removeTimer(session, state);
-  state.timer = setConnectionAwareTimeout(
-    ctx,
-    session,
-    () => timeoutQuestion(ctx, session),
-    QUESTION_MS,
-    (timer) => { state.timer = timer; },
-  );
+function scheduleTimer(ctx, session, state, options) {
+  session.startTurn(QUESTION_MS, () => timeoutQuestion(ctx, session), options);
 }
 
 async function timeoutQuestion(ctx, session) {
@@ -156,24 +145,28 @@ async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
 
   if (reason === 'win') {
     try {
-      await ctx.db?.addWin(ctx.groupJid, 'milhao', state.startedBy, state.starterName, { coins: 10, xp: 10 });
+      await ctx.db?.addWin(ctx.groupJid, 'milhao', state.startedBy, state.starterName, { coins: 0, xp: 10 });
     } catch (e) {
       log.error(`[${ctx.groupJid}] falha ao salvar vitória do milhao: ${errMsg(e)}`);
     }
   }
 
-  if (reason === 'stop') {
-    await say(ctx, state, `🛑 Você decidiu parar!\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}`, quoteCtx);
-  } else if (reason === 'win') {
-    await say(ctx, state, `🏆 *VOCÊ ACABOU DE GANHAR O MILHÃO!*\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}\n\n🪙 +10 moedas · ✨ +10 XP`, quoteCtx);
-  } else {
-    await say(ctx,
-      state,
-      `❌ ${reason === 'timeout' ? 'Tempo esgotado!' : 'Resposta errada!'}\n` +
-      `✅ A resposta certa era: *${correct}*\n\n` +
-      `💰 *Valor final conquistado:* ${formatPrize(winnings)}`,
-      quoteCtx,
-    );
+  try {
+    if (reason === 'stop') {
+      await say(ctx, state, `🛑 Você decidiu parar!\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}`, quoteCtx);
+    } else if (reason === 'win') {
+      await say(ctx, state, `🏆 *VOCÊ ACABOU DE GANHAR O MILHÃO!*\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}\n\n🪙 +10 moedas · ✨ +10 XP`, quoteCtx);
+    } else {
+      await say(ctx,
+        state,
+        `❌ ${reason === 'timeout' ? 'Tempo esgotado!' : 'Resposta errada!'}\n` +
+        `✅ A resposta certa era: *${correct}*\n\n` +
+        `💰 *Valor final conquistado:* ${formatPrize(winnings)}`,
+        quoteCtx,
+      );
+    }
+  } finally {
+    await recordSoloGame(ctx, session);
   }
 }
 
@@ -186,13 +179,13 @@ async function presentQuestion(ctx, session, state, announce = true) {
   const header = state.replaced ? '⏭️ *Pergunta pulada!*' : '';
   state.replaced = false;
   const version = state.questionVersion;
-  const sent = await say(ctx, state, renderQuestion(state, header));
-  if (state.questionVersion !== version) return true;
-  if (sent === false) {
+  const status = await session.deliver(() => say(ctx, state, renderQuestion(state, header)));
+  if (state.questionVersion !== version || status === 'deferred') return true;
+  if (status === 'failed') {
     if (!session.ended) {
       // Ninguém viu a pergunta: encerra em vez de deixar o tempo correr.
       state.over = true;
-      removeTimer(session, state);
+      session.stopTurn();
       session.end();
       log.error(`[${ctx.groupJid}] pergunta do milhão não enviada; partida encerrada`);
       if (announce) await say(ctx, state, '😕 Não consegui enviar a pergunta, então a partida foi encerrada.');
@@ -240,7 +233,6 @@ export const milhaoGame = {
       universitiesUsed: false,
       eliminated: new Set(),
       helpsAllowed: true,
-      timer: null,
       processed: false,
       processingHelp: false,
       usedHelpThisQuestion: null,
@@ -269,7 +261,7 @@ export const milhaoGame = {
     if (cmd === 'parar') {
       state.processed = true;
       state.over = true;
-      removeTimer(session, state);
+      session.stopTurn();
       await finish(ctx, session, state, 'stop', stopPrize(state), ctx);
       return;
     }
@@ -301,7 +293,7 @@ export const milhaoGame = {
       state.usedHelpThisQuestion = 'pular';
       state.usedHelpsInQuestion.add('pular');
       state.processed = true;
-      removeTimer(session, state);
+      session.stopTurn();
       if (!usedConsumable) state.skipsLeft--;
       state.usedIds.add(replacement.id);
       state.question = prepareOptions(replacement);
@@ -431,6 +423,19 @@ export const milhaoGame = {
     }
   },
 
+  /** Retomada após queda: reenvia a mesma pergunta (mantendo eliminadas e ajudas). */
+  async resume(ctx, session) {
+    const state = session.data;
+    if (!state?.question || state.over || state.processed) return; // em transição: o próprio fluxo apresenta a próxima
+    if (state.processingHelp) return session.deferResume();
+    const version = state.questionVersion;
+    const status = await session.deliver(() => say(ctx, state, renderQuestion(state, '🔁 *Mesma pergunta:*')));
+    if (status !== 'sent') return status;
+    if (!state.over && !state.processed && state.questionVersion === version) {
+      scheduleTimer(ctx, session, state, { keepOpenedAt: true });
+    }
+  },
+
   async onMessage(ctx, session) {
     const state = session.data;
     if (!state || state.over || state.processed || state.processingHelp || session.ended || !starterOnly(ctx, state)) return;
@@ -458,8 +463,15 @@ export const milhaoGame = {
     }
 
     state.processed = true;
-    removeTimer(session, state);
+    session.stopTurn();
     if (index === state.question.correctIndex) {
+      const coins = state.index === 15 ? 10 : COINS_PER_DIFFICULTY[DIFFICULTIES[state.index]];
+      try {
+        ctx.db?.addRewards(ctx.groupJid, state.startedBy, { coins, xp: 0 });
+      } catch (e) {
+        log.error(`[${ctx.groupJid}] falha ao salvar recompensa por resposta do milhão: ${errMsg(e)}`);
+      }
+
       if (state.index === 15) {
         state.over = true;
         await finish(ctx, session, state, 'win', PRIZES[15], ctx);
@@ -475,7 +487,7 @@ export const milhaoGame = {
         await say(
           ctx,
           state,
-          `✅ *CERTA RESPOSTA!* Você garantiu *${formatPrize(guaranteedPrize)}*!`,
+          `✅ *CERTA RESPOSTA!* Você garantiu *${formatPrize(guaranteedPrize)}* e ganhou 🪙 ${coins} ${coins === 1 ? 'moeda' : 'moedas'}!`,
           ctx,
         );
         if (session.ended) return;
@@ -493,7 +505,7 @@ export const milhaoGame = {
     const state = session.data;
     if (!state || state.over || session.ended) return;
     state.over = true;
-    removeTimer(session, state);
+    session.stopTurn();
     await finish(ctx, session, state, 'stop', stopPrize(state), ctx);
   },
 };
