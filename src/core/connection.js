@@ -410,10 +410,18 @@ export async function connectToWhatsApp({
 
     const text = extractText(msg);
     if (!text) return null;
+    const contextInfo = normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo;
 
-    // Anti-loop: mensagens do próprio número só valem como COMANDO e só no modo de teste.
     const fromMe = Boolean(msg.key.fromMe);
-    if (fromMe && !(allowSelfCommands && text.trimStart().startsWith(activePrefix))) return null;
+    const botInteraction = getBotInteraction(msg);
+    const isSelfTestInteraction =
+      allowSelfCommands && (botInteraction.isBotMentioned || botInteraction.isReplyToBot);
+    // Evita loops; em modo de teste, também aceita menções/replies explícitos enviados por você.
+    if (
+      fromMe &&
+      !(allowSelfCommands && text.trimStart().startsWith(activePrefix)) &&
+      !isSelfTestInteraction
+    ) return null;
 
     const senderJid = fromMe
       ? jidNormalizedUser(sock.user.id)
@@ -452,13 +460,14 @@ export async function connectToWhatsApp({
         .map(normJid)
         .filter(Boolean),
       repliedJid: normJid(normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.participant),
+      quotedText: extractText({ message: contextInfo?.quotedMessage }),
       text,
       sentAt: toSeconds(msg.messageTimestamp) * 1_000,
       key: msg.key,
       msg,
       raw: msg,
       isGroup,
-      ...getBotInteraction(msg),
+      ...botInteraction,
       isAdmin: () => (isGroup ? isGroupAdmin(msg, senderJid) : true),
     };
   }

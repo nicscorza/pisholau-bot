@@ -20,6 +20,7 @@ import { shopItems } from '../data/shopItems.js';
 import { OWNER_JID } from '../config.js';
 import { hasVipAccess } from '../db/database.js';
 import { createSticker, renameSticker } from '../utils/sticker.js';
+import { generateReply } from '../services/ai.js';
 
 const senderIds = (ctx) => [ctx.senderJid, ...(ctx.senderAltJids ?? [])];
 const isOwner = (ctx) => Boolean(OWNER_JID) && senderIds(ctx).includes(OWNER_JID);
@@ -88,6 +89,13 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   }
 
   const say = (ctx, text) => ctx.transport.sendText(ctx.groupJid, text);
+  async function respondToBotInteraction(ctx) {
+    const text = ctx.quotedText
+      ? `Mensagem citada: ${ctx.quotedText}\nMensagem atual: ${ctx.text}`
+      : ctx.text;
+    const reply = await generateReply({ text, userId: ctx.senderJid, prefix: ctx.prefix });
+    if (reply) await ctx.transport.sendText(ctx.groupJid, reply, [], ctx.msg);
+  }
   function stickerMemberName(ctx) {
     const savedName = ctx.db.getProfile(ctx.groupJid, ctx.senderJid).user_name?.trim();
     const pushName = ctx.senderName?.trim();
@@ -926,6 +934,13 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       const session = gameManager.get(ctx.groupJid);
       if (session && (session.mode !== 'solo' || session.ownerId === ctx.senderJid)) {
         await byType.get(session.type)?.onMessage?.(ctx, session);
+      }
+
+      if (ctx.isGroup && !session && (ctx.isBotMentioned || ctx.isReplyToBot)) {
+        void respondToBotInteraction(ctx).catch((e) => {
+          log.error(`[${ctx.groupJid}] falha ao responder menção: ${errMsg(e)}`);
+        });
+        return;
       }
 
       // No PV, apresenta-se uma vez por contato a cada hora; comandos seguem o fluxo normal.
