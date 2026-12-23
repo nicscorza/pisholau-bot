@@ -76,6 +76,24 @@ test('transporte envia figurinha como mídia sticker do Baileys', async () => {
   assert.deepEqual(sentMessage, { sticker, sound });
 });
 
+test('transporte retorna a chave enviada e edita a mensagem', async () => {
+  const key = { id: 'ping-message', fromMe: true };
+  const sentMessages = [];
+  const transport = createWhatsAppTransport(() => ({
+    async sendMessage(_jid, message) {
+      sentMessages.push(message);
+      return { key };
+    },
+  }));
+
+  assert.equal(await transport.sendTextAndGetKey('group', '🏓 Calculando ping...'), key);
+  assert.equal(await transport.editText('group', key, '🏓 Pong!'), true);
+  assert.deepEqual(sentMessages, [
+    { text: '🏓 Calculando ping...' },
+    { text: '🏓 Pong!', edit: key },
+  ]);
+});
+
 test('cache de mensagens só devolve conteúdo quando fromMe corresponde à chave', () => {
   const store = createSentMessageStore();
   const message = { text: 'sent' };

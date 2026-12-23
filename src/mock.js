@@ -23,6 +23,13 @@ const transport = {
     out(`🤖 ${text}${mentions.length ? `\n   (menciona: ${mentions.join(', ')})` : ''}`);
     return true;
   },
+  async sendTextAndGetKey() {
+    return { id: `mock-${++msgId}`, fromMe: true };
+  },
+  async editText(_jid, _key, text) {
+    out(`🤖 ${text}`);
+    return true;
+  },
   async sendImage(_jid, filePath, caption) {
     out(`🖼️  [imagem: ${filePath}]\n${caption}`);
   },

@@ -202,10 +202,23 @@ export function createWhatsAppTransport(
   async function send(jid, content, options = {}) {
     const sent = await getSock().sendMessage(jid, content, { useCachedGroupMetadata: true, ...options });
     sentMessages?.remember(sent);
+    return sent;
   }
 
   return {
     isConnected,
+    async sendTextAndGetKey(jid, text) {
+      let sentMessage;
+      const sent = await sendWithRetry('falha ao enviar texto', async () => {
+        sentMessage = await send(jid, { text });
+      }, isConnected, waitForConnection);
+      return sent ? sentMessage?.key ?? false : false;
+    },
+    async editText(jid, key, text) {
+      return sendWithRetry('falha ao editar texto', async () => {
+        await send(jid, { text, edit: key });
+      }, isConnected, waitForConnection);
+    },
     async sendText(jid, text, mentions = [], quoted = null) {
       const sent = await sendWithRetry('falha ao enviar texto', async () => {
         await send(jid, { text, mentions }, quoted ? { quoted } : {});

@@ -201,29 +201,36 @@ test('PV aciona a IA sem menção e apresenta o bot só no primeiro atendimento'
   }
 });
 
-test('ping mostra processamento monotônico, uptime e estado da conexão', async () => {
+test('ping mede o envio inicial e edita a mensagem com latência e uptime', async () => {
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
-  let sent;
+  const sent = [];
+  const messageKey = { id: 'ping-message', fromMe: true };
   const router = createRouter({ games: [], gameManager, db });
 
   try {
     await router.handle({
       transport: {
-        isConnected: () => true,
-        sendText: async (_jid, text) => (sent = text, true),
+        async sendTextAndGetKey(_jid, text) {
+          sent.push({ type: 'send', text });
+          return messageKey;
+        },
+        async editText(_jid, key, text) {
+          sent.push({ type: 'edit', key, text });
+          return true;
+        },
       },
       groupJid: GROUP,
       senderJid: SENDER,
       isGroup: true,
       text: '!ping',
-      receivedAt: performance.now() - 25,
     });
 
-    assert.match(sent, /Processamento: \*\d+ ms\*/);
-    assert.match(sent, /WhatsApp: \*conectado\*/);
-    assert.match(sent, /Online há \*\d+[dhmsin]+\*/);
-    assert.doesNotMatch(sent, /NaN|undefined/);
+    assert.deepEqual(sent[0], { type: 'send', text: '🏓 Calculando ping...' });
+    assert.equal(sent[1].type, 'edit');
+    assert.equal(sent[1].key, messageKey);
+    assert.match(sent[1].text, /^🏓 Pong! • Latência: \*\d+\.\d ms\* • Online há \*\d+[dhmsin]+\*$/);
+    assert.doesNotMatch(sent[1].text, /WhatsApp|Processamento|NaN|undefined/);
   } finally {
     db.close();
   }

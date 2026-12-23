@@ -821,16 +821,15 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       );
     },
     async ping(ctx) {
-      const latency = Math.max(0, Math.round(performance.now() - ctx.startedAt));
-      const connected = typeof ctx.transport.isConnected === 'function'
-        ? ctx.transport.isConnected()
-        : null;
-      const connectionStatus = connected === true
-        ? 'conectado'
-        : connected === false ? 'desconectado' : 'não informado';
-      await say(
-        ctx,
-        `🏓 Pong! • Processamento: *${latency} ms* • WhatsApp: *${connectionStatus}* • Online há *${formatUptime(process.uptime())}*`,
+      const startedAt = performance.now();
+      const messageKey = await ctx.transport.sendTextAndGetKey(ctx.groupJid, '🏓 Calculando ping...');
+      if (!messageKey) return;
+
+      const latency = (performance.now() - startedAt).toFixed(1);
+      await ctx.transport.editText(
+        ctx.groupJid,
+        messageKey,
+        `🏓 Pong! • Latência: *${latency} ms* • Online há *${formatUptime(process.uptime())}*`,
       );
     },
     async id(ctx) {
