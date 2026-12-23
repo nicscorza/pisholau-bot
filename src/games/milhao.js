@@ -1,4 +1,4 @@
-// Show do Milhao — uma partida por grupo, controlada por quem iniciou.
+// Show do Milhao — uma partida por jogador, controlada por quem iniciou.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -166,7 +166,7 @@ async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
       );
     }
   } finally {
-    await recordSoloGame(ctx, session);
+    await recordSoloGame(ctx, session, 'milhao');
   }
 }
 

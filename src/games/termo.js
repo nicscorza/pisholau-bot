@@ -93,7 +93,7 @@ function resetInactivityTimers(ctx, session, state, keepOpenedAt = false) {
           `⏰ Partida de Termo encerrada por inatividade.\n\n💡 A palavra era *${state.secret.display.toUpperCase()}*`,
         );
       } finally {
-        await recordSoloGame(ctx, session);
+        await recordSoloGame(ctx, session, 'termo');
       }
     },
   });
@@ -168,7 +168,7 @@ export const termoGame = {
     try {
       await sayOwner(ctx, session, `🛑 Partida de Termo encerrada.${reveal}`);
     } finally {
-      await recordSoloGame(ctx, session);
+      await recordSoloGame(ctx, session, 'termo');
     }
   },
 };
@@ -233,7 +233,7 @@ async function processGuess(ctx, session, raw) {
               `🪙 +10 moedas · ✨ +10 XP (${tries}/${MAX_TRIES}).`,
           );
         } finally {
-          await recordSoloGame(ctx, session);
+          await recordSoloGame(ctx, session, 'termo');
         }
         return;
       }
@@ -245,7 +245,7 @@ async function processGuess(ctx, session, raw) {
         try {
           await sayOwner(ctx, session, render(state, '😕 *Fim das tentativas!*') + `\n\n💡 A palavra era *${secretName}*`);
         } finally {
-          await recordSoloGame(ctx, session);
+          await recordSoloGame(ctx, session, 'termo');
         }
         return;
       }

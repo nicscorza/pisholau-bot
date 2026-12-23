@@ -43,7 +43,7 @@ export function createResilience({ games, gameManager, handle, getPrefix, quietM
   }
 
   async function play({ ctx, type }, seqAtStart) {
-    const session = gameManager.get(ctx.groupJid);
+    const session = gameManager.get(ctx.groupJid, ctx.senderJid);
     if (!session) return type === 'notify' ? handle(ctx) : undefined;
     if (type === 'append' && !isPlay(ctx, session)) return;
     // Jogo individual com estado não entregue: palpite às cegas não pode custar erro nem tentativa.
@@ -58,7 +58,7 @@ export function createResilience({ games, gameManager, handle, getPrefix, quietM
   async function receive(ctx, type = 'notify') {
     if (isDuplicate(ctx)) return;
     lastReceivedAt = Date.now();
-    const session = gameManager.get(ctx.groupJid);
+    const session = gameManager.get(ctx.groupJid, ctx.senderJid);
     if (!session) return type === 'notify' ? handle(ctx) : undefined;
     if (recovering || !gameManager.online) {
       backlog.push({ ctx, type });

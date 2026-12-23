@@ -7,7 +7,7 @@ import { createDatabase } from '../src/db/database.js';
 import { GameManager } from '../src/core/gameManager.js';
 import { createRouter } from '../src/core/router.js';
 import { bandeiraGame } from '../src/games/bandeira.js';
-import { recordGroupRound, recordSoloGame } from '../src/games/shared/tips.js';
+import { getRandomTip, recordGroupRound, recordSoloGame } from '../src/games/shared/tips.js';
 
 const GROUP = 'tips@g.us';
 const PLAYER = 'player@s.whatsapp.net';
@@ -42,13 +42,11 @@ test('dicas contam rodadas e jogos individuais por grupo e rodam em ciclo persis
     ctx = tipContext(db, sent);
     for (let i = 15; i < 30; i++) await recordGroupRound(ctx);
     assert.equal(sent.length, 1);
-    assert.match(sent[0], /!loja/);
-    assert.match(sent[0], /!comprar <id>/);
+    assert.ok(sent[0].includes('!'));
 
     for (let i = 0; i < 30; i++) await recordGroupRound(ctx);
     assert.equal(sent.length, 2);
-    assert.match(sent[1], /!comprar dica ou !comprar pulo/);
-    assert.match(sent[1], /Gartic e Bandeiras/);
+    assert.ok(sent[1].includes('!'));
 
     for (let i = 0; i < 4; i++) await recordSoloGame(ctx, {});
     assert.equal(sent.length, 2);
@@ -56,19 +54,31 @@ test('dicas contam rodadas e jogos individuais por grupo e rodam em ciclo persis
     await recordSoloGame(ctx, finishedSession);
     await recordSoloGame(ctx, finishedSession);
     assert.equal(sent.length, 3);
-    assert.match(sent[2], /!tema <id>/);
+    assert.ok(sent[2].includes('!'));
 
     for (let i = 0; i < 5; i++) await recordSoloGame(ctx, {});
     assert.equal(sent.length, 4);
-    assert.match(sent[3], /!individuais off/);
-    assert.match(sent[3], /!coop admin/);
+    assert.ok(sent[3].includes('!'));
 
     for (let i = 0; i < 30; i++) await recordGroupRound(ctx);
     assert.equal(sent.length, 5);
-    assert.match(sent[4], /!loja/);
+    assert.ok(sent[4].includes('!'));
   } finally {
     db.close();
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('dicas combinam mensagens gerais e do jogo e substituem o prefixo', () => {
+  const originalRandom = Math.random;
+  Math.random = () => 0.999;
+  try {
+    const tip = getRandomTip('gartic', { prefix: '!' });
+    assert.match(tip, /Gartic/);
+    assert.ok(!tip.includes('{prefix}'));
+    assert.equal(getRandomTip('gartic', {}, { geral: [], gartic: [] }), null);
+  } finally {
+    Math.random = originalRandom;
   }
 });
 

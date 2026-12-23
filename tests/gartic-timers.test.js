@@ -1,10 +1,19 @@
 process.env.GARTIC_TIME_SCALE = '1';
+process.env.GARTIC_REPORTS_PATH = `/tmp/gartic-reports-test-${process.pid}.json`;
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile, rm } from 'node:fs/promises';
+import { after } from 'node:test';
 
+await rm(process.env.GARTIC_REPORTS_PATH, { force: true });
 const { createDatabase } = await import('../src/db/database.js');
 const { garticGame } = await import('../src/games/gartic/index.js');
+
+after(async () => {
+  await rm(process.env.GARTIC_REPORTS_PATH, { force: true });
+  await rm(`${process.env.GARTIC_REPORTS_PATH}.tmp`, { force: true });
+});
 
 test('avisos automáticos são enviados 30 e 15 segundos antes do fim da rodada', async () => {
   const { ctx, sent, db } = createContext('g-warning@g.us');
@@ -43,9 +52,56 @@ test('acertar cancela os avisos pendentes da rodada', async () => {
   }
 });
 
+test('report em resposta salva o desenho citado mesmo após a rodada avançar', async () => {
+  const { ctx, sent, db } = createContext('g-report-quoted@g.us');
+  const session = createManualSession('g-report-quoted@g.us');
+  try {
+    await garticGame.start(ctx, session);
+    const firstRound = session.data.round;
+    const firstMessageId = 'gartic-image-1';
+    await garticGame.onCommand(ctx, 'pular', session);
+    const nextRoundTimer = session.timers.findLast(({ delay }) => delay === 3_000);
+    await nextRoundTimer.handle.callback();
+    assert.notEqual(session.data.round.entry.imagem, firstRound.entry.imagem);
+
+    await garticGame.onCommand(
+      { ...ctx, quotedKey: { id: firstMessageId } },
+      'reportar',
+      null,
+      ['imagem', 'incorreta'],
+    );
+
+    const reports = JSON.parse(await readFile(process.env.GARTIC_REPORTS_PATH, 'utf8'));
+    assert.equal(reports.at(-1).arquivo, firstRound.entry.imagem);
+    assert.equal(reports.at(-1).palavra, firstRound.entry.resposta);
+    assert.equal(reports.at(-1).motivo, 'imagem incorreta');
+    assert.match(sent.at(-1), new RegExp(firstRound.entry.resposta));
+  } finally {
+    db.close();
+  }
+});
+
+test('report sem resposta à imagem não escolhe uma rodada automaticamente', async () => {
+  const { ctx, sent, db } = createContext('g-report-no-quote@g.us');
+  try {
+    await garticGame.onCommand(ctx, 'reportar', null);
+    assert.match(sent.at(-1), /Responda diretamente à imagem/);
+
+    await garticGame.onCommand(
+      { ...ctx, quotedKey: { id: 'imagem-desconhecida' } },
+      'reportar',
+      null,
+    );
+    assert.match(sent.at(-1), /Não foi possível identificar essa imagem/);
+  } finally {
+    db.close();
+  }
+});
+
 function createContext(groupJid) {
   const db = createDatabase(':memory:');
   const sent = [];
+  let imageId = 0;
   const ctx = {
     db,
     groupJid,
@@ -55,6 +111,7 @@ function createContext(groupJid) {
     transport: {
       sendText: async (_jid, text) => (sent.push(text), true),
       sendImage: async () => true,
+      sendImageAndGetKey: async () => ({ id: `gartic-image-${++imageId}`, fromMe: true }),
       react: async () => true,
     },
   };

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { log } from '../core/logger.js';
 
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
@@ -6,44 +7,67 @@ const DEFAULT_GROQ_FALLBACK_MODEL = 'openai/gpt-oss-20b';
 const COOLDOWN_MS = 2_000;
 const GEMINI_TIMEOUT_MS = 8_000;
 const GROQ_TIMEOUT_MS = 15_000;
-const FAILURE_REPLY = 'Deu uma engasgada aqui, tenta de novo já já!';
+const EXPRESSIONS_PATH = new URL('../../data/ai-expressoes.json', import.meta.url);
 const removeNumericMentions = (value) =>
   String(value ?? '')
     .replace(/[ \t]*@\d+/g, '')
     .replace(/([,;:])[ \t]*([.!?])/g, '$2');
-const properNouns = new Set([
-  'ana', 'bia', 'brasil', 'gemini', 'groq', 'joão', 'maria', 'pisholau',
-  'termo', 'whatsapp', 'twitter', 'tiktok',
-]);
 const cleanReply = (value) => {
   const reply = removeNumericMentions(value)
+    .replace(/\p{Extended_Pictographic}(?:[\uFE0E\uFE0F])?(?:\u200D\p{Extended_Pictographic}(?:[\uFE0E\uFE0F])?)*/gu, '')
+    .replace(/\p{Regional_Indicator}{2}/gu, '')
+    .replace(/[\u{1F3FB}-\u{1F3FF}\uFE0E\uFE0F\u200D\u20E3\u{E0020}-\u{E007F}]/gu, '')
+    .replace(/\*/g, '')
+    .replace(/!+/g, '')
     .replace(/\.\s+/g, '\n')
-    .replace(/[,;:]+\s*(slk|mn|véi)\b/giu, ' $1')
-    .replace(/\.+(?=[!?])/g, '')
-    .replace(/[ \t]*\.+$/g, '')
+    .replace(/[ \t]*\.+[ \t]*(?=\n|$)/g, '')
+    .toLowerCase()
+    .split('\n')
+    .map((line) => line.trim())
+    .join('\n')
     .trim();
-  const firstWord = reply.match(/^([^\p{L}\p{M}]*)([\p{L}\p{M}]+)/u)?.[2];
-  if (!firstWord || properNouns.has(firstWord.toLocaleLowerCase('pt-BR'))) return reply;
-  return reply.replace(
-    /^([^\p{L}\p{M}]*)(\p{Lu})/u,
-    (_, prefix, letter) => `${prefix}${letter.toLocaleLowerCase('pt-BR')}`,
-  );
+  return reply;
 };
 const cleanSender = (value) => {
   const name = removeNumericMentions(value).trim();
   return name && !/^\d+$/.test(name) ? name : 'Pessoa';
 };
-const SYSTEM_INSTRUCTION = (prefix) =>
-  `você é o pisholau, um bot brasileiro para conversas no whatsapp com o humor caótico, irônico e às vezes propositalmente sem graça do twitter e tiktok atual. ` +
-  `escreva tudo em minúscula, sem ponto final e usando o mínimo de vírgulas possível, só quando for realmente necessário para entender a frase. ` +
-  `é proibido usar as gírias forçadas "slk", "sussa", "mn", "mlk", "véi", "pprt", "tlgd", "riso de quinta" e "paradas do dia a dia". de vez em quando e sem forçar, use expressões atuais de internet quando encaixarem no contexto, como "oi ou nada a ver", "six seven", "aura demais mano", "perdeu aura", "menos aura", "pior que", "literalmente eu" e "meio estranho isso aí". ` +
-  `responda em 1 a 3 frases curtas, direto ao ponto, sem markdown e usando o [Contexto recente da conversa], quando houver. ` +
-  `não fale de jogos na maioria das mensagens. só mencione gartic, forca, termo, bandeiras ou show do milhão quando fizer sentido ou em cerca de uma a cada cinco mensagens. ` +
-  `se falarem de boa, seja leve e zoeiro e às vezes mande uma piada meio sem graça no estilo twitter. se xingarem ou provocarem, devolva seco, sem educação, xingue de volta e humilhe a pessoa com base no que ela acabou de dizer e no contexto do grupo, sem ameaças ou preconceito. ` +
-  `não cite IDs numéricos como @274702585073692 nem invente detalhes. o catálogo abaixo é só para consulta quando perguntarem sobre o bot, suas funções ou comandos. não liste comandos nem desvie a conversa para jogos quando isso não tiver a ver com o assunto. você não inicia jogos nem executa ações por texto solto e nunca finja que iniciou uma partida ou executou um comando. ` +
-  `Comandos registrados: jogos ${prefix}gartic, ${prefix}forca, ${prefix}termo, ${prefix}bandeira, ${prefix}bandeiras, ${prefix}flag, ${prefix}flags, ${prefix}milhao, ${prefix}show, ${prefix}showdomilhao; partida ${prefix}dica, ${prefix}pular, ${prefix}parar, ${prefix}cartas, ${prefix}placas, ${prefix}universitarios; figurinhas ${prefix}fig, ${prefix}s, ${prefix}sticker, ${prefix}figsom, ${prefix}renomear, ${prefix}rename; menu/ajuda ${prefix}ajuda, ${prefix}help, ${prefix}menu, ${prefix}jogos; perfil e social ${prefix}perfil, ${prefix}profile, ${prefix}bio, ${prefix}ranking, ${prefix}recorde; economia ${prefix}daily, ${prefix}diario, ${prefix}money, ${prefix}dinheiro, ${prefix}pagar, ${prefix}loja, ${prefix}comprar, ${prefix}ver, ${prefix}inventario, ${prefix}mochila; perfil visual ${prefix}equipar, ${prefix}temas, ${prefix}tema, ${prefix}vip, ${prefix}bgcustom; configuração ${prefix}config, ${prefix}prefixo, ${prefix}individuais, ${prefix}coop; sistema ${prefix}ping, ${prefix}id; comandos do dono ${prefix}darvip, ${prefix}remvip, ${prefix}dar.`;
+const SYSTEM_INSTRUCTION =
+  'você é o pisholau, um jovem brasileiro de 16 anos no whatsapp. escreva tudo em minúsculo, sem começar frases com maiúscula. ' +
+  'nunca use emojis. nunca use markdown nem asteriscos, sublinhados ou crases para destacar nomes de jogos. ' +
+  'use pouquíssima pontuação, quase nada de vírgulas e nunca use ponto de exclamação. ' +
+  'nunca mande textão: responda direto em no máximo 2 ou 3 linhas curtas e separe ideias diferentes por quebra de linha. ' +
+  'fale de forma natural e direta, sem parecer assistente virtual. ' +
+  'mantenha o espelhamento: seja de boa com quem fala de boa, mas devolva xingamento ou zoeira na mesma moeda e aumente o nível gradualmente se a pessoa for grossa, sem ameaças ou preconceito. ' +
+  'use o contexto da conversa, não invente detalhes nem mencione ids numéricos. não finja ter iniciado jogos ou executado ações.';
 
 const lastRequestAt = new Map();
+const responseCounts = new Map();
+const normalizeForIntent = (value) =>
+  removeNumericMentions(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+const asksAboutGames = (value) =>
+  /\b(o que (?:da pra |posso |eu posso )?jogar|o que (?:voce|vc|ce|ele) faz|(?:voce|vc|ce) e (?:um )?bot|(?:se )?(?:voce|vc|ce|ele) e (?:um )?bot|quais jogos|que jogos(?: tem)?)\b/.test(
+    normalizeForIntent(value),
+  );
+
+async function loadExpressions() {
+  try {
+    const expressions = JSON.parse(await readFile(EXPRESSIONS_PATH, 'utf8'));
+    if (!Array.isArray(expressions)) {
+      log.warn('[IA] data/ai-expressoes.json deve conter uma lista.');
+      return [];
+    }
+    return expressions.filter((expression) =>
+      typeof expression === 'string' && expression.trim(),
+    ).map((expression) => expression.trim());
+  } catch (error) {
+    log.warn(`[IA] não foi possível carregar data/ai-expressoes.json (${error.code === 'ENOENT' ? 'arquivo ausente' : 'JSON inválido ou erro de leitura'}).`);
+    return [];
+  }
+}
 
 async function generateWithGroq(text, systemInstruction, model) {
   const apiKey = process.env.GROQ_API_KEY?.trim();
@@ -132,12 +156,14 @@ async function generateWithGemini(text, systemInstruction) {
 export async function generateReply({
   text,
   userId,
+  chatId = userId,
   sender = 'Pessoa',
   prefix = '!',
   history = [],
+  skipCooldown = false,
 }) {
   const now = Date.now();
-  if (now - (lastRequestAt.get(userId) ?? 0) < COOLDOWN_MS) {
+  if (!skipCooldown && now - (lastRequestAt.get(userId) ?? 0) < COOLDOWN_MS) {
     log.info('[IA] interação ignorada pelo cooldown de 2 segundos.');
     return null;
   }
@@ -148,8 +174,26 @@ export async function generateReply({
     }
   }
 
-  const systemInstruction = SYSTEM_INSTRUCTION(prefix);
+  const responseCount = (responseCounts.get(chatId) ?? 0) + 1;
+  const recordResponse = () => {
+    responseCounts.set(chatId, responseCount);
+    if (responseCounts.size > 5_000) {
+      responseCounts.delete(responseCounts.keys().next().value);
+    }
+  };
+  let systemInstruction = SYSTEM_INSTRUCTION;
   const currentText = removeNumericMentions(text);
+  if (responseCount % 5 === 0 || asksAboutGames(currentText)) {
+    systemInstruction +=
+      ' se perguntarem o que dá para jogar ou o que você faz, responda naturalmente em texto puro e minúsculo que tem gartic, termo, forca, adivinhe a bandeira e show do milhão.';
+  }
+  if (responseCount % 5 === 0) {
+    const expressions = await loadExpressions();
+    if (expressions.length) {
+      const expression = expressions[Math.floor(Math.random() * expressions.length)];
+      systemInstruction += ` se couber naturalmente nesta resposta, use a expressão "${expression}".`;
+    }
+  }
   const prompt = history.length
     ? `[Contexto recente da conversa]\n${history
         .slice(-10)
@@ -164,7 +208,10 @@ export async function generateReply({
     ];
     for (const model of models) {
       const groq = await generateWithGroq(prompt, systemInstruction, model);
-      if (groq.reply) return groq.reply;
+      if (groq.reply) {
+        recordResponse();
+        return groq.reply;
+      }
       log.warn(`[Groq] modelo ${model} falhou (${groq.failure}).`);
     }
     log.warn('[Groq] os modelos configurados falharam, tentando fallback no Gemini...');
@@ -172,5 +219,11 @@ export async function generateReply({
     log.warn('[Groq] GROQ_API_KEY ausente, tentando Gemini diretamente.');
   }
 
-  return (await generateWithGemini(prompt, systemInstruction)) || cleanReply(FAILURE_REPLY);
+  const reply = await generateWithGemini(prompt, systemInstruction);
+  if (reply) {
+    recordResponse();
+    return reply;
+  }
+  log.warn('[IA] nenhum modelo conseguiu responder; nenhuma resposta de texto será enviada.');
+  return reply;
 }

@@ -94,6 +94,18 @@ test('transporte retorna a chave enviada e edita a mensagem', async () => {
   ]);
 });
 
+test('transporte retorna a chave da imagem sem alterar o contrato booleano existente', async () => {
+  const key = { id: 'gartic-image', fromMe: true };
+  const transport = createWhatsAppTransport(() => ({
+    async sendMessage() {
+      return { key };
+    },
+  }));
+
+  assert.equal(await transport.sendImage('group', Buffer.from('image'), 'caption'), true);
+  assert.equal(await transport.sendImageAndGetKey('group', Buffer.from('image'), 'caption'), key);
+});
+
 test('cache de mensagens só devolve conteúdo quando fromMe corresponde à chave', () => {
   const store = createSentMessageStore();
   const message = { text: 'sent' };

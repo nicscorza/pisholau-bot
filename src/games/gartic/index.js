@@ -10,6 +10,7 @@
 //   • session.end() -> trava da PARTIDA: idempotente; só uma chamada encerra de fato.
 // Depende só da interface `transport` (sendText / sendImage / react).
 import { readFileSync, existsSync } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matchRankingRows, registerCorrect, sendFinalSummary } from '../shared/survival.js';
@@ -19,6 +20,10 @@ import { sleep, formatRanking, plural } from '../../core/utils.js';
 import { classifyGuess, buildMask, pickRevealIndexes, countLetters, slugifyAnswer } from './utils.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets/gartic');
+const REPORTS_PATH = path.resolve(
+  process.env.GARTIC_REPORTS_PATH ||
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../gartic_reports.json'),
+);
 
 // ---- Configuração ----
 const SCALE = Number(process.env.GARTIC_TIME_SCALE) || 1; // só para testes rápidos
@@ -32,6 +37,11 @@ const COINS_PER_CORRECT = 1; // 1 moeda por acerto, independente das dicas usada
 const NEAR_COOLDOWN_MS = 3_000; // 1 reação "perto" por jogador a cada 3s
 const MAX_NEAR_REACTIONS = 20; // teto de reações "perto" por rodada
 const EMOJI = { near: '🔥', correct: '🎉' };
+const activeGarticRound = new Map();
+const lastGarticRound = new Map();
+const garticMessageMap = new Map();
+const MAX_GARTIC_MESSAGES_PER_CHAT = 50;
+let reportWrites = Promise.resolve();
 
 // ---- Banco de palavras ----
 let wordsCache = null;
@@ -98,6 +108,47 @@ const coinLabel = (n) => `${n} ${plural(n, 'moeda', 'moedas')}`;
 const resourcesLine = (m) => `💡 Dicas: ${m.hintsLeft}/${MAX_HINTS} · ⏭️ Pulos: ${m.skipsLeft}/${MAX_SKIPS}`;
 const say = (ctx, text, mentions) => ctx.transport.sendText(ctx.groupJid, text, mentions);
 
+function rememberClosedRound(chatId, round) {
+  if (activeGarticRound.get(chatId) === round) activeGarticRound.delete(chatId);
+  lastGarticRound.set(chatId, round);
+}
+
+function rememberGarticMessage(chatId, messageId, entry) {
+  if (!messageId) return;
+  let messages = garticMessageMap.get(chatId);
+  if (!messages) garticMessageMap.set(chatId, (messages = new Map()));
+  messages.delete(messageId);
+  messages.set(messageId, {
+    slug: entry.id.split('/').at(-1),
+    categoria: entry.categoria,
+    palavra: entry.resposta,
+    arquivo: entry.imagem,
+  });
+  if (messages.size > MAX_GARTIC_MESSAGES_PER_CHAT) {
+    messages.delete(messages.keys().next().value);
+  }
+}
+
+async function appendReport(report) {
+  const write = reportWrites.then(async () => {
+    let reports;
+    try {
+      reports = JSON.parse(await readFile(REPORTS_PATH, 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      reports = [];
+    }
+    if (!Array.isArray(reports)) throw new TypeError('gartic_reports.json precisa conter uma lista JSON');
+    reports.push(report);
+    await mkdir(path.dirname(REPORTS_PATH), { recursive: true });
+    const temporaryPath = `${REPORTS_PATH}.tmp`;
+    await writeFile(temporaryPath, `${JSON.stringify(reports, null, 2)}\n`);
+    await rename(temporaryPath, REPORTS_PATH);
+  });
+  reportWrites = write.catch(() => {});
+  await write;
+}
+
 // ---- Ciclo de rodadas ----
 function scheduleNextRound(ctx, session) {
   // Timer da sessão: se alguém usar !parar durante a transição, end() o cancela.
@@ -119,13 +170,20 @@ function armRound(ctx, session, round, options = {}) {
   session.startTurn(ROUND_MS, () => onRoundTimeout(ctx, session, round), { ...options, warnings });
 }
 
-function sendRound(ctx, session, round) {
+async function sendRound(ctx, session, round) {
   const m = session.data;
   const caption =
-    `🎨 *GARTIC — Rodada ${round.id}* · 🔥 Sequência: *${m.solved}*\n` +
-    `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
-    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem a resposta no chat!`;
-  return ctx.transport.sendImage(session.groupJid, path.join(ASSETS_DIR, round.entry.imagem), caption);
+    `🎨 *GARTIC — Rodada ${round.id}* | 🔥 ${m.solved}\n` +
+    `⏱️ ${Math.round(ROUND_MS / 1000)}s · 💡 Dicas: ${m.hintsLeft}/${MAX_HINTS} · ⏭️ Pulos: ${m.skipsLeft}/${MAX_SKIPS}\n` +
+    `🪙 +1 moeda e +1 XP por acerto — digite a resposta!\n\n` +
+    `⚠️ _Desenho/resposta sem sentido? Responda esta imagem com *!reportar*_`;
+  const key = await ctx.transport.sendImageAndGetKey(
+    session.groupJid,
+    path.join(ASSETS_DIR, round.entry.imagem),
+    caption,
+  );
+  if (key?.id) rememberGarticMessage(session.groupJid, key.id, round.entry);
+  return key;
 }
 
 /** Retomada após queda: reenvia o desenho da rodada aberta e renova o tempo. */
@@ -162,17 +220,19 @@ async function startRound(ctx, session) {
   // Aceita palpites assim que o envio começa: a mensagem de resposta pode chegar antes
   // de sendImage resolver, embora a imagem já tenha sido publicada no grupo.
   round.ready = true;
+  activeGarticRound.set(session.groupJid, round);
   const status = await session.deliver(() => sendRound(ctx, session, round));
   if (status === 'deferred') return; // queda no envio: resume() reenvia
   if (status === 'failed') {
     log.error(`[${session.groupJid}] falha ao enviar imagem ${entry.imagem}`);
     round.closed = true;
+    if (activeGarticRound.get(session.groupJid) === round) activeGarticRound.delete(session.groupJid);
     return finishMatch(ctx, session, 'error');
   }
   if (session.ended || round.closed || m.round !== round) return; // !parar/fim enquanto a imagem subia
 
   armRound(ctx, session, round);
-  await recordGroupRound(ctx);
+  await recordGroupRound(ctx, 'gartic');
   log.info(`[${session.groupJid}] Gartic: rodada ${round.id} -> "${entry.id}"`);
 }
 
@@ -191,6 +251,11 @@ async function finishMatch(ctx, session, reason) {
     // síncrono, antes de qualquer await: palpites/comandos/timers tardios são ignorados
     round.closed = true;
     session.stopTurn();
+    if (reason === 'error') {
+      if (activeGarticRound.get(session.groupJid) === round) activeGarticRound.delete(session.groupJid);
+    } else {
+      rememberClosedRound(session.groupJid, round);
+    }
   }
 
   const header = {
@@ -228,8 +293,33 @@ async function start(ctx, session) {
   await startRound(ctx, session);
 }
 
-async function onCommand(ctx, cmd, session) {
-  if (session.ended) return;
+async function onCommand(ctx, cmd, session, args = []) {
+  if (cmd === 'reportar') {
+    const messageId = ctx.quotedKey?.id;
+    if (!messageId) {
+      return say(ctx, '⚠️ Responda diretamente à imagem do desenho que deseja reportar com *!reportar [motivo]*.');
+    }
+    const desenho = garticMessageMap.get(ctx.groupJid)?.get(messageId);
+    if (!desenho) {
+      return say(ctx, '⚠️ Não foi possível identificar essa imagem (talvez seja de antes do bot reiniciar). Responda a uma imagem recente do Gartic com *!reportar [motivo]*.');
+    }
+    const report = {
+      data: new Date().toISOString(),
+      chatId: ctx.groupJid,
+      user: ctx.senderJid,
+      arquivo: desenho.arquivo,
+      palavra: desenho.palavra,
+      motivo: args.join(' ').trim() || 'sem motivo informado',
+    };
+    try {
+      await appendReport(report);
+    } catch (error) {
+      log.error(`[${ctx.groupJid}] falha ao salvar report do Gartic: ${errMsg(error)}`);
+      return say(ctx, '⚠️ Não consegui salvar o report agora. Tente novamente mais tarde.');
+    }
+    return say(ctx, `✅ Report registrado para revisão: *${report.palavra}* (*${report.arquivo}*).`);
+  }
+  if (!session || session.ended) return;
   const m = session.data;
   const round = m.round;
   if (!round) return;
@@ -262,6 +352,7 @@ async function onCommand(ctx, cmd, session) {
     }
     // Fecha a rodada de forma síncrona: impede acerto/timeout/outro pulo ao mesmo tempo.
     round.closed = true;
+    rememberClosedRound(ctx.groupJid, round);
     session.stopTurn();
     if (!usedConsumable) m.skipsLeft--;
     await say(
@@ -297,6 +388,7 @@ async function onMessage(ctx, session) {
   // Tudo até o primeiro `await` é síncrono: round.closed funciona como trava. Dois acertos
   // simultâneos só geram uma recompensa e só agendam UMA próxima rodada.
   round.closed = true;
+  rememberClosedRound(ctx.groupJid, round);
   session.stopTurn();
 
   const coins = COINS_PER_CORRECT;
@@ -339,7 +431,8 @@ export const garticGame = {
   supportsRecord: true,
   description: 'Modo sobrevivência: acertem desenhos até o tempo esgotar!',
   startCommands: ['gartic'],
-  commands: ['gartic', 'dica', 'pular'],
+  commands: ['gartic', 'dica', 'pular', 'reportar'],
+  commandsWithoutSession: ['reportar'],
   start,
   onCommand,
   onMessage,

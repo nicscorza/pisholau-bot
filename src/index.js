@@ -41,6 +41,7 @@ const connection = await connectToWhatsApp({
   onMessage: resilience.receive,
   onDisconnect: resilience.disconnected,
   onReconnect: resilience.reconnected,
+  onConnectionOpen: router.reprocessPendingAiMentions,
   onSynced: resilience.synced,
   onIdentity: db.linkIdentity,
 });

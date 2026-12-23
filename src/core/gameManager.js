@@ -1,16 +1,18 @@
-// Controle de partidas ativas: no máximo 1 por grupo, com timers rastreados.
+// Controle de partidas ativas por grupo e jogador, com timers rastreados.
 import { log, errMsg } from './logger.js';
 
 /** Folga depois do prazo, para respostas que ainda estão em trânsito. */
 const EXPIRY_GRACE_MS = 1_500;
 const RESUME_RETRY_MS = 3_000;
 
-/** Uma partida em andamento em um grupo. Os jogos guardam seu estado em `data`. */
+/** Uma sessão de jogo. Os jogos guardam seu estado em `data`. */
 export class GameSession {
-  constructor(manager, groupJid, type) {
+  constructor(manager, groupJid, type, { mode = null, ownerId = null } = {}) {
     this.manager = manager;
     this.groupJid = groupJid;
     this.type = type;
+    this.mode = mode;
+    this.ownerId = ownerId;
     this.data = {};
     this.timers = new Set();
     this.ended = false;
@@ -173,40 +175,71 @@ export class GameManager {
     for (const session of this.#sessions.values()) session.suspend();
   }
 
-  get(groupJid) {
-    return this.#sessions.get(groupJid) ?? null;
+  get(groupJid, playerId = null) {
+    const sessions = this.sessions().filter((session) => session.groupJid === groupJid);
+    const cooperative = sessions.find((session) => session.mode === 'coop');
+    if (cooperative) return cooperative;
+    if (playerId) {
+      return sessions.find((session) => session.mode === 'solo' && session.ownerId === playerId)
+        ?? sessions.find((session) => session.mode == null)
+        ?? null;
+    }
+    return sessions[0] ?? null;
   }
 
-  has(groupJid) {
-    return this.#sessions.has(groupJid);
+  getCooperative(groupJid) {
+    return this.sessions().find((session) =>
+      session.groupJid === groupJid && session.mode === 'coop') ?? null;
+  }
+
+  getPlayerSession(groupJid, playerId) {
+    return this.sessions().find((session) =>
+      session.groupJid === groupJid && session.mode === 'solo' && session.ownerId === playerId)
+      ?? null;
+  }
+
+  has(groupJid, playerId = null) {
+    return playerId ? Boolean(this.get(groupJid, playerId)) : this.sessions().some(
+      (session) => session.groupJid === groupJid,
+    );
   }
 
   get size() {
     return this.#sessions.size;
   }
 
-  /** Cria a sessão ou retorna null se o grupo já tem jogo ativo. */
-  create(groupJid, type) {
-    if (this.#sessions.has(groupJid)) return null;
-    const session = new GameSession(this, groupJid, type);
-    this.#sessions.set(groupJid, session);
+  /** Cria uma sessão individual por jogador ou uma sessão cooperativa exclusiva do grupo. */
+  create(groupJid, type, { mode = null, ownerId = null } = {}) {
+    const groupSessions = this.sessions().filter((session) => session.groupJid === groupJid);
+    if (mode === 'coop' && groupSessions.length) return null;
+    if (mode === 'solo' && (
+      groupSessions.some((session) => session.mode === 'coop')
+      || groupSessions.some((session) => session.mode === 'solo' && session.ownerId === ownerId)
+    )) return null;
+
+    const managerKey = JSON.stringify([groupJid, mode, ownerId, type, this.#sessions.size]);
+    const session = new GameSession(this, groupJid, type, { mode, ownerId });
+    session.managerKey = managerKey;
+    this.#sessions.set(managerKey, session);
     log.info(`[${groupJid}] partida iniciada: ${type}`);
     return session;
   }
 
   /** Encerra, cancela timers e remove. `expected` evita encerrar uma sessão mais nova por engano. */
   end(groupJid, expected = null) {
-    const session = this.#sessions.get(groupJid);
+    const session = expected
+      ? this.#sessions.get(expected.managerKey)
+      : this.get(groupJid);
     if (!session || (expected && session !== expected)) return null;
     session.ended = true;
     session.turn = null;
     session.clearTimers();
-    this.#sessions.delete(groupJid);
+    this.#sessions.delete(session.managerKey);
     log.info(`[${groupJid}] partida encerrada: ${session.type}`);
     return session;
   }
 
   endAll() {
-    for (const groupJid of [...this.#sessions.keys()]) this.end(groupJid);
+    for (const session of this.sessions()) this.end(session.groupJid, session);
   }
 }

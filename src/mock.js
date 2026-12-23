@@ -33,6 +33,10 @@ const transport = {
   async sendImage(_jid, filePath, caption) {
     out(`🖼️  [imagem: ${filePath}]\n${caption}`);
   },
+  async sendImageAndGetKey(_jid, filePath, caption) {
+    out(`🖼️  [imagem: ${filePath}]\n${caption}`);
+    return { id: `mock-${++msgId}`, fromMe: true };
+  },
   async getProfilePictureUrl() {
     return null;
   },

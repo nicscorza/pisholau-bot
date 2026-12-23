@@ -1,0 +1,29 @@
+{
+  "_comentario": "Edite as frases destas listas livremente. {prefix} é substituído pelo prefixo atual dos comandos.",
+  "geral": [
+    "💰 Juntou moedas jogando? Veja temas de perfil na {prefix}loja e compre um com {prefix}comprar <id>.",
+    "🎒 Com as moedas dos jogos, compre fichas com {prefix}comprar dica ou {prefix}comprar pulo — elas valem para Gartic e Bandeiras!",
+    "🎨 Confira temas de perfil com {prefix}temas, veja a prévia com {prefix}ver <tema> e equipe um tema comprado com {prefix}tema <id>.",
+    "🔕 Admins podem desativar novos jogos individuais com {prefix}individuais off e restringir cooperativos com {prefix}coop admin; {prefix}jogos off também bloqueia todos os jogos."
+  ],
+  "gartic": [
+    "🎨 No Gartic, digite sua resposta no chat; use {prefix}dica para revelar letras ou {prefix}pular para avançar o desenho.",
+    "👥 As dicas e os pulos do Gartic são compartilhados pelo grupo — combinem quando vale a pena usar cada recurso."
+  ],
+  "bandeira": [
+    "🚩 No Adivinhe a Bandeira, digite o nome do país no chat; use {prefix}dica para revelar letras ou {prefix}pular para avançar.",
+    "👥 As dicas e os pulos de Bandeiras são compartilhados pelo grupo — guardem alguns para rodadas difíceis."
+  ],
+  "forca": [
+    "🔤 Na Forca, tente uma letra por vez ou envie a palavra inteira quando souber a resposta.",
+    "💡 A dica da Forca revela uma letra que ainda não apareceu; use-a quando precisar de ajuda."
+  ],
+  "termo": [
+    "🟩 No Termo, verde indica letra na posição certa; amarelo indica letra presente em outra posição e preto indica letra ausente ou excedente.",
+    "🧩 Use as letras descobertas e descartadas do tabuleiro do Termo para escolher cada novo palpite."
+  ],
+  "milhao": [
+    "🎰 No Show do Milhão, responda com A, B, C, D ou escreva uma alternativa; só quem iniciou pode jogar.",
+    "🃏 Guarde as ajudas do Show do Milhão para perguntas em que elas possam fazer diferença."
+  ]
+}

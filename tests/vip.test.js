@@ -77,6 +77,58 @@ test('dono concede VIP e moedas, e o status aparece como ativo', async () => {
   db.close();
 });
 
+test('VIP equipa temas diretamente, não grava compras grátis e perde acesso ao deixar de ser VIP', async () => {
+  const { db, sent, send } = createHarness();
+  db.addRewards(GROUP, SENDER, { coins: 100 });
+  await send('!comprar blue');
+  db.addVip(SENDER);
+  db.addRewards(GROUP, SENDER, { coins: 150 });
+
+  await send('!temas');
+  await send('!loja');
+  await send('!comprar vinho');
+  await send('!tema vinho');
+  await send('!temas');
+
+  assert.match(sent[1].message, /• padrao.*Liberado \(VIP\)/);
+  assert.match(sent[1].message, /• dark.*Liberado \(VIP\)/);
+  assert.match(sent[1].message, /• branco.*Liberado \(VIP\)/);
+  assert.match(sent[1].message, /• red.*Liberado \(VIP\)/);
+  assert.match(sent[2].message, /• \*padrao\*.*Liberado \(VIP\).*Grátis/);
+  assert.match(sent[2].message, /• \*dark\*.*Liberado \(VIP\)/);
+  assert.match(sent[2].message, /• \*branco\*.*Liberado \(VIP\)/);
+  assert.match(sent[2].message, /• \*red\*.*Liberado \(VIP\)/);
+  assert.match(sent[3].message, /todos os temas liberados.*!tema vinho/);
+  assert.match(sent[4].message, /Tema \*vinho\* equipado/);
+  assert.equal(db.getEquippedTheme(GROUP, SENDER), 'vinho');
+  assert.equal(db.hasUserItem(GROUP, SENDER, 'vinho'), false);
+  assert.equal(db.hasUserItem(GROUP, SENDER, 'blue'), true);
+  assert.equal(db.getProfile(GROUP, SENDER).coins, 150);
+
+  db.removeVip(SENDER);
+  await send('!temas');
+  await send('!tema vinho');
+  await send('!perfil');
+  await send('!tema blue');
+  await send('!perfil');
+
+  assert.match(sent[6].message, /• padrao — equipado · ✅ Grátis \/ liberado \(padrão\)/);
+  assert.match(sent[6].message, /• vinho.*100 moedas/);
+  assert.match(sent[7].message, /Compre por 100 moedas/);
+  assert.equal(sent[8].type, 'image');
+  const image = await loadImage(sent[8].image);
+  const card = createCanvas(image.width, image.height);
+  card.getContext('2d').drawImage(image, 0, 0);
+  assert.deepEqual([...card.getContext('2d').getImageData(10, 10, 1, 1).data.slice(0, 3)], [17, 24, 39]);
+  assert.match(sent[9].message, /Tema \*blue\* equipado/);
+  const blueImage = await loadImage(sent[10].image);
+  const blueCard = createCanvas(blueImage.width, blueImage.height);
+  blueCard.getContext('2d').drawImage(blueImage, 0, 0);
+  assert.deepEqual([...blueCard.getContext('2d').getImageData(10, 10, 1, 1).data.slice(0, 3)], [30, 58, 138]);
+  assert.equal(db.hasUserItem(GROUP, SENDER, 'vinho'), false);
+  db.close();
+});
+
 test('remvip menciona o JID LID removido, assim como darvip', async () => {
   const { db, sent, send } = createHarness();
   db.addVip(LID_RECIPIENT);

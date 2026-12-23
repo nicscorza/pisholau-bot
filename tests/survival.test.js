@@ -1,9 +1,16 @@
 // Testes do modo sobrevivência (tempos acelerados). O env precisa ser definido ANTES do import do Gartic.
 process.env.GARTIC_TIME_SCALE = '0.02'; // rodada = 1,2s · intervalo = 60ms · pausa = 16ms
 
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const reportDir = await mkdtemp(path.join(os.tmpdir(), 'gartic-reports-'));
+process.env.GARTIC_REPORTS_PATH = path.join(reportDir, 'gartic_reports.json');
+after(() => rm(reportDir, { recursive: true, force: true }));
 
 const { createDatabase } = await import('../src/db/database.js');
 const { GameManager } = await import('../src/core/gameManager.js');
@@ -16,17 +23,28 @@ function setup(group, { cooldownMs = 0, sendImage } = {}) {
   const gameManager = new GameManager();
   const router = createRouter({ games, gameManager, db, prefix: '!', cooldownMs });
   const sent = [];
+  const imagePaths = [];
   const reactions = [];
+  const imageKeys = [];
+  let imageId = 0;
   const transport = {
     sendText: async (_j, text) => (sent.push(text), true),
-    sendImage: async (_j, _p, caption) => {
+    sendImage: async (_j, imagePath, caption) => {
+      imagePaths.push(imagePath);
       sent.push(`[img] ${caption}`);
       return sendImage?.();
+    },
+    async sendImageAndGetKey(jid, imagePath, caption) {
+      const result = await this.sendImage(jid, imagePath, caption);
+      if (result === false) return false;
+      const key = { id: `gartic-image-${++imageId}`, fromMe: true };
+      imageKeys.push(key);
+      return key;
     },
     react: async (_j, _k, emoji) => (reactions.push(emoji), true),
   };
   let id = 0;
-  const say = (user, text, { admin = false } = {}) =>
+  const say = (user, text, { admin = false, quotedKey = null } = {}) =>
     router.handle({
       transport,
       groupJid: group,
@@ -34,6 +52,7 @@ function setup(group, { cooldownMs = 0, sendImage } = {}) {
       senderName: user,
       text,
       key: { id: ++id },
+      quotedKey,
       isGroup: true,
       isAdmin: async () => admin,
     });
@@ -49,7 +68,7 @@ function setup(group, { cooldownMs = 0, sendImage } = {}) {
     await waitFor(() => round()?.ready && round().id > prevId);
     return round();
   };
-  return { db, gameManager, sent, reactions, say, waitFor, round, readyRound };
+  return { db, gameManager, sent, imagePaths, imageKeys, reactions, say, waitFor, round, readyRound };
 }
 
 test('carrega as seis categorias usando pt e imagens existentes por slug', () => {
@@ -59,6 +78,45 @@ test('carrega as seis categorias usando pt e imagens existentes por slug', () =>
   assert.ok(words.every(({ resposta, imagem }) => resposta && existsAsset(imagem)));
   assert.ok(words.some(({ resposta, categoria, imagem }) =>
     categoria === 'objetos' && resposta === 'Âncora' && imagem === 'desenhos/objetos/ancora.jpg'));
+});
+
+test('reportar exige responder à imagem e salva a imagem citada', async () => {
+  const t = setup('g-report@g.us');
+  await t.say('ana', '!reportar');
+  assert.ok(t.sent.at(-1).includes('Responda diretamente à imagem'));
+
+  await t.say('ana', '!gartic');
+  const round = await t.readyRound();
+  assert.equal(t.imagePaths[0], path.resolve('assets/gartic', round.entry.imagem));
+  assert.ok(existsSync(t.imagePaths[0]));
+  const imageCaption = t.sent.find((message) => message.startsWith('[img] '));
+  assert.equal(
+    imageCaption.slice('[img] '.length),
+    `🎨 *GARTIC — Rodada ${round.id}* | 🔥 0\n` +
+      '⏱️ 1s · 💡 Dicas: 3/3 · ⏭️ Pulos: 3/3\n' +
+      '🪙 +1 moeda e +1 XP por acerto — digite a resposta!\n\n' +
+      '⚠️ _Desenho/resposta sem sentido? Responda esta imagem com *!reportar*_',
+  );
+
+  await t.say('bia', '!reportar traço sem sentido', { quotedKey: t.imageKeys[0] });
+  await t.say('ana', '!parar', { admin: true });
+  await t.say('caio', '!reportar', { quotedKey: t.imageKeys[0] });
+
+  const reports = JSON.parse(await readFile(process.env.GARTIC_REPORTS_PATH, 'utf8'));
+  assert.equal(reports.length, 2);
+  assert.equal(reports[0].chatId, 'g-report@g.us');
+  assert.equal(reports[0].user, 'bia@s.whatsapp.net');
+  assert.equal(reports[0].arquivo, round.entry.imagem);
+  assert.equal(reports[0].palavra, round.entry.resposta);
+  assert.equal(reports[0].motivo, 'traço sem sentido');
+  assert.ok(Number.isFinite(Date.parse(reports[0].data)));
+  assert.equal(reports[1].motivo, 'sem motivo informado');
+  assert.equal(reports[1].arquivo, round.entry.imagem);
+  assert.ok(t.sent.some((message) => message.includes(
+    `Report registrado para revisão: *${round.entry.resposta}* (*${round.entry.imagem}*)`,
+  )));
+
+  t.db.close();
 });
 
 test('rodadas com menos de 15 segundos não agendam avisos de tempo', async () => {

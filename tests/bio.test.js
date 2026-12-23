@@ -29,25 +29,44 @@ function createHarness() {
   return { db, sent, send };
 }
 
-test('bio define texto normalizado, limita a 60 caracteres, consulta e limpa', async () => {
+test('bio preserva quebras de linha, limita a 60 caracteres, consulta e limpa', async () => {
   const { db, sent, send } = createHarness();
   try {
     await send('!bio  Minha primeira\nbio ');
-    assert.equal(db.getBio(GROUP, USER), 'Minha primeira bio');
+    assert.equal(db.getBio(GROUP, USER), 'Minha primeira\nbio');
     assert.match(sent.at(-1), /Bio salva/);
+
+    await send('!bio dois  espaços   seguidos');
+    assert.equal(db.getBio(GROUP, USER), 'dois  espaços   seguidos');
 
     await send(`!bio ${'á'.repeat(65)}`);
     assert.equal(Array.from(db.getBio(GROUP, USER)).length, 60);
     assert.equal(db.getBio(GROUP, USER), 'á'.repeat(60));
     assert.match(sent.at(-1), /limite de 60 caracteres/);
 
+    const emoji = '👩🏽‍🚀';
+    await send(`!bio ${emoji.repeat(65)}`);
+    assert.equal(db.getBio(GROUP, USER), emoji.repeat(60));
+    assert.match(sent.at(-1), /limite de 60 caracteres/);
+
     await send('!bio');
-    assert.match(sent.at(-1), /Sua bio: á{60}/);
+    assert.match(sent.at(-1), new RegExp(`Sua bio: ${emoji.repeat(60)}`));
     assert.match(sent.at(-1), /!bio limpar/);
 
     await send('!bio limpar');
     assert.equal(db.getBio(GROUP, USER), '');
     assert.match(sent.at(-1), /bio foi removida/);
+  } finally {
+    db.close();
+  }
+});
+
+test('bio preserva símbolos Unicode, emojis e acentos combinantes', async () => {
+  const { db, send } = createHarness();
+  const bio = 'ྀི ݂ ᣟ ✿ं ๑ 👩🏽‍🚀 e\u0301';
+  try {
+    await send(`!bio ${bio}`);
+    assert.equal(db.getBio(GROUP, USER), bio);
   } finally {
     db.close();
   }
@@ -76,7 +95,7 @@ test('migra user_profiles existente com os valores padrão das camadas', () => {
     assert.equal(db.getBio(GROUP, USER), '');
     assert.equal(db.getEquippedBg(GROUP, USER), 'default');
     assert.equal(db.getEquippedFrame(GROUP, USER), null);
-    assert.equal(db.getEquippedTheme(GROUP, USER), 'dark');
+    assert.equal(db.getEquippedTheme(GROUP, USER), 'padrao');
     assert.equal(db.getProfile(GROUP, USER).coins, 7);
     db.setEquippedBg(GROUP, USER, 'noite');
     db.setEquippedFrame(GROUP, USER, 'ouro');

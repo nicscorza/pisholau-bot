@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { log, errMsg } from '../core/logger.js';
-import { formatMention } from '../core/utils.js';
 import {
   clearInactivityTimers,
   resetInactivityTimers as startInactivityTimers,
@@ -81,18 +80,9 @@ function playerLabel(ctx) {
   return ctx.senderName || 'Jogador';
 }
 
-function sayOwner(ctx, session, text, label = 'Jogador') {
-  const message = formatMention(session.ownerId, text, label);
-  return ctx.transport.sendText(ctx.groupJid, message.text, message.mentions);
-}
-
 async function sendImage(ctx, ...args) {
   const sent = await ctx.transport.sendImage(ctx.groupJid, ...args);
   if (sent === false) throw new Error('transporte não conseguiu enviar a imagem');
-}
-
-function ownerCaption(session, caption, label = 'Jogador') {
-  return formatMention(session.ownerId, caption, label);
 }
 
 async function saveWin(ctx, name) {
@@ -119,16 +109,18 @@ function enqueue(state, play) {
 function resetInactivityTimers(ctx, session, state, keepOpenedAt = false) {
   startInactivityTimers(session, state, {
     keepOpenedAt,
-    onWarning: () => sayOwner(ctx, session, '⏳ Faltam 30 segundos para você enviar seu próximo palpite na Forca!'),
+    onWarning: () => ctx.transport.sendText(
+      ctx.groupJid,
+      '⏳ Faltam 30 segundos para alguém enviar o próximo palpite na Forca!',
+    ),
     onTimeout: async () => {
       try {
-        await sayOwner(
-          ctx,
-          session,
+        await ctx.transport.sendText(
+          ctx.groupJid,
           `⏰ Partida de Forca encerrada por inatividade. A palavra era *${state.word.toUpperCase()}*.`,
         );
       } finally {
-        await recordSoloGame(ctx, session);
+        await recordSoloGame(ctx, session, 'forca');
       }
     },
   });
@@ -136,10 +128,10 @@ function resetInactivityTimers(ctx, session, state, keepOpenedAt = false) {
 
 export const forcaGame = {
   type: 'forca',
-  mode: 'solo',
+  mode: 'coop',
   name: 'Forca',
   rankingLabels: ['vitória', 'vitórias'],
-  description: 'Adivinhe a palavra letra por letra com imagens do boneco.',
+  description: 'Descubram a palavra juntos, letra por letra, com imagens do boneco.',
   startCommands: ['forca'],
   commands: ['dica'],
 
@@ -157,12 +149,11 @@ export const forcaGame = {
 
     const caption =
       buildCaption(session.state, '🎮 *Jogo da Forca iniciado!*') +
-      `\n\nSó quem iniciou a partida pode jogar. Envie *1 letra* para tentar. Você pode mandar a palavra inteira a qualquer momento, mas ela só será considerada um chute se acertar a palavra.\n` +
-      `⏳ Você tem até *3 minutos por palpite*.`;
+      `\n\nEnviem *1 letra* para tentar descobrir a palavra. Qualquer pessoa do grupo pode participar; também é possível mandar a palavra inteira a qualquer momento.\n` +
+      `⏳ O grupo tem até *3 minutos por palpite*.`;
 
-    const message = ownerCaption(session, caption);
     const status = await session.deliver(
-      () => ctx.transport.sendImage(ctx.groupJid, getImage('stage_0'), message.text, message.mentions),
+      () => ctx.transport.sendImage(ctx.groupJid, getImage('stage_0'), caption),
     );
     if (status === 'failed') throw new Error('transporte não conseguiu enviar a imagem');
     resetInactivityTimers(ctx, session, session.state); // sem conexão, fica pausado
@@ -175,9 +166,10 @@ export const forcaGame = {
     if ((state.pending ?? 0) >= MAX_PENDING_PLAYS) return session.deferResume();
     return enqueue(state, async () => {
       if (state.over || session.ended) return;
-      const message = ownerCaption(session, buildCaption(state, '🔁 *Forca — de onde paramos:*'));
       const status = await session.deliver(() => ctx.transport.sendImage(
-        ctx.groupJid, getStageImagePath(state.wrongLetters.size), message.text, message.mentions,
+        ctx.groupJid,
+        getStageImagePath(state.wrongLetters.size),
+        buildCaption(state, '🔁 *Forca — de onde paramos:*'),
       ));
       if (status !== 'sent') return status;
       if (!state.over) resetInactivityTimers(ctx, session, state, true);
@@ -211,25 +203,23 @@ export const forcaGame = {
         if (isWordSolved(state.word, state.guessedLetters)) {
           state.over = true;
           clearInactivityTimers(session, state);
-          const caption = ownerCaption(session, buildCaption(state, `🎉 ${usedConsumable ? 'Ficha de dica' : 'Dica'} revelou a letra *${reveal.toUpperCase()}* e completou a palavra!`));
+          const caption = buildCaption(state, `🎉 ${usedConsumable ? 'Ficha de dica' : 'Dica'} revelou a letra *${reveal.toUpperCase()}* e completou a palavra!`);
           await sendImage(
             ctx,
             getImage('win'),
-            caption.text,
-            caption.mentions,
+            caption,
           );
           await saveWin(ctx, playerLabel(ctx));
           session.end();
-          await recordSoloGame(ctx, session);
+          await recordSoloGame(ctx, session, 'forca');
           return;
         }
 
-        const caption = ownerCaption(session, buildCaption(state, `💡 *${usedConsumable ? 'Ficha de dica' : 'Dica'}:* a palavra tem a letra *${reveal.toUpperCase()}*!`), 'Jogador');
+        const caption = buildCaption(state, `💡 *${usedConsumable ? 'Ficha de dica' : 'Dica'}:* a palavra tem a letra *${reveal.toUpperCase()}*!`);
         await sendImage(
           ctx,
           getStageImagePath(state.wrongLetters.size),
-          caption.text,
-          caption.mentions,
+          caption,
         );
       } catch (err) {
         state.guessedLetters.delete(reveal);
@@ -247,7 +237,7 @@ export const forcaGame = {
 
   async onMessage(ctx, session) {
     const state = session.state;
-    if (!state || state.over || ctx.senderJid !== session.ownerId) return;
+    if (!state || state.over) return;
 
     const raw = (ctx.text ?? '').trim();
     const norm = normalize(raw);
@@ -291,25 +281,23 @@ export const forcaGame = {
             if (isWordSolved(state.word, state.guessedLetters)) {
               state.over = true;
               clearInactivityTimers(session, state);
-              const caption = ownerCaption(session, buildCaption(state, `🎉 *${name}* acertou a palavra *${state.word.toUpperCase()}*!\n🪙 +10 moedas · ✨ +10 XP`));
+              const caption = buildCaption(state, `🎉 *${name}* acertou a palavra *${state.word.toUpperCase()}*!\n🪙 +10 moedas · ✨ +10 XP`);
               await sendImage(
                 ctx,
                 getImage('win'),
-                caption.text,
-                caption.mentions,
+                caption,
               );
               await saveWin(ctx, name);
               session.end();
-              await recordSoloGame(ctx, session);
+              await recordSoloGame(ctx, session, 'forca');
               return;
             }
 
-            const caption = ownerCaption(session, buildCaption(state, `✅ *${name}* acertou a letra *${input.toUpperCase()}*!`), 'Jogador');
+            const caption = buildCaption(state, `✅ *${name}* acertou a letra *${input.toUpperCase()}*!`);
             await sendImage(
               ctx,
               getStageImagePath(state.wrongLetters.size),
-              caption.text,
-              caption.mentions,
+              caption,
             );
           } catch (err) {
             state.guessedLetters.delete(input);
@@ -325,24 +313,22 @@ export const forcaGame = {
             if (state.wrongLetters.size >= MAX_ERRORS) {
               state.over = true;
               clearInactivityTimers(session, state);
-              const caption = ownerCaption(session, buildCaption(state, `💀 *Fim de jogo!* A palavra era *${state.word.toUpperCase()}*.`));
+              const caption = buildCaption(state, `💀 *Fim de jogo!* A palavra era *${state.word.toUpperCase()}*.`);
               await sendImage(
                 ctx,
                 getImage('stage_6'),
-                caption.text,
-                caption.mentions,
+                caption,
               );
               session.end();
-              await recordSoloGame(ctx, session);
+              await recordSoloGame(ctx, session, 'forca');
               return;
             }
 
-            const caption = ownerCaption(session, buildCaption(state, `❌ *${name}* errou — não tem a letra *${input.toUpperCase()}*.`), 'Jogador');
+            const caption = buildCaption(state, `❌ *${name}* errou — não tem a letra *${input.toUpperCase()}*.`);
             await sendImage(
               ctx,
               getStageImagePath(state.wrongLetters.size),
-              caption.text,
-              caption.mentions,
+              caption,
             );
           } catch (err) {
             state.wrongLetters.delete(input);
@@ -363,16 +349,15 @@ export const forcaGame = {
           state.over = true;
           clearInactivityTimers(session, state);
           try {
-            const caption = ownerCaption(session, buildCaption(state, `🎉 *${name}* acertou a palavra inteira: *${state.word.toUpperCase()}*!\n🪙 +10 moedas · ✨ +10 XP`));
+            const caption = buildCaption(state, `🎉 *${name}* acertou a palavra inteira: *${state.word.toUpperCase()}*!\n🪙 +10 moedas · ✨ +10 XP`);
             await sendImage(
               ctx,
               getImage('win'),
-              caption.text,
-              caption.mentions,
+              caption,
             );
             await saveWin(ctx, name);
             session.end();
-            await recordSoloGame(ctx, session);
+            await recordSoloGame(ctx, session, 'forca');
             return;
           } catch (err) {
             state.guessedLetters = prevGuessed;
@@ -395,9 +380,9 @@ export const forcaGame = {
     const word = session.state?.word?.toUpperCase() ?? '?';
     session.end();
     try {
-      await sayOwner(ctx, session, `🛑 Partida de Forca encerrada! A palavra era *${word}*.`);
+      await ctx.transport.sendText(ctx.groupJid, `🛑 Partida de Forca encerrada! A palavra era *${word}*.`);
     } finally {
-      await recordSoloGame(ctx, session);
+      await recordSoloGame(ctx, session, 'forca');
     }
   },
 };

@@ -205,6 +205,18 @@ export function createWhatsAppTransport(
     return sent;
   }
 
+  async function sendImage(jid, filePath, caption, mentions = [], returnKey = false) {
+    let sentMessage;
+    const sent = await sendWithRetry('falha ao enviar imagem', async () => {
+      const image = Buffer.isBuffer(filePath) ? filePath : await readFile(filePath);
+      const message = { image, caption };
+      if (mentions.length) message.mentions = mentions;
+      sentMessage = await send(jid, message);
+    }, isConnected, waitForConnection);
+    if (sent) rememberChatMessage(jid, 'Pisholau', caption);
+    return sent ? (returnKey ? sentMessage?.key ?? true : true) : false;
+  }
+
   return {
     isConnected,
     async sendTextAndGetKey(jid, text) {
@@ -226,16 +238,10 @@ export function createWhatsAppTransport(
       if (sent) rememberChatMessage(jid, 'Pisholau', text);
       return sent;
     },
-    async sendImage(jid, filePath, caption, mentions = []) {
-      const sent = await sendWithRetry('falha ao enviar imagem', async () => {
-        const image = Buffer.isBuffer(filePath) ? filePath : await readFile(filePath);
-        const message = { image, caption };
-        if (mentions.length) message.mentions = mentions;
-        await send(jid, message);
-      }, isConnected, waitForConnection);
-      if (sent) rememberChatMessage(jid, 'Pisholau', caption);
-      return sent;
-    },
+    sendImage: (jid, filePath, caption, mentions = []) =>
+      sendImage(jid, filePath, caption, mentions),
+    sendImageAndGetKey: (jid, filePath, caption, mentions = []) =>
+      sendImage(jid, filePath, caption, mentions, true),
     async sendSticker(jid, sticker, sound = null) {
       return sendWithRetry('falha ao enviar figurinha', async () => {
         await send(jid, { sticker, ...(sound ? { sound } : {}) });
@@ -285,6 +291,7 @@ export async function connectToWhatsApp({
   onIdentity = () => {},
   onDisconnect = () => {},
   onReconnect = () => {},
+  onConnectionOpen = async () => {},
   onSynced = () => {},
 }) {
   let sock = null;
@@ -367,6 +374,35 @@ export async function connectToWhatsApp({
     for (const p of meta.participants) learnIdentity([p.id, p.jid, p.lid, p.phoneNumber]);
     return meta;
   });
+  transport.getGroupMetadata = (jid) => groupCache.get(jid, 0);
+  transport.isBotAdmin = async (jid) => {
+    const mine = botIds();
+    const meta = await groupCache.get(jid, 0);
+    const bot = meta.participants.find((participant) =>
+      [participant.id, participant.lid, participant.jid, participant.phoneNumber]
+        .map(normJid)
+        .some((id) => id && mine.has(id)));
+    return bot?.admin === 'admin' || bot?.admin === 'superadmin';
+  };
+  transport.setGroupAnnouncement = async (jid, setting) => {
+    const result = await getSock().groupSettingUpdate(jid, setting);
+    groupCache.invalidate(jid);
+    return result;
+  };
+  transport.updateGroupParticipants = async (jid, participants, action) => {
+    const result = await getSock().groupParticipantsUpdate(jid, participants, action);
+    const failedParticipant = Array.isArray(result)
+      ? result.find((participant) => participant.status !== '200')
+      : null;
+    if (!Array.isArray(result) || result.length !== participants.length || failedParticipant) {
+      const status = failedParticipant?.status ?? 'sem confirmação';
+      throw new Error(`ação ${action} recusada pelo WhatsApp (status ${status})`);
+    }
+    groupCache.invalidate(jid);
+    return result;
+  };
+  transport.deleteMessage = (jid, key) => getSock().sendMessage(jid, { delete: key });
+
   /** Informa que estes IDs (PN e LID) são da mesma pessoa. Falhas não afetam a mensagem. */
   function learnIdentity(ids) {
     try {
@@ -480,6 +516,14 @@ export async function connectToWhatsApp({
         .map(normJid)
         .filter(Boolean),
       repliedJid: normJid(normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.participant),
+      quotedKey: contextInfo?.stanzaId
+        ? {
+            remoteJid: groupJid,
+            id: contextInfo.stanzaId,
+            participant: normJid(contextInfo.participant),
+            fromMe: Boolean(contextInfo.fromMe),
+          }
+        : null,
       quotedText: extractText({ message: contextInfo?.quotedMessage }),
       text,
       sentAt: toSeconds(msg.messageTimestamp) * 1_000,
@@ -534,6 +578,11 @@ export async function connectToWhatsApp({
       if (connection === 'open') {
         connectionOpen = true;
         onReconnect();
+        try {
+          await onConnectionOpen(transport);
+        } catch (error) {
+          log.error(`falha ao recuperar menções da IA: ${errMsg(error)}`);
+        }
         resolveConnectionWaiters(true);
         groupCache.clear(); // eventos podem ter sido perdidos enquanto estava offline
         retries = 0;
@@ -601,7 +650,7 @@ export async function connectToWhatsApp({
         groupJid,
         `👋 Olá, pessoal! Eu sou o *Pisholau*, um bot de minigames para o grupo.\n\n` +
           `Meus comandos começam com *${activePrefix}*.\n` +
-          `Os jogos cooperativos e individuais já vêm liberados por padrão. Para controlar o spam, admins podem desativar novos jogos individuais com *${activePrefix}individuais off* ou restringir os cooperativos a admins com *${activePrefix}coop admin*.\n\n` +
+          `Os jogos cooperativos e individuais já vêm liberados por padrão. Admins podem usar *${activePrefix}jogos off*, *${activePrefix}coop off* ou *${activePrefix}ia off* para desativá-los neste grupo.\n\n` +
           `Mande *${activePrefix}ajuda* (ou *${activePrefix}menu*) para ver os jogos disponíveis. 🎮`,
       );
     }

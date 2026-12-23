@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
   bio TEXT NOT NULL DEFAULT '',
   equipped_bg TEXT NOT NULL DEFAULT 'default',
   equipped_frame TEXT DEFAULT NULL,
-  equipped_theme TEXT NOT NULL DEFAULT 'dark'
+  equipped_theme TEXT NOT NULL DEFAULT 'padrao'
 );
 
 CREATE TABLE IF NOT EXISTS user_items (
@@ -68,7 +68,22 @@ CREATE TABLE IF NOT EXISTS group_settings (
   chat_id TEXT PRIMARY KEY,
   prefix TEXT NOT NULL,
   allow_individual INTEGER NOT NULL DEFAULT 1,
-  coop_admin_only INTEGER NOT NULL DEFAULT 0
+  coop_admin_only INTEGER NOT NULL DEFAULT 0,
+  coop_enabled INTEGER NOT NULL DEFAULT 1,
+  games_enabled INTEGER NOT NULL DEFAULT 1,
+  ai_enabled INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS group_warnings (
+  group_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  warning_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (group_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS group_rules (
+  group_id TEXT PRIMARY KEY NOT NULL,
+  rules TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS group_tip_progress (
@@ -86,6 +101,7 @@ export function createDatabase(dbPath) {
   const db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
   db.exec(SCHEMA);
+  const themeMigrationPending = db.pragma('user_version', { simple: true }) < 1;
 
   const migrateProfiles = db.transaction(() => {
     const profileColumns = new Set(db.pragma('table_info(user_profiles)').map((column) => column.name));
@@ -99,12 +115,15 @@ export function createDatabase(dbPath) {
       ['bio', "TEXT NOT NULL DEFAULT ''"],
       ['equipped_bg', "TEXT NOT NULL DEFAULT 'default'"],
       ['equipped_frame', 'TEXT DEFAULT NULL'],
-      ['equipped_theme', "TEXT NOT NULL DEFAULT 'dark'"],
+      ['equipped_theme', "TEXT NOT NULL DEFAULT 'padrao'"],
     ];
     for (const [column, definition] of missingColumns) {
       if (!profileColumns.has(column)) {
         db.exec(`ALTER TABLE user_profiles ADD COLUMN ${column} ${definition}`);
       }
+    }
+    if (themeMigrationPending) {
+      db.exec("UPDATE user_profiles SET equipped_theme = 'padrao' WHERE equipped_theme = 'dark'");
     }
 
     const userColumn = profileColumns.has('user_jid') ? 'user_jid' : 'user_id';
@@ -114,7 +133,10 @@ export function createDatabase(dbPath) {
     if (!profileColumns.has(userColumn)) {
       throw new Error('user_profiles não contém uma coluna de identificação do usuário');
     }
-    if (!groupColumn && profileColumns.has('user_jid')) return;
+    if (!groupColumn && profileColumns.has('user_jid')) {
+      if (themeMigrationPending) db.pragma('user_version = 1');
+      return;
+    }
 
     const rows = db.prepare(`
       SELECT ${userColumn} AS user_jid, user_name, coins, hints, skips, last_daily_at,
@@ -138,7 +160,7 @@ export function createDatabase(dbPath) {
           bio: '',
           equipped_bg: 'default',
           equipped_frame: null,
-          equipped_theme: 'dark',
+          equipped_theme: 'padrao',
         };
         profiles.set(row.user_jid, profile);
       }
@@ -164,7 +186,7 @@ export function createDatabase(dbPath) {
         if (!profile[field] && row[field]) profile[field] = row[field];
       }
       if (row.equipped_bg && row.equipped_bg !== 'default') profile.equipped_bg = row.equipped_bg;
-      if (row.equipped_theme && row.equipped_theme !== 'dark') profile.equipped_theme = row.equipped_theme;
+      if (row.equipped_theme && row.equipped_theme !== 'padrao') profile.equipped_theme = row.equipped_theme;
     }
 
     db.exec(`
@@ -180,7 +202,7 @@ export function createDatabase(dbPath) {
         bio TEXT NOT NULL DEFAULT '',
         equipped_bg TEXT NOT NULL DEFAULT 'default',
         equipped_frame TEXT DEFAULT NULL,
-        equipped_theme TEXT NOT NULL DEFAULT 'dark'
+        equipped_theme TEXT NOT NULL DEFAULT 'padrao'
       )
     `);
     const insertProfile = db.prepare(`
@@ -194,6 +216,7 @@ export function createDatabase(dbPath) {
     `);
     for (const profile of profiles.values()) insertProfile.run(profile);
     db.exec('DROP TABLE user_profiles; ALTER TABLE user_profiles_global RENAME TO user_profiles');
+    if (themeMigrationPending) db.pragma('user_version = 1');
   });
   migrateProfiles();
 
@@ -226,6 +249,11 @@ export function createDatabase(dbPath) {
   }
   if (!groupSettingsColumns.has('coop_admin_only')) {
     db.exec('ALTER TABLE group_settings ADD COLUMN coop_admin_only INTEGER NOT NULL DEFAULT 0');
+  }
+  for (const column of ['coop_enabled', 'games_enabled', 'ai_enabled']) {
+    if (!groupSettingsColumns.has(column)) {
+      db.exec(`ALTER TABLE group_settings ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 1`);
+    }
   }
 
   const addWin = db.prepare(`
@@ -396,18 +424,18 @@ export function createDatabase(dbPath) {
     return { claimed: true, reward, dailyStreak };
   });
   const setBioStmt = db.prepare(`
-    INSERT INTO user_profiles (user_jid, bio)
-    VALUES (@userId, @value)
+    INSERT INTO user_profiles (user_jid, bio, equipped_theme)
+    VALUES (@userId, @value, 'padrao')
     ON CONFLICT(user_jid) DO UPDATE SET bio = excluded.bio
   `);
   const setEquippedBgStmt = db.prepare(`
-    INSERT INTO user_profiles (user_jid, equipped_bg)
-    VALUES (@userId, @value)
+    INSERT INTO user_profiles (user_jid, equipped_bg, equipped_theme)
+    VALUES (@userId, @value, 'padrao')
     ON CONFLICT(user_jid) DO UPDATE SET equipped_bg = excluded.equipped_bg
   `);
   const setEquippedFrameStmt = db.prepare(`
-    INSERT INTO user_profiles (user_jid, equipped_frame)
-    VALUES (@userId, @value)
+    INSERT INTO user_profiles (user_jid, equipped_frame, equipped_theme)
+    VALUES (@userId, @value, 'padrao')
     ON CONFLICT(user_jid) DO UPDATE SET equipped_frame = excluded.equipped_frame
   `);
   const setEquippedThemeStmt = db.prepare(`
@@ -455,15 +483,38 @@ export function createDatabase(dbPath) {
       best_rounds = MAX(best_rounds, excluded.best_rounds)
   `);
   const getGroupSettingsStmt = db.prepare(
-    'SELECT prefix, allow_individual, coop_admin_only FROM group_settings WHERE chat_id = ?',
+    `SELECT prefix, allow_individual, coop_admin_only, coop_enabled, games_enabled, ai_enabled
+    FROM group_settings WHERE chat_id = ?`,
   );
   const setGroupSettingsStmt = db.prepare(`
-    INSERT INTO group_settings (chat_id, prefix, allow_individual, coop_admin_only)
-    VALUES (@chatId, @prefix, @allowIndividual, @coopAdminOnly)
+    INSERT INTO group_settings (
+      chat_id, prefix, allow_individual, coop_admin_only, coop_enabled, games_enabled, ai_enabled
+    )
+    VALUES (@chatId, @prefix, @allowIndividual, @coopAdminOnly, @coopEnabled, @gamesEnabled, @aiEnabled)
     ON CONFLICT(chat_id) DO UPDATE SET
       prefix = excluded.prefix,
       allow_individual = excluded.allow_individual,
-      coop_admin_only = excluded.coop_admin_only
+      coop_admin_only = excluded.coop_admin_only,
+      coop_enabled = excluded.coop_enabled,
+      games_enabled = excluded.games_enabled,
+      ai_enabled = excluded.ai_enabled
+  `);
+  const addWarningStmt = db.prepare(`
+    INSERT INTO group_warnings (group_id, user_id, warning_count)
+    VALUES (?, ?, 1)
+    ON CONFLICT(group_id, user_id) DO UPDATE SET warning_count = MIN(warning_count + 1, 3)
+  `);
+  const getWarningCountStmt = db.prepare(
+    'SELECT warning_count FROM group_warnings WHERE group_id = ? AND user_id = ?',
+  );
+  const clearWarningsStmt = db.prepare(
+    'DELETE FROM group_warnings WHERE group_id = ? AND user_id = ?',
+  );
+  const getGroupRulesStmt = db.prepare('SELECT rules FROM group_rules WHERE group_id = ?');
+  const setGroupRulesStmt = db.prepare(`
+    INSERT INTO group_rules (group_id, rules)
+    VALUES (?, ?)
+    ON CONFLICT(group_id) DO UPDATE SET rules = excluded.rules
   `);
   const groupPrefixCache = new Map();
 
@@ -514,6 +565,9 @@ export function createDatabase(dbPath) {
       prefix: null,
       allow_individual: 1,
       coop_admin_only: 0,
+      coop_enabled: 1,
+      games_enabled: 1,
+      ai_enabled: 1,
     };
     const prefix = settings.prefix ?? current.prefix ?? defaultPrefix;
     setGroupSettingsStmt.run({
@@ -521,6 +575,9 @@ export function createDatabase(dbPath) {
       prefix,
       allowIndividual: settings.allow_individual ?? current.allow_individual,
       coopAdminOnly: settings.coop_admin_only ?? current.coop_admin_only,
+      coopEnabled: settings.coop_enabled ?? current.coop_enabled,
+      gamesEnabled: settings.games_enabled ?? current.games_enabled,
+      aiEnabled: settings.ai_enabled ?? current.ai_enabled,
     });
     groupPrefixCache.set(chatId, prefix);
   }
@@ -533,6 +590,22 @@ export function createDatabase(dbPath) {
     pendingLinks: identity.pending,
     mergeLinkedProfiles: identity.mergePending,
     recordTipProgress,
+    addWarning(groupId, userId) {
+      addWarningStmt.run(groupId, userId);
+      return getWarningCountStmt.get(groupId, userId).warning_count;
+    },
+    getWarningCount(groupId, userId) {
+      return getWarningCountStmt.get(groupId, userId)?.warning_count ?? 0;
+    },
+    clearWarnings(groupId, userId) {
+      return clearWarningsStmt.run(groupId, userId).changes > 0;
+    },
+    getGroupRules(groupId) {
+      return getGroupRulesStmt.get(groupId)?.rules ?? null;
+    },
+    setGroupRules(groupId, rules) {
+      setGroupRulesStmt.run(groupId, rules);
+    },
     addWin(groupId, gameId, userId, userName, reward = null) {
       const rewards = reward === null ? null : normalizeRewards(reward);
       addWinAndProfile(groupId, gameId, userId, userName, rewards);
@@ -613,7 +686,7 @@ export function createDatabase(dbPath) {
         bio: profile?.bio ?? '',
         equipped_bg: profile?.equipped_bg ?? 'default',
         equipped_frame: profile?.equipped_frame ?? null,
-        equipped_theme: profile?.equipped_theme ?? 'dark',
+        equipped_theme: profile?.equipped_theme ?? 'padrao',
         wins,
         totalWins: wins.forca + wins.termo + wins.milhao,
         records,
@@ -638,7 +711,7 @@ export function createDatabase(dbPath) {
       setEquippedFrameStmt.run({ userId, value: frameId });
     },
     getEquippedTheme(_groupId, userId) {
-      return getUserProfileStmt.get(userId)?.equipped_theme ?? 'dark';
+      return getUserProfileStmt.get(userId)?.equipped_theme ?? 'padrao';
     },
     setEquippedTheme(_groupId, userId, themeId) {
       setEquippedThemeStmt.run({ userId, value: themeId });
@@ -679,6 +752,9 @@ export function createDatabase(dbPath) {
         prefix: null,
         allow_individual: 1,
         coop_admin_only: 0,
+        coop_enabled: 1,
+        games_enabled: 1,
+        ai_enabled: 1,
       };
     },
     setGroupSettings(chatId, settings, defaultPrefix = '!') {
@@ -692,6 +768,7 @@ export function createDatabase(dbPath) {
   // Posições dos argumentos que são IDs de usuário: passam pelo ID canônico.
   const userArgs = {
     addWin: [2], setUserName: [0], addRewards: [1], listUserItems: [1], hasUserItem: [1],
+    addWarning: [1], getWarningCount: [1], clearWarnings: [1],
     purchaseItem: [1], purchaseConsumable: [1], getInventory: [1], consumeItem: [1], refundItem: [1],
     transferCoins: [1, 2], claimDaily: [1], getProfile: [1], getBio: [1], setBio: [1],
     getEquippedBg: [1], setEquippedBg: [1], getEquippedFrame: [1], setEquippedFrame: [1],

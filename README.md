@@ -10,7 +10,8 @@ Todos podem participar das partidas, exceto quando administradores restringem o 
 
 | Jogo | Como começar | Descrição |
 | --- | --- | --- |
-| Gartic | `!gartic` | Adivinhe os desenhos antes que o tempo acabe. |
+| Forca | `!forca` | Descubram a palavra juntos, letra por letra. |
+| Gartic | `!gartic` | Adivinhe os desenhos antes que o tempo acabe. Use `!reportar` para sinalizar um desenho/resposta sem sentido. |
 | Adivinhe a Bandeira | `!bandeira` ou `!flag` | Acerte as bandeiras no modo sobrevivência. |
 
 ### Individuais
@@ -19,7 +20,6 @@ Cada partida individual é controlada por quem a iniciou; somente essa pessoa po
 
 | Jogo | Como começar | Descrição |
 | --- | --- | --- |
-| Forca | `!forca` | Descubra a palavra letra por letra. |
 | Termo | `!termo` | Adivinhe uma palavra de cinco letras em até seis tentativas. |
 | Show do Milhão | `!milhao`, `!show` ou `!showdomilhao` | Responda às perguntas e tente ganhar R$ 1.000.000. |
 
@@ -27,11 +27,15 @@ Cada partida individual é controlada por quem a iniciou; somente essa pessoa po
 
 Os comandos começam com `!` por padrão. A variável `PREFIX` no `.env` define o prefixo padrão, usado também em conversas privadas. Em grupos, administradores podem consultar ou alterar o prefixo daquele grupo com `!prefixo` e `!prefixo <novo>`; o novo prefixo deve ter 1 ou 2 caracteres, sem espaços. Essa alteração não afeta outros grupos nem conversas privadas.
 
-As configurações de jogos também são independentes por grupo e podem ser alteradas somente por admins:
+As configurações de jogos e da IA são independentes por grupo e podem ser alteradas somente por admins:
 
-- `!config` — mostra o prefixo, se os jogos individuais estão ligados e quem pode iniciar jogos cooperativos.
-- `!individuais on` / `!individuais off` — permite ou bloqueia o início de novas partidas individuais. Partidas em andamento não são afetadas.
-- `!coop admin` / `!coop todos` — restringe o início de partidas cooperativas a admins ou libera para todos.
+- `!config` — mostra o prefixo e o estado dos jogos e da IA.
+- `!jogos on` / `!jogos off` — libera ou bloqueia cooperativos e individuais de uma vez. Depois, cada categoria pode ser alterada independentemente.
+- `!individuais on` / `!individuais off` — permite ou bloqueia o início de novas partidas individuais de Termo e Show do Milhão. Partidas em andamento não são afetadas.
+- `!coop on` / `!coop admin` / `!coop off` — libera Forca, Gartic e Bandeiras para todos, restringe o início a admins ou bloqueia o início para todos, respectivamente. `!coop todos` continua aceito como alias de `!coop on`.
+- `!ia on` / `!ia off` — ativa ou bloqueia respostas da IA quando o bot é mencionado no grupo.
+
+Diferentes jogadores podem manter partidas individuais simultâneas no mesmo grupo; cada jogador pode ter apenas uma partida individual ativa por vez. Uma partida cooperativa impede o início de novas partidas individuais até terminar.
 
 ### Comandos principais
 
@@ -40,12 +44,15 @@ As configurações de jogos também são independentes por grupo e podem ser alt
 - `!ranking` — mostra o top 10 de cada jogo com registros.
 - `!ranking [jogo]` — mostra o top 10 de um jogo, por exemplo `!ranking termo` ou `!ranking bandeira`.
 - `!perfil` — mostra seu nível, XP, moedas e estatísticas por jogo; `!perfil @pessoa` consulta o perfil de alguém. `!profile` também funciona.
+- `!bio <texto|limpar>` — define ou apaga a bio exibida no card de perfil (até 60 caracteres).
 - `!vip` — consulta os benefícios VIP e informa se seu acesso está ativo.
 - `!bgcustom` — para VIPs, define como background do perfil uma imagem enviada junto do comando ou respondida com ele.
-- `!loja` — lista backgrounds, itens para jogos e seu saldo.
-- `!comprar <id>` — compra um background ou uma ficha para jogos.
+- `!loja` — lista backgrounds, temas, itens para jogos e seu saldo.
+- `!comprar <id>` — compra um background, tema ou ficha para jogos.
 - `!equipar <id|default>` — equipa um background comprado ou volta ao padrão.
-- `!ver <id>` — pré-visualiza um background da loja sem equipá-lo.
+- `!temas` — lista temas disponíveis, preço e quais estão desbloqueados.
+- `!ver <tema>` — pré-visualiza um tema do card sem equipá-lo.
+- `!tema <id>` — equipa um tema gratuito ou desbloqueado.
 - `!inventario` (`!mochila`) — mostra suas fichas de dica e pulo.
 - `!money` (`!dinheiro`) — consulta seu saldo ou o saldo da pessoa mencionada.
 - `!daily` (`!diario`) — resgata 20 moedas a cada 24 horas, com bônus de streak (até 50 moedas).
@@ -57,6 +64,23 @@ As configurações de jogos também são independentes por grupo e podem ser alt
 - `!parar` — encerra a partida; em individuais, pode ser usado por quem iniciou ou por um admin; nas cooperativas, somente admins.
 
 Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`) e `milhao`. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira.
+
+### Moderação e administração de grupo
+
+Os comandos de moderação abaixo podem ser usados por administradores do grupo ou pelo dono do bot. Para banir, fechar/abrir o grupo, promover/rebaixar alguém, apagar mensagens e remover automaticamente alguém ao atingir 3 advertências, o próprio bot também precisa ser administrador. Os comandos de usuário aceitam menção ou resposta à mensagem, conforme indicado.
+
+- `!advertir @pessoa [motivo]` — registra uma advertência no grupo, informa o motivo e o total (`1/3`, `2/3`, `3/3`); na terceira, tenta remover a pessoa.
+- `!limparadv @pessoa` (`!removeradv`) — zera as advertências da pessoa neste grupo.
+- `!ban @pessoa` — remove a pessoa do grupo.
+- `!fechar` / `!abrir` — restringe mensagens a admins ou libera o envio para todos.
+- `!adm @pessoa` / `!rebaixar @pessoa` — promove a pessoa a admin ou remove o cargo de admin.
+- `!apagar` — apaga para todos a mensagem respondida.
+- `!todos [mensagem]` (`!marcar`) — envia um aviso mencionando os membros do grupo.
+- `!regras` — mostra as regras salvas para o grupo.
+- `!setregras <texto>` — define ou substitui as regras daquele grupo.
+- `!jogos on/off`, `!coop on/admin/off`, `!individuais on/off` e `!ia on/off` — controles de jogos e IA descritos acima.
+
+Advertências e regras ficam no SQLite e são separadas por grupo.
 
 ### Figurinhas
 
@@ -71,7 +95,9 @@ Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `ba
 - As figurinhas recebem metadados EXIF de pacote e autor com `node-webpmux`.
 - `!renomear` e `!rename` alteram esses metadados em uma figurinha respondida: `!renomear Pacote | Autor`.
 
-Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Cada vitória em um jogo individual concede `10 moedas` e `10 XP`; cada acerto em Gartic ou Bandeiras concede `1 moeda` e `1 XP`. Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. A cada `50 XP`, o jogador sobe um nível; `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual.
+Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. A vitória na Forca concede `10 moedas` e `10 XP` a quem acertar a palavra; cada vitória em Termo ou Show do Milhão também concede `10 moedas` e `10 XP`, enquanto cada acerto em Gartic ou Bandeiras concede `1 moeda` e `1 XP`. Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. A cada `50 XP`, o jogador sobe um nível; `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual.
+
+Os cards de perfil exibem nível, progresso de XP, saldo, vitórias e bio. O tema `padrao` é gratuito; os outros temas custam `100 moedas` cada, incluindo `dark`, `branco`, opções pastéis e opções escuras. Usuários VIP podem equipar qualquer tema sem comprá-lo, além de usar um background personalizado com `!bgcustom`. `!temas`, `!ver <tema>` e `!tema <id>` listam, pré-visualizam e equipam os temas.
 
 O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adicionando os campos de moedas, fichas, daily, XP e perfil sem zerar dados. Também migra `group_settings` para incluir as configurações por grupo e, se o banco tiver perfis antigos separados por grupo, junta-os em um perfil por jogador. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
 
@@ -79,10 +105,10 @@ O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adici
 
 - `!dica` e `!pular` estão disponíveis nos jogos que as oferecem.
 - No Termo, envie diretamente no chat uma palavra de cinco letras; mensagens com outro tamanho são ignoradas.
-- Na Forca, envie letras para tentar descobrir a palavra. Você pode mandar a palavra inteira a qualquer momento, mas ela só conta como chute se estiver correta; uma palavra errada é ignorada e não reinicia o tempo de inatividade.
+- Na Forca, qualquer pessoa do grupo pode enviar letras e palpites para descobrir a palavra em conjunto. Uma palavra errada é ignorada e não reinicia o tempo de inatividade.
 - No Show do Milhão, `!cartas`, `!placas`, `!universitarios` e `!pular` são opções de jogo.
 - No Show do Milhão, quem usa `!parar` leva o que já garantiu, ou seja, o prêmio da última pergunta acertada (R$ 0 na primeira). Errar ou deixar o tempo acabar paga metade desse valor, e R$ 0 na pergunta do milhão. Os prêmios em R$ são apenas do jogo; só vencer rende moedas e XP.
-- Gartic e Bandeira aceitam palpites enviados como mensagens comuns. Nos jogos individuais, somente quem iniciou a partida pode enviar palpites ou tentativas.
+- Forca, Gartic e Bandeira aceitam palpites enviados como mensagens comuns. Nos jogos individuais, somente quem iniciou a partida pode enviar palpites ou tentativas.
 
 Consulte `!ajuda` no chat para ver as instruções atualizadas.
 
@@ -94,13 +120,14 @@ Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. N
 - `@whiskeysockets/baileys` 7.2.4 ou superior.
 - Ferramentas de sistema: `ffmpeg` e `ffprobe`, usadas para vídeos, animações e áudio.
 - Pacotes Node: `sharp` para imagens WebP, `node-webpmux` para metadados EXIF das figurinhas.
+- Em Linux, fontes Noto ajudam na renderização de texto e emojis nos cards de perfil; são opcionais se as fontes já estiverem instaladas.
 - Uma conta do WhatsApp para conectar o bot. Na primeira execução, será necessário parear pelo QR Code.
 
 Exemplo em Debian/Ubuntu:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y ffmpeg
+sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-color-emoji
 ```
 
 ## Instalação e configuração

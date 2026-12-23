@@ -21,7 +21,7 @@ export function createIdentityStore(db) {
         SELECT 1 FROM user_profiles WHERE user_jid = @id AND (
           coins > 0 OR hints > 0 OR skips > 0 OR xp > 0 OR daily_streak > 0
           OR last_daily_at IS NOT NULL OR bio <> '' OR equipped_bg <> 'default'
-          OR equipped_frame IS NOT NULL OR equipped_theme <> 'dark'
+          OR equipped_frame IS NOT NULL OR equipped_theme <> 'padrao'
         )
       ) AS found
   `);
@@ -73,7 +73,7 @@ export function createIdentityStore(db) {
   function mergeProfile(from, to) {
     const source = db.prepare('SELECT * FROM user_profiles WHERE user_jid = ?').get(from);
     if (!source) return;
-    db.prepare('INSERT OR IGNORE INTO user_profiles (user_jid) VALUES (?)').run(to);
+    db.prepare("INSERT OR IGNORE INTO user_profiles (user_jid, equipped_theme) VALUES (?, 'padrao')").run(to);
     const target = db.prepare('SELECT * FROM user_profiles WHERE user_jid = ?').get(to);
     db.prepare(`
       UPDATE user_profiles SET
@@ -93,7 +93,7 @@ export function createIdentityStore(db) {
       bio: target.bio || source.bio,
       equipped_bg: target.equipped_bg !== 'default' ? target.equipped_bg : source.equipped_bg,
       equipped_frame: target.equipped_frame || source.equipped_frame,
-      equipped_theme: target.equipped_theme !== 'dark' ? target.equipped_theme : source.equipped_theme,
+      equipped_theme: target.equipped_theme !== 'padrao' ? target.equipped_theme : source.equipped_theme,
     });
   }
 

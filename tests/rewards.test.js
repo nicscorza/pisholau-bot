@@ -52,6 +52,7 @@ function createSession(type, mode = 'solo') {
 
 function createContext(db) {
   const sent = [];
+  let imageId = 0;
   return {
     sent,
     ctx: {
@@ -64,6 +65,10 @@ function createContext(db) {
       transport: {
         sendText: async (_group, text, mentions = []) => sent.push({ type: 'text', text, mentions }),
         sendImage: async (_group, _image, text, mentions = []) => sent.push({ type: 'image', text, mentions }),
+        sendImageAndGetKey: async (_group, _image, text, mentions = []) => {
+          sent.push({ type: 'image', text, mentions });
+          return { id: `gartic-image-${++imageId}`, fromMe: true };
+        },
         react: async () => true,
       },
     },

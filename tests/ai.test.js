@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { generateReply } from '../src/services/ai.js';
 
 const originalFetch = globalThis.fetch;
@@ -9,6 +10,11 @@ const originalEnv = {
   GROQ_API_KEY: process.env.GROQ_API_KEY,
   GROQ_MODEL: process.env.GROQ_MODEL,
   GROQ_FALLBACK_MODEL: process.env.GROQ_FALLBACK_MODEL,
+};
+const expressionInstruction = 'se couber naturalmente nesta resposta, use a expressão "';
+const gamesInstruction = 'gartic, termo, forca, adivinhe a bandeira e show do milhão';
+const assertIdentityPrompt = (prompt) => {
+  assert.match(prompt, /você é o pisholau, um jovem brasileiro de 16 anos no whatsapp/);
 };
 
 test.after(() => {
@@ -35,7 +41,7 @@ test('generateReply retorna a resposta do Groq sem chamar o Gemini', async () =>
     };
   };
 
-  assert.equal(await generateReply({ text: 'Oi!', userId: 'groq-success-user' }), 'bora jogar Termo!');
+  assert.equal(await generateReply({ text: 'Oi!', userId: 'groq-success-user' }), 'bora jogar termo');
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, 'https://api.groq.com/openai/v1/chat/completions');
   assert.equal(requests[0].options.method, 'POST');
@@ -47,26 +53,101 @@ test('generateReply retorna a resposta do Groq sem chamar o Gemini', async () =>
   assert.equal(body.presence_penalty, 0.35);
   assert.equal(body.frequency_penalty, 0.35);
   assert.equal(body.max_tokens, 300);
-  assert.match(body.messages[0].content, /você é o pisholau, um bot brasileiro para conversas no whatsapp/);
-  assert.match(body.messages[0].content, /escreva tudo em minúscula, sem ponto final e usando o mínimo de vírgulas possível/);
-  assert.match(body.messages[0].content, /responda em 1 a 3 frases curtas, direto ao ponto, sem markdown e usando o \[Contexto recente da conversa\]/);
-  assert.match(body.messages[0].content, /em cerca de uma a cada cinco mensagens/);
-  assert.match(body.messages[0].content, /o catálogo abaixo é só para consulta quando perguntarem sobre o bot/);
-  assert.match(body.messages[0].content, /você não inicia jogos nem executa ações por texto solto/);
-  assert.match(body.messages[0].content, /é proibido usar as gírias forçadas "slk", "sussa", "mn", "mlk", "véi", "pprt", "tlgd"/);
-  assert.match(body.messages[0].content, /se xingarem ou provocarem, devolva seco, sem educação, xingue de volta e humilhe/);
-  assert.match(body.messages[0].content, /usando o \[Contexto recente da conversa\]/);
-  assert.match(body.messages[0].content, /não cite IDs numéricos como @274702585073692/);
-  assert.match(body.messages[0].content, /!figsom/);
+  assertIdentityPrompt(body.messages[0].content);
+  assert.match(body.messages[0].content, /escreva tudo em minúsculo/);
+  assert.match(body.messages[0].content, /nunca use emojis/);
+  assert.match(body.messages[0].content, /nunca use markdown/);
+  assert.match(body.messages[0].content, /devolva xingamento ou zoeira na mesma moeda e aumente o nível gradualmente/);
+  assert.doesNotMatch(body.messages[0].content, /se couber naturalmente nesta resposta, use a expressão/);
+  assert.doesNotMatch(body.messages[0].content, /gartic, termo, forca, adivinhe a bandeira e show do milhão/);
   assert.deepEqual(body.messages[1], { role: 'user', content: 'Oi!' });
 });
 
-test('generateReply normaliza pontos, vírgulas forçadas e a inicial', async () => {
+test('data/ai-expressoes.json carrega as expressões configuradas', async () => {
+  const expressions = JSON.parse(
+    await readFile(new URL('../data/ai-expressoes.json', import.meta.url), 'utf8'),
+  );
+  assert.deepEqual(expressions, [
+    'man',
+    'mano',
+    'gag de la gag',
+    'aura',
+    'aura demais mano',
+    'six seven',
+  ]);
+});
+
+test('injeta uma expressão só na quinta resposta e mantém o prompt nos três modelos', async () => {
+  process.env.GEMINI_API_KEY = 'test-gemini-key';
+  process.env.GROQ_API_KEY = 'test-groq-key';
+  process.env.GROQ_MODEL = 'primary-model';
+  process.env.GROQ_FALLBACK_MODEL = 'fallback-model';
+  const expressions = JSON.parse(
+    await readFile(new URL('../data/ai-expressoes.json', import.meta.url), 'utf8'),
+  );
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (requests.length === 5 || requests.length === 6) {
+      return { ok: false, status: 503 };
+    }
+    if (url.includes('generativelanguage.googleapis.com')) {
+      return {
+        ok: true,
+        async json() {
+          return { candidates: [{ content: { parts: [{ text: 'Resposta' }] } }] };
+        },
+      };
+    }
+    return {
+      ok: true,
+      async json() {
+        return { choices: [{ message: { content: 'Resposta' } }] };
+      },
+    };
+  };
+
+  for (let index = 0; index < 5; index++) {
+    assert.equal(
+      await generateReply({
+        text: `Mensagem ${index + 1}`,
+        userId: 'expression-frequency-user',
+        chatId: 'expression-frequency-chat',
+        skipCooldown: true,
+      }),
+      'resposta',
+    );
+  }
+
+  assert.equal(requests.length, 7);
+  const prompts = requests.map(({ url, options }) => {
+    const body = JSON.parse(options.body);
+    return url.includes('generativelanguage.googleapis.com')
+      ? body.systemInstruction.parts[0].text
+      : body.messages[0].content;
+  });
+  for (const prompt of prompts) assertIdentityPrompt(prompt);
+  for (const prompt of prompts.slice(0, 4)) {
+    assert.doesNotMatch(prompt, /se couber naturalmente nesta resposta, use a expressão/);
+    assert.doesNotMatch(prompt, new RegExp(gamesInstruction));
+  }
+  for (const prompt of prompts.slice(4)) {
+    assert.equal(prompts[4], prompt);
+    assert.equal(prompt.split(expressionInstruction).length - 1, 1);
+    assert.equal(prompt.split(gamesInstruction).length - 1, 1);
+    assert.ok(expressions.some((expression) =>
+      prompt.endsWith(`${expressionInstruction}${expression}".`),
+    ));
+  }
+});
+
+test('generateReply normaliza estilo e remove emoji, markdown, exclamações e pontos finais', async () => {
   process.env.GROQ_API_KEY = 'test-groq-key';
   delete process.env.GROQ_MODEL;
   const replies = [
-    'Oi. Isso ficou meio estranho. slk, mn, véi!',
-    'Brasil é grande.',
+    'OI. **Isso** ficou meio estranho. slk, mn, véi!!! 😀',
+    'BRASIL é grande. 🎮',
+    'OI **TERMO** 🎮!',
   ];
   globalThis.fetch = async () => ({
     ok: true,
@@ -77,11 +158,40 @@ test('generateReply normaliza pontos, vírgulas forçadas e a inicial', async ()
 
   assert.equal(
     await generateReply({ text: 'oi', userId: 'reply-cleanup-user' }),
-    'oi\nIsso ficou meio estranho\nslk mn véi!',
+    'oi\nisso ficou meio estranho\nslk, mn, véi',
   );
   assert.equal(
     await generateReply({ text: 'oi', userId: 'proper-noun-user' }),
-    'Brasil é grande',
+    'brasil é grande',
+  );
+  const cleaned = await generateReply({ text: 'oi', userId: 'emoji-cleanup-user' });
+  assert.equal(cleaned, 'oi termo');
+  assert.doesNotMatch(cleaned, /[*\p{Extended_Pictographic}]/u);
+  assert.equal(cleaned, cleaned.toLowerCase());
+});
+
+test('generateReply instrui a citar os jogos quando perguntam explicitamente', async () => {
+  process.env.GROQ_API_KEY = 'test-groq-key';
+  delete process.env.GROQ_MODEL;
+  let requestBody;
+  globalThis.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      async json() {
+        return { choices: [{ message: { content: 'sou um bot' } }] };
+      },
+    };
+  };
+
+  await generateReply({
+    text: 'se você é um bot e o que dá pra jogar?',
+    userId: 'explicit-games-question',
+    chatId: 'explicit-games-question',
+  });
+  assert.equal(
+    requestBody.messages[0].content.split(gamesInstruction).length - 1,
+    1,
   );
 });
 
@@ -109,7 +219,7 @@ test('generateReply remove menções numéricas do contexto, da mensagem atual e
         { sender: 'Ana', text: 'Continua o papo' },
       ],
     }),
-    'oi, sobre isso!',
+    'oi, sobre isso',
   );
   assert.equal(
     requestBody.messages[1].content,
@@ -143,7 +253,7 @@ test('generateReply coloca o histórico do grupo antes da mensagem atual', async
       sender: 'Ana',
       history,
     }),
-    'pior que foi!',
+    'pior que foi',
   );
   assert.equal(
     requestBody.messages[1].content,
@@ -232,7 +342,7 @@ test('generateReply tenta o fallback do Groq antes do Gemini', async (t) => {
           userId: `fallback-${failure}`,
           prefix: '#',
         }),
-        'tudo certo!',
+        'tudo certo',
       );
       assert.equal(requests.length, 3);
       assert.equal(requests[0].url, 'https://api.groq.com/openai/v1/chat/completions');
@@ -246,13 +356,17 @@ test('generateReply tenta o fallback do Groq antes do Gemini', async (t) => {
         assert.equal(groqBody.presence_penalty, 0.35);
         assert.equal(groqBody.frequency_penalty, 0.35);
         assert.equal(groqBody.max_tokens, 300);
-        assert.equal(groqBody.messages[0].content.includes('#gartic'), true);
+        assertIdentityPrompt(groqBody.messages[0].content);
         assert.equal(groqBody.messages[1].content, 'Mensagem atual: Oi!');
       }
       assert.equal(requests[2].url.includes('generativelanguage.googleapis.com'), true);
       assert.equal(requests[2].options.method, 'POST');
       const geminiBody = JSON.parse(requests[2].options.body);
-      assert.equal(geminiBody.systemInstruction.parts[0].text.includes('#gartic'), true);
+      assertIdentityPrompt(geminiBody.systemInstruction.parts[0].text);
+      assert.equal(
+        geminiBody.systemInstruction.parts[0].text,
+        JSON.parse(requests[0].options.body).messages[0].content,
+      );
       assert.deepEqual(geminiBody.contents[0].parts[0], { text: 'Mensagem atual: Oi!' });
       assert.equal(requests[2].options.signal instanceof AbortSignal, true);
     });
@@ -285,7 +399,7 @@ test('generateReply retorna a resposta do modelo fallback do Groq sem chamar o G
   assert.equal(JSON.parse(requests[1].options.body).model, 'fallback-model');
 });
 
-test('generateReply retorna mensagem amigável quando Groq e Gemini falham', async (t) => {
+test('generateReply não retorna texto quando os três modelos falham', async (t) => {
   process.env.GEMINI_API_KEY = 'test-gemini-key';
   process.env.GROQ_API_KEY = 'test-groq-key';
   delete process.env.GROQ_MODEL;
@@ -299,8 +413,8 @@ test('generateReply retorna mensagem amigável quando Groq e Gemini falham', asy
     };
   };
   assert.equal(
-    await generateReply({ text: 'Oi', userId: 'both-providers-fail-user' }),
-    'deu uma engasgada aqui, tenta de novo já já!',
+    await generateReply({ text: 'Oi', userId: 'all-models-fail-user' }),
+    null,
   );
   assert.equal(requests.length, 3);
   assert.equal(requests[0].url, 'https://api.groq.com/openai/v1/chat/completions');
@@ -324,7 +438,7 @@ test('generateReply retorna mensagem amigável quando Groq e Gemini falham', asy
     };
     assert.equal(
       await generateReply({ text: 'Oi', userId: 'groq-key-missing-user' }),
-      'resposta do Gemini',
+      'resposta do gemini',
     );
     assert.equal(requests, 1);
   });

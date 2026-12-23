@@ -1,7 +1,9 @@
+import { existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { registerFont } from '@napi-rs/canvas/node-canvas.js';
 import { shopItems } from '../data/shopItems.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets');
@@ -9,13 +11,74 @@ const TEMPLATE_PATH = path.join(ASSETS_DIR, 'profile-template.png');
 const DEFAULT_AVATAR_PATH = path.join(ASSETS_DIR, 'default-avatar.png');
 const BACKGROUNDS_DIR = path.join(ASSETS_DIR, 'backgrounds');
 const FRAMES_DIR = path.join(ASSETS_DIR, 'frames');
+const SYSTEM_FONTS_DIR = '/usr/share/fonts';
+const FALLBACK_FONTS = [
+  ['NotoSansCanadianAboriginal-Regular.ttf', 'Noto Sans Canadian Aboriginal'],
+  ['DejaVuSans.ttf', 'DejaVu Sans'],
+  ['NotoSansDevanagari-Regular.ttf', 'Noto Sans Devanagari'],
+  ['NotoSansSymbols-Regular.ttf', 'Noto Sans Symbols'],
+  ['NotoSansSymbols2-Regular.ttf', 'Noto Sans Symbols 2'],
+  ['NotoSansTibetan-Regular.ttf', 'Noto Sans Tibetan'],
+  ['NotoSansThai-Regular.ttf', 'Noto Sans Thai'],
+  ['NotoSansSyriac-Regular.ttf', 'Noto Sans Syriac'],
+  ['Noto-COLRv1.ttf', 'Noto Color Emoji'],
+  ['NotoColorEmoji.ttf', 'Noto Color Emoji'],
+  ['NotoSans-Regular.ttf', 'Noto Sans'],
+  ['NotoSerifTibetan-Regular.ttf', 'Noto Serif Tibetan'],
+];
+const installedFontPaths = new Map();
+if (existsSync(SYSTEM_FONTS_DIR)) {
+  const pendingDirectories = [SYSTEM_FONTS_DIR];
+  const wantedFiles = new Set(FALLBACK_FONTS.map(([fileName]) => fileName));
+  while (pendingDirectories.length) {
+    const directory = pendingDirectories.pop();
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const entryPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) pendingDirectories.push(entryPath);
+      else if (entry.isFile() && wantedFiles.has(entry.name) && !installedFontPaths.has(entry.name)) {
+        installedFontPaths.set(entry.name, entryPath);
+      }
+    }
+  }
+}
+for (const [fileName, family] of FALLBACK_FONTS) {
+  const fontPath = installedFontPaths.get(fileName);
+  if (fontPath) registerFont(fontPath, { family });
+}
+const FONT_FAMILY = [
+  '"Noto Sans Canadian Aboriginal"',
+  '"DejaVu Sans"',
+  '"Noto Sans Devanagari"',
+  '"Noto Sans Symbols"',
+  '"Noto Sans Symbols 2"',
+  '"Noto Sans Tibetan"',
+  '"Noto Sans Thai"',
+  '"Noto Sans Syriac"',
+  '"Noto Color Emoji"',
+  '"Noto Sans"',
+  '"Noto Serif Tibetan"',
+  'sans-serif',
+].join(', ');
+const graphemeSegmenter = new Intl.Segmenter('pt-BR', { granularity: 'grapheme' });
 
 export const CARD_THEMES = {
-  dark: {
+  padrao: {
     primary: '#111827',
     secondary: '#334155',
     text: '#f8fafc',
     accent: '#a78bfa',
+  },
+  dark: {
+    primary: '#000000',
+    secondary: '#27272A',
+    text: '#FFFFFF',
+    accent: '#A1A1AA',
+  },
+  branco: {
+    primary: '#FFFFFF',
+    secondary: '#E4E4E7',
+    text: '#000000',
+    accent: '#52525B',
   },
   red: {
     primary: '#a71930',
@@ -41,6 +104,42 @@ export const CARD_THEMES = {
     text: '#faf5ff',
     accent: '#ddd6fe',
   },
+  rosa_bebe: {
+    primary: '#FCE4EC',
+    secondary: '#F48FB1',
+    text: '#4A2333',
+    accent: '#885469',
+  },
+  lilas: {
+    primary: '#EFE7FA',
+    secondary: '#B39DDB',
+    text: '#31214F',
+    accent: '#69568C',
+  },
+  azul_bebe: {
+    primary: '#E3F2FD',
+    secondary: '#81D4FA',
+    text: '#16364D',
+    accent: '#4B6E87',
+  },
+  vinho: {
+    primary: '#2B0D16',
+    secondary: '#8E244D',
+    text: '#FDF2F5',
+    accent: '#D4A5B5',
+  },
+  bordo: {
+    primary: '#3B0A14',
+    secondary: '#A31637',
+    text: '#FFF1F2',
+    accent: '#E0B1B8',
+  },
+  noite: {
+    primary: '#0F172A',
+    secondary: '#38BDF8',
+    text: '#F1F5F9',
+    accent: '#94A3B8',
+  },
 };
 
 export const LAYOUT = {
@@ -51,6 +150,27 @@ export const LAYOUT = {
   footer: { y: 395, height: 125 },
   avatar: { x: 95, y: 70, radius: 52 },
 };
+
+function colorLuminance(color) {
+  const match = /^#([\da-f]{6})$/i.exec(color);
+  if (!match) return null;
+  const channels = match[1].match(/.{2}/g).map((channel) => Number.parseInt(channel, 16) / 255);
+  const [red, green, blue] = channels.map((channel) =>
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function getTextColor(theme) {
+  const backgroundLuminance = colorLuminance(theme.primary);
+  if (backgroundLuminance === null || backgroundLuminance <= 0.5) return theme.text;
+
+  const textLuminance = colorLuminance(theme.text);
+  const contrast = textLuminance === null
+    ? 0
+    : (backgroundLuminance + 0.05) / (textLuminance + 0.05);
+  return contrast >= 4.5 ? theme.text : '#111111';
+}
 
 async function loadAvatar(avatarBufferOrUrl) {
   try {
@@ -120,19 +240,40 @@ function drawCircleAvatar(ctx, avatar) {
 
 function fitText(ctx, text, maxWidth, initialSize, minimumSize = 16) {
   let size = initialSize;
-  ctx.font = `700 ${size}px sans-serif`;
+  ctx.font = `700 ${size}px ${FONT_FAMILY}`;
   while (ctx.measureText(text).width > maxWidth && size > minimumSize) {
     size -= 2;
-    ctx.font = `700 ${size}px sans-serif`;
+    ctx.font = `700 ${size}px ${FONT_FAMILY}`;
   }
 }
 
-function truncateText(ctx, text, maxWidth) {
-  let result = text;
-  while (result && ctx.measureText(result).width > maxWidth) {
-    result = `${Array.from(result).slice(0, -1).join('')}…`;
+function wrapText(ctx, text, maxWidth, maxLines) {
+  const lines = [''];
+  for (const { segment } of graphemeSegmenter.segment(text)) {
+    if (segment === '\n') {
+      lines.push('');
+    } else {
+      const currentLine = lines.at(-1);
+      if (currentLine && ctx.measureText(currentLine + segment).width > maxWidth) {
+        lines.push(segment);
+      } else {
+        lines[lines.length - 1] += segment;
+      }
+    }
+
+    if (lines.length > maxLines) {
+      const visibleLines = lines.slice(0, maxLines);
+      let lastLine = visibleLines.at(-1);
+      while (lastLine && ctx.measureText(`${lastLine}…`).width > maxWidth) {
+        lastLine = Array.from(graphemeSegmenter.segment(lastLine), ({ segment: part }) => part)
+          .slice(0, -1)
+          .join('');
+      }
+      visibleLines[visibleLines.length - 1] = `${lastLine}…`;
+      return visibleLines;
+    }
   }
-  return result;
+  return lines;
 }
 
 function drawCover(ctx, image, x, y, width, height) {
@@ -147,7 +288,7 @@ function drawCover(ctx, image, x, y, width, height) {
   ctx.restore();
 }
 
-function drawHeader(ctx, theme, name, level, title, coins, wins) {
+function drawHeader(ctx, theme, textColor, name, level, title, coins, wins) {
   ctx.fillStyle = theme.primary;
   ctx.fillRect(0, 0, LAYOUT.width, LAYOUT.headerHeight);
 
@@ -162,13 +303,13 @@ function drawHeader(ctx, theme, name, level, title, coins, wins) {
   ctx.fill();
   ctx.restore();
 
-  ctx.fillStyle = theme.text;
+  ctx.fillStyle = textColor;
   ctx.textBaseline = 'alphabetic';
   fitText(ctx, name, 440, 36, 20);
   ctx.fillText(name, 175, 56);
 
-  ctx.fillStyle = theme.accent;
-  ctx.font = '600 19px sans-serif';
+  ctx.fillStyle = textColor;
+  ctx.font = `600 19px ${FONT_FAMILY}`;
   const levelLabel = `Nível ${level} — ${title}`;
   fitText(ctx, levelLabel, 440, 19, 14);
   ctx.fillText(levelLabel, 175, 92);
@@ -179,12 +320,12 @@ function drawHeader(ctx, theme, name, level, title, coins, wins) {
     ctx.roundRect(x, 24, 112, 86, 14);
     ctx.fill();
 
-    ctx.fillStyle = theme.accent;
-    ctx.font = '600 13px sans-serif';
+    ctx.fillStyle = textColor;
+    ctx.font = `600 13px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.fillText(label, x + 56, 49);
 
-    ctx.fillStyle = theme.text;
+    ctx.fillStyle = textColor;
     fitText(ctx, String(value), 96, 23, 14);
     ctx.textAlign = 'center';
     ctx.fillText(String(value), x + 56, 82);
@@ -230,7 +371,8 @@ export async function generateProfileCard({
   const selectedThemeId = [themeId, theme].find(
     (id) => typeof id === 'string' && Object.hasOwn(CARD_THEMES, id),
   );
-  const selectedTheme = CARD_THEMES[selectedThemeId] ?? CARD_THEMES.dark;
+  const selectedTheme = CARD_THEMES[selectedThemeId] ?? CARD_THEMES.padrao;
+  const textColor = getTextColor(selectedTheme);
   const displayName = String(name ?? 'Jogador');
   const displayTitle = String(title ?? '');
   const photo = LAYOUT.photo;
@@ -242,7 +384,7 @@ export async function generateProfileCard({
     ctx.fillRect(0, photo.y, LAYOUT.width, photo.height);
   }
 
-  drawHeader(ctx, selectedTheme, displayName, level, displayTitle, coins ?? 0, wins ?? 0);
+  drawHeader(ctx, selectedTheme, textColor, displayName, level, displayTitle, coins ?? 0, wins ?? 0);
 
   ctx.fillStyle = selectedTheme.primary;
   ctx.fillRect(0, LAYOUT.footer.y, LAYOUT.width, LAYOUT.footer.height);
@@ -260,13 +402,14 @@ export async function generateProfileCard({
     ctx.drawImage(frame, x - radius, y - radius, radius * 2, radius * 2);
   }
 
-  ctx.fillStyle = selectedTheme.text;
-  ctx.font = '700 20px sans-serif';
-  ctx.fillText('Sobre Mim', 30, 426);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
-  ctx.font = '500 16px sans-serif';
-  const displayBio = String(bio || 'Este perfil ainda não tem uma bio.').replace(/\s+/g, ' ');
-  ctx.fillText(truncateText(ctx, displayBio, 840), 30, 451);
+  ctx.fillStyle = textColor;
+  ctx.font = `700 20px ${FONT_FAMILY}`;
+  ctx.fillText('Sobre Mim', 40, 426);
+  ctx.fillStyle = textColor;
+  ctx.font = `500 18px ${FONT_FAMILY}`;
+  const displayBio = String(bio || 'Este perfil ainda não tem uma bio.');
+  const bioLines = wrapText(ctx, displayBio, 820, 2);
+  bioLines.forEach((line, index) => ctx.fillText(line, 40, 454 + index * 21));
 
   const x = 30;
   const y = 479;
@@ -286,8 +429,8 @@ export async function generateProfileCard({
     ctx.fillRect(x, y, width * percent / 100, height);
     ctx.restore();
   }
-  ctx.fillStyle = selectedTheme.text;
-  ctx.font = '600 14px sans-serif';
+  ctx.fillStyle = textColor;
+  ctx.font = `600 14px ${FONT_FAMILY}`;
   ctx.textBaseline = 'middle';
   ctx.fillText(`${xp ?? 0} XP`, x + 14, y + height / 2);
   ctx.textAlign = 'right';

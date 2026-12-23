@@ -3,6 +3,8 @@ auth_info/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/pending-ai-mentions.json
+gartic_reports.json
 .env
 .venv/
 scripts/.cache/
@@ -12,3 +14,7 @@ lexico
 icf
 negativas
 conjugações
+
+assets/gartic/desenhos-antigos/
+assets/gartic/desenhos.zip
+data/questions-old.json

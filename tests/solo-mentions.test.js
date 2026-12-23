@@ -98,26 +98,32 @@ test('Termo menciona o dono ao iniciar, alertar inatividade e encerrar por timeo
   }
 });
 
-test('Forca menciona o dono em imagem inicial, alerta de inatividade, timeout e vitória', async () => {
+test('Forca envia mensagens para o grupo sem mencionar um dono individual', async () => {
   const match = createMatch('forca');
   await forcaGame.start(match.ctx, match.session);
-  assertMention(match.sent.at(-1), 'Jogo da Forca iniciado');
+  assert.ok(match.sent.at(-1).text.includes('Jogo da Forca iniciado'));
+  assert.deepEqual(match.sent.at(-1).mentions, []);
+  assert.doesNotMatch(match.sent.at(-1).text, /Só quem iniciou a partida pode jogar/);
 
   const wrongLetter = [...'abcdefghijklmnopqrstuvwxyz']
     .find((letter) => !match.session.state.normalizedWord.includes(letter));
   await forcaGame.handleGuess(match.ctx, match.session, wrongLetter, false);
-  assertMention(match.sent.at(-1), 'errou', true);
+  assert.ok(match.sent.at(-1).text.includes('errou'));
+  assert.deepEqual(match.sent.at(-1).mentions, []);
 
   const turn = match.session.turn;
   await turn.warnings[0].fn();
-  assertMention(match.sent.at(-1), 'Faltam 30 segundos');
+  assert.ok(match.sent.at(-1).text.includes('Faltam 30 segundos'));
+  assert.deepEqual(match.sent.at(-1).mentions, []);
   await turn.onExpire();
-  assertMention(match.sent.at(-1), 'encerrada por inatividade');
+  assert.ok(match.sent.at(-1).text.includes('encerrada por inatividade'));
+  assert.deepEqual(match.sent.at(-1).mentions, []);
 
   const victory = createMatch('forca');
   await forcaGame.start(victory.ctx, victory.session);
   await forcaGame.handleGuess(victory.ctx, victory.session, victory.session.state.word, true);
-  assertMention(victory.sent.at(-1), 'acertou a palavra inteira');
+  assert.ok(victory.sent.at(-1).text.includes('acertou a palavra inteira'));
+  assert.deepEqual(victory.sent.at(-1).mentions, []);
   victory.session.end();
 
   const defeat = createMatch('forca');
@@ -128,7 +134,8 @@ test('Forca menciona o dono em imagem inicial, alerta de inatividade, timeout e 
   for (const letter of wrongLetters) {
     await forcaGame.handleGuess(defeat.ctx, defeat.session, letter, false);
   }
-  assertMention(defeat.sent.at(-1), 'Fim de jogo');
+  assert.ok(defeat.sent.at(-1).text.includes('Fim de jogo'));
+  assert.deepEqual(defeat.sent.at(-1).mentions, []);
   defeat.session.end();
 });
 

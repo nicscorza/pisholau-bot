@@ -102,6 +102,21 @@ test('perfil usa Jogador para LID sem nome salvo e persiste o pushName do remete
   db.close();
 });
 
+test('perfil preserva caracteres Unicode especiais no nome salvo e renderizado', async () => {
+  const { db, sent, send } = createHarness();
+  const name = 'ྀི݂ᣟ✿ं๑e\u0301👩🏽‍🚀';
+  try {
+    await send('!perfil', [], GROUP, OWNER, name);
+
+    assert.equal(db.getProfile(GROUP, OWNER).user_name, name);
+    assert.ok(sent[0].message.includes(`*${name}*`));
+    assert.ok(Buffer.isBuffer(sent[0].image));
+    await loadImage(sent[0].image);
+  } finally {
+    db.close();
+  }
+});
+
 test('perfil mostra nível, XP, moedas e recordes do grupo', async () => {
   const { db, sent, send } = createHarness();
   db.addRewards(GROUP, OWNER, { coins: 12, xp: 70 });
@@ -125,45 +140,128 @@ test('perfil, economia, bio e loja são compartilhados entre grupos pelo usuári
     db.saveMatchResult(groupA, 'gartic', 4);
     db.addWin(groupA, 'forca', OWNER, 'Ana');
     await send('!bio Perfil global', [], groupA);
-    await send('!tema blue', [], groupA);
-    await send('!comprar noite-neon', [], groupA);
+    await send('!comprar blue', [], groupA);
     await send('!comprar dica', [], groupA);
 
     await send('!perfil', [], groupB);
     const profile = db.getProfile(groupB, OWNER);
-    assert.equal(profile.coins, 50);
+    assert.equal(profile.coins, 70);
     assert.equal(profile.xp, 70);
     assert.equal(profile.bio, 'Perfil global');
     assert.equal(profile.equipped_theme, 'blue');
-    assert.equal(profile.equipped_bg, 'noite-neon');
+    assert.equal(profile.equipped_bg, 'default');
     assert.equal(profile.wins.forca, 1);
     assert.equal(profile.records.gartic, undefined);
     assert.equal(db.getRanking(groupA, 'forca').length, 1);
     assert.equal(db.getRanking(groupB, 'forca').length, 0);
     assert.equal(db.getBio(groupB, OWNER), 'Perfil global');
     assert.equal(db.getEquippedTheme(groupB, OWNER), 'blue');
-    assert.equal(db.hasUserItem(groupB, OWNER, 'noite-neon'), true);
+    assert.equal(db.hasUserItem(groupB, OWNER, 'blue'), true);
+    assert.equal(db.hasUserItem(groupB, OWNER, 'noite-neon'), false);
     assert.deepEqual(db.getInventory(groupB, OWNER), { hints: 1, skips: 0 });
-    assert.match(sent[4].message, /Nível 2 — Novato/);
-    assert.match(sent[4].message, /🪙 Moedas: 50/);
+    assert.match(sent[3].message, /Nível 2 — Novato/);
+    assert.match(sent[3].message, /🪙 Moedas: 70/);
     await send('!loja', [], groupB);
-    assert.match(sent[5].message, /noite-neon.*✅ Comprado/);
+    assert.match(sent[4].message, /blue.*✅ Comprado/);
   } finally {
     db.close();
   }
 });
 
-test('temas lista os temas gratuitos e indica o tema equipado', async () => {
+test('temas identifica o padrão, temas pagos e o tema já adquirido/equipado', async () => {
   const { db, sent, send } = createHarness();
   try {
+    db.addRewards(GROUP, OWNER, { coins: 100 });
+    db.purchaseItem(GROUP, OWNER, 'purple', 100);
     db.setEquippedTheme(GROUP, OWNER, 'purple');
     await send('!temas');
 
     for (const theme of Object.keys(CARD_THEMES)) {
       assert.match(sent[0].message, new RegExp(`• ${theme}`));
     }
-    assert.match(sent[0].message, /• purple — equipado/);
-    assert.doesNotMatch(sent[0].message, /• dark — equipado/);
+    assert.match(sent[0].message, /• padrao.*Grátis \/ liberado \(padrão\)/);
+    assert.match(sent[0].message, /• purple — equipado · ✅ Já possui/);
+    assert.match(sent[0].message, /• blue.*100 moedas/);
+    assert.match(sent[0].message, /!ver <tema>/);
+    assert.match(sent[0].message, /!comprar <id>/);
+  } finally {
+    db.close();
+  }
+});
+
+test('temas novos mantêm suas cores e podem ser listados e equipados por ID', async () => {
+  const expectedThemes = {
+    padrao: {
+      primary: '#111827',
+      secondary: '#334155',
+      text: '#f8fafc',
+      accent: '#a78bfa',
+    },
+    dark: {
+      primary: '#000000',
+      secondary: '#27272A',
+      text: '#FFFFFF',
+      accent: '#A1A1AA',
+    },
+    branco: {
+      primary: '#FFFFFF',
+      secondary: '#E4E4E7',
+      text: '#000000',
+      accent: '#52525B',
+    },
+    rosa_bebe: {
+      primary: '#FCE4EC',
+      secondary: '#F48FB1',
+      text: '#4A2333',
+      accent: '#885469',
+    },
+    lilas: {
+      primary: '#EFE7FA',
+      secondary: '#B39DDB',
+      text: '#31214F',
+      accent: '#69568C',
+    },
+    azul_bebe: {
+      primary: '#E3F2FD',
+      secondary: '#81D4FA',
+      text: '#16364D',
+      accent: '#4B6E87',
+    },
+    vinho: {
+      primary: '#2B0D16',
+      secondary: '#8E244D',
+      text: '#FDF2F5',
+      accent: '#D4A5B5',
+    },
+    bordo: {
+      primary: '#3B0A14',
+      secondary: '#A31637',
+      text: '#FFF1F2',
+      accent: '#E0B1B8',
+    },
+    noite: {
+      primary: '#0F172A',
+      secondary: '#38BDF8',
+      text: '#F1F5F9',
+      accent: '#94A3B8',
+    },
+  };
+  const { db, sent, send } = createHarness();
+  try {
+    for (const [themeId, colors] of Object.entries(expectedThemes)) {
+      assert.deepEqual(CARD_THEMES[themeId], colors);
+    }
+
+    db.addRewards(GROUP, OWNER, { coins: 100 });
+    await send('!temas');
+    for (const themeId of Object.keys(expectedThemes)) {
+      assert.match(sent[0].message, new RegExp(`• ${themeId}`));
+    }
+
+    await send('!comprar rosa_bebe');
+    await send('!tema rosa_bebe');
+    assert.equal(db.getEquippedTheme(GROUP, OWNER), 'rosa_bebe');
+    assert.match(sent[2].message, /Tema \*rosa_bebe\* equipado/);
   } finally {
     db.close();
   }
@@ -172,10 +270,38 @@ test('temas lista os temas gratuitos e indica o tema equipado', async () => {
 test('tema equipa um tema válido para o usuário no grupo', async () => {
   const { db, sent, send } = createHarness();
   try {
+    db.addRewards(GROUP, OWNER, { coins: 100 });
+    await send('!comprar blue');
     await send('!tema blue');
 
     assert.equal(db.getEquippedTheme(GROUP, OWNER), 'blue');
-    assert.match(sent[0].message, /Tema \*blue\* equipado/);
+    assert.match(sent[1].message, /Tema \*blue\* equipado/);
+  } finally {
+    db.close();
+  }
+});
+
+test('tema padrão equipa gratuitamente e tema bloqueado não pode ser equipado', async () => {
+  const { db, sent, send } = createHarness();
+  try {
+    await send('!tema default');
+    assert.equal(db.getEquippedTheme(GROUP, OWNER), 'padrao');
+    assert.match(sent[0].message, /Tema \*padrao\* equipado/);
+
+    await send('!tema vinho');
+    assert.equal(db.getEquippedTheme(GROUP, OWNER), 'padrao');
+    assert.match(sent[1].message, /Compre por 100 moedas/);
+  } finally {
+    db.close();
+  }
+});
+
+test('prévia aceita o nome de exibição do tema além do ID', async () => {
+  const { db, sent, send } = createHarness();
+  try {
+    await send('!ver vermelho');
+    assert.equal(sent[0].type, 'image');
+    assert.match(sent[0].message, /Vermelho \(\*red\*\)/);
   } finally {
     db.close();
   }
@@ -186,7 +312,7 @@ test('tema inválido ou ausente mostra o uso correto e não altera o tema', asyn
   try {
     await send('!tema gold');
 
-    assert.equal(db.getEquippedTheme(GROUP, OWNER), 'dark');
+    assert.equal(db.getEquippedTheme(GROUP, OWNER), 'padrao');
     assert.match(sent[0].message, /Uso correto: \*!tema <id>\*/);
     assert.match(sent[0].message, /\*!temas\*/);
 
@@ -270,10 +396,77 @@ test('perfil aceita background e moldura locais com bio', async () => {
   );
 });
 
+test('card usa texto escuro em temas claros e texto claro em temas escuros', async () => {
+  const options = {
+    name: 'Teste',
+    avatarBufferOrUrl: await readFile(new URL('../src/assets/default-avatar.png', import.meta.url)),
+    level: 2,
+    title: 'Novato',
+    xp: 70,
+    xpPercent: 40,
+    coins: 12,
+    wins: 3,
+    bio: 'Bio com ✿ं e acento e\u0301',
+  };
+  const hasTextColorInRegion = async (card, region, isDark) => {
+    const image = await loadImage(card);
+    const canvas = createCanvas(image.width, image.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const { x, y, width, height } = region;
+    const pixels = ctx.getImageData(x, y, width, height).data;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const [red, green, blue] = pixels.slice(index, index + 3);
+      if (isDark ? red < 100 && green < 100 && blue < 100 : red > 220 && green > 220 && blue > 220) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const regions = [
+    { x: 175, y: 20, width: 440, height: 45 },
+    { x: 175, y: 65, width: 440, height: 40 },
+    { x: 650, y: 25, width: 112, height: 30 },
+    { x: 30, y: 410, width: 840, height: 60 },
+    { x: 30, y: 480, width: 840, height: 20 },
+  ];
+
+  for (const themeId of ['rosa_bebe', 'lilas', 'azul_bebe']) {
+    const card = await generateProfileCard({ ...options, themeId });
+    for (const region of regions) {
+      assert.equal(await hasTextColorInRegion(card, region, true), true, `${themeId}: ${JSON.stringify(region)}`);
+    }
+  }
+
+  const darkCard = await generateProfileCard({ ...options, themeId: 'dark' });
+  for (const region of regions) {
+    assert.equal(await hasTextColorInRegion(darkCard, region, false), true, `dark: ${JSON.stringify(region)}`);
+  }
+});
+
+test('card mantém os espaços seguidos na bio ao renderizar', async () => {
+  const options = {
+    name: 'Teste',
+    avatarBufferOrUrl: await readFile(new URL('../src/assets/default-avatar.png', import.meta.url)),
+    level: 2,
+    title: 'Novato',
+    xp: 70,
+    xpPercent: 40,
+    coins: 12,
+    wins: 3,
+    themeId: 'padrao',
+  };
+  const singleSpace = await generateProfileCard({ ...options, bio: 'dois espaços' });
+  const repeatedSpaces = await generateProfileCard({ ...options, bio: 'dois  espaços' });
+  assert.notDeepEqual(repeatedSpaces, singleSpace);
+});
+
 test('perfil aplica tema configurado no header e aceita alias com fallback escuro', async () => {
   const { db, sent, send } = createHarness();
   const profile = db.getProfile(GROUP, OWNER);
-  assert.equal(profile.equipped_theme, 'dark');
+  assert.equal(profile.equipped_theme, 'padrao');
+  db.addRewards(GROUP, OWNER, { coins: 100 });
+  assert.deepEqual(db.purchaseItem(GROUP, OWNER, 'red', 100), { purchased: true });
   db.setEquippedTheme(GROUP, OWNER, 'red');
 
   try {
@@ -316,7 +509,7 @@ test('perfil aplica tema configurado no header e aceita alias com fallback escur
     });
     assert.deepEqual(
       await renderPixel(unknownTheme),
-      CARD_THEMES.dark.primary.match(/[0-9a-f]{2}/gi).map((channel) => Number.parseInt(channel, 16)),
+      CARD_THEMES.padrao.primary.match(/[0-9a-f]{2}/gi).map((channel) => Number.parseInt(channel, 16)),
     );
   } finally {
     db.close();

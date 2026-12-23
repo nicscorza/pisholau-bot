@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { shopItems } from '../src/data/shopItems.js';
 import { createDatabase } from '../src/db/database.js';
+import { CARD_THEMES } from '../src/utils/profileCard.js';
 import { GameManager } from '../src/core/gameManager.js';
 import { createRouter } from '../src/core/router.js';
 import { games } from '../src/games/index.js';
@@ -69,7 +70,8 @@ test('migra perfis e inventário legados para dados globais por usuário', () =>
     );
     INSERT INTO user_profiles VALUES
       ('${GROUP}', '${SENDER}', 'Ana', 37, 2, 1, '2026-01-01T12:00:00.000Z', 2, 9, '', 'default', NULL, 'dark'),
-      ('outro@g.us', '${SENDER}', 'Ana', 11, 3, 4, '2026-01-03T12:00:00.000Z', 5, 15, 'Bio global', 'oceano', 'moldura-ouro', 'purple');
+      ('outro@g.us', '${SENDER}', 'Ana', 11, 3, 4, '2026-01-03T12:00:00.000Z', 5, 15, 'Bio global', 'oceano', 'moldura-ouro', 'purple'),
+      ('${GROUP}', '${RECIPIENT}', 'Bia', 0, 0, 0, NULL, 0, 0, '', 'default', NULL, 'dark');
     CREATE TABLE user_items (
       group_jid TEXT NOT NULL,
       user_jid TEXT NOT NULL,
@@ -97,6 +99,7 @@ test('migra perfis e inventário legados para dados globais por usuário', () =>
     assert.equal(profile.equipped_bg, 'oceano');
     assert.equal(profile.equipped_frame, 'moldura-ouro');
     assert.equal(profile.equipped_theme, 'purple');
+    assert.equal(db.getEquippedTheme(GROUP, RECIPIENT), 'padrao');
     assert.deepEqual(db.listUserItems(GROUP, SENDER).map(({ item_id }) => item_id), ['noite-neon', 'oceano']);
     db.close();
 
@@ -210,14 +213,19 @@ test('!loja lista os itens, o status de compra e o saldo', async () => {
   const { db, sent, send } = createHarness();
   try {
     db.addRewards(GROUP, SENDER, { coins: 125 });
-    db.purchaseItem(GROUP, SENDER, 'noite-neon', 120);
+    db.purchaseItem(GROUP, SENDER, 'red', 100);
 
     await send('!loja');
 
-    assert.match(sent[0].message, /noite-neon.*✅ Comprado/);
-    assert.match(sent[0].message, /oceano.*🪙 140 moedas/);
-    assert.match(sent[0].message, /Seu saldo: 5 moedas/);
-    assert.match(sent[0].message, /Backgrounds de perfil/);
+    assert.match(sent[0].message, /PROMOÇÃO: todos os temas por 100 moedas/);
+    assert.match(sent[0].message, /red.*✅ Comprado/);
+    assert.match(sent[0].message, /blue.*🪙 100 moedas/);
+    assert.match(sent[0].message, /padrao.*Grátis/);
+    assert.match(sent[0].message, /dark.*100 moedas/);
+    assert.match(sent[0].message, /branco.*100 moedas/);
+    assert.match(sent[0].message, /Seu saldo: 25 moedas/);
+    assert.match(sent[0].message, /Temas de perfil/);
+    assert.doesNotMatch(sent[0].message, /noite-neon|oceano|cyber-roxo|dourado-dark/);
     assert.match(sent[0].message, /Itens para jogos/);
     assert.match(sent[0].message, /Fichas: 0/);
     assert.doesNotMatch(sent[0].message, /moldura/i);
@@ -228,19 +236,36 @@ test('!loja lista os itens, o status de compra e o saldo', async () => {
   }
 });
 
-test('catálogo oferece backgrounds e consumíveis sem molduras e todos os PNGs existem', () => {
-  const backgrounds = shopItems.filter(({ type }) => type === 'bg');
-  const consumables = shopItems.filter(({ type }) => type === 'consumable');
-  assert.deepEqual(backgrounds.map(({ id }) => id), ['noite-neon', 'oceano', 'cyber-roxo', 'dourado-dark']);
-  assert.deepEqual(consumables.map(({ id, price }) => [id, price]), [['dica', 30], ['pulo', 40]]);
-  assert.ok(shopItems.every(({ type }) => ['bg', 'consumable'].includes(type)));
+test('tema dark continua equipado após reabrir o banco', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'pisholau-theme-migration-'));
+  const dbPath = path.join(directory, 'profiles.db');
+  try {
+    const db = createDatabase(dbPath);
+    assert.equal(db.getEquippedTheme(GROUP, SENDER), 'padrao');
+    db.setEquippedTheme(GROUP, SENDER, 'dark');
+    db.close();
 
-  for (const file of [...backgrounds.map(({ file }) => file), 'default.png']) {
-    const png = readFileSync(new URL(`../src/assets/backgrounds/${file}`, import.meta.url));
-    assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], file);
-    assert.equal(png.readUInt32BE(16), 900, file);
-    assert.equal(png.readUInt32BE(20), 260, file);
+    const reopenedDb = createDatabase(dbPath);
+    assert.equal(reopenedDb.getEquippedTheme(GROUP, SENDER), 'dark');
+    reopenedDb.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('catálogo oferece todos os temas pagos e consumíveis, sem backgrounds', () => {
+  const themes = shopItems.filter(({ type }) => type === 'theme');
+  const consumables = shopItems.filter(({ type }) => type === 'consumable');
+  assert.deepEqual(
+    themes.map(({ id, price }) => [id, price]),
+    Object.keys(CARD_THEMES)
+      .filter((id) => id !== 'padrao')
+      .map((id) => [id, 100]),
+  );
+  assert.deepEqual(consumables.map(({ id, price }) => [id, price]), [['dica', 30], ['pulo', 40]]);
+  assert.ok(shopItems.every(({ type }) => ['theme', 'consumable'].includes(type)));
+  assert.ok(!shopItems.some(({ id }) =>
+    ['noite-neon', 'oceano', 'cyber-roxo', 'dourado-dark'].includes(id)));
 });
 
 test('!comprar permite comprar várias fichas e !inventario mostra o saldo', async () => {
@@ -342,49 +367,50 @@ test('Forca devolve a ficha se o envio da dica falhar', async () => {
   }
 });
 
-test('!ver sem argumento mostra o uso e indica a loja', async () => {
+test('!ver sem argumento mostra o uso e indica os temas', async () => {
   const { db, sent, send } = createHarness();
   try {
     await send('!ver');
 
-    assert.match(sent[0].message, /Uso correto: \*!ver <id>\*/);
-    assert.match(sent[0].message, /\*!loja\*/);
+    assert.match(sent[0].message, /Uso correto: \*!ver <tema>\*/);
+    assert.match(sent[0].message, /\*!temas\*/);
 
     await send('!help');
-    assert.match(sent[1].message, /!ver <id>.*pré-visualiza/);
+    assert.match(sent[1].message, /!ver <tema>.*pré-visualiza/);
   } finally {
     db.close();
   }
 });
 
-test('!ver default envia a prévia do background padrão', async () => {
+test('!ver default envia a prévia do tema padrão sem alterar o perfil', async () => {
   const { db, sent, send } = createHarness();
   try {
     await send('!ver default');
 
     assert.equal(sent[0].type, 'image');
     assert.deepEqual([...sent[0].image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
-    assert.match(sent[0].message, /Background padrão.*default/);
-    assert.match(sent[0].message, /Grátis \/ Padrão/);
+    assert.match(sent[0].message, /Prévia do tema/);
+    assert.match(sent[0].message, /Grátis \(padrão\)/);
+    assert.equal(db.getEquippedTheme(GROUP, SENDER), 'padrao');
     assert.equal(db.getEquippedBg(GROUP, SENDER), 'default');
   } finally {
     db.close();
   }
 });
 
-test('!ver item válido envia prévia sem alterar o background equipado', async () => {
+test('!ver tema válido envia prévia com avatar real e não altera tema equipado', async () => {
   const { db, sent, send } = createHarness();
   try {
     db.setEquippedBg(GROUP, SENDER, 'oceano');
 
-    await send('!ver noite-neon');
+    await send('!ver Rosa Bebê');
 
     assert.equal(sent[0].type, 'image');
     assert.deepEqual([...sent[0].image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
-    assert.match(sent[0].message, /Noite Neon.*noite-neon/);
-    assert.match(sent[0].message, /120 moedas/);
-    assert.match(sent[0].message, /comprar noite-neon/);
-    assert.doesNotMatch(sent[0].message, /prévia padrão\/fallback/);
+    assert.match(sent[0].message, /Rosa Bebê.*rosa_bebe/);
+    assert.match(sent[0].message, /100 moedas/);
+    assert.match(sent[0].message, /comprar rosa_bebe/);
+    assert.equal(db.getEquippedTheme(GROUP, SENDER), 'padrao');
     assert.equal(db.getEquippedBg(GROUP, SENDER), 'oceano');
   } finally {
     db.close();
@@ -396,25 +422,25 @@ test('!ver rejeita um ID inválido', async () => {
   try {
     await send('!ver inexistente');
 
-    assert.match(sent[0].message, /ID inválido/);
-    assert.match(sent[0].message, /\*!loja\*/);
+    assert.match(sent[0].message, /Tema inválido/);
+    assert.match(sent[0].message, /\*!temas\*/);
     assert.equal(sent[0].type, undefined);
   } finally {
     db.close();
   }
 });
 
-test('!comprar desconta moedas, registra o item e equipa o background', async () => {
+test('!comprar desconta moedas, registra e equipa o tema', async () => {
   const { db, sent, send } = createHarness();
   try {
     db.addRewards(GROUP, SENDER, { coins: 125 });
 
-    await send('!comprar noite-neon');
+    await send('!comprar red');
 
-    assert.match(sent[0].message, /comprou \*Noite Neon\* e já equipou/);
-    assert.equal(db.getProfile(GROUP, SENDER).coins, 5);
-    assert.equal(db.hasUserItem(GROUP, SENDER, 'noite-neon'), true);
-    assert.equal(db.getEquippedBg(GROUP, SENDER), 'noite-neon');
+    assert.match(sent[0].message, /comprou o tema \*Vermelho\* e já equipou/);
+    assert.equal(db.getProfile(GROUP, SENDER).coins, 25);
+    assert.equal(db.hasUserItem(GROUP, SENDER, 'red'), true);
+    assert.equal(db.getEquippedTheme(GROUP, SENDER), 'red');
     assert.equal(db.listUserItems(GROUP, SENDER).length, 1);
   } finally {
     db.close();
@@ -424,20 +450,24 @@ test('!comprar desconta moedas, registra o item e equipa o background', async ()
 test('!comprar recusa saldo insuficiente e item já comprado sem cobrar', async () => {
   const { db, sent, send } = createHarness();
   try {
-    db.addRewards(GROUP, SENDER, { coins: 119 });
-    await send('!comprar noite-neon');
+    db.addRewards(GROUP, SENDER, { coins: 99 });
+    await send('!comprar red');
     assert.match(sent[0].message, /moedas suficientes/);
-    assert.equal(db.getProfile(GROUP, SENDER).coins, 119);
-    assert.equal(db.hasUserItem(GROUP, SENDER, 'noite-neon'), false);
+    assert.equal(db.getProfile(GROUP, SENDER).coins, 99);
+    assert.equal(db.hasUserItem(GROUP, SENDER, 'red'), false);
 
-    db.addRewards(GROUP, SENDER, { coins: 121 });
-    await send('!comprar noite-neon');
-    assert.equal(db.getProfile(GROUP, SENDER).coins, 120);
-    await send('!comprar noite-neon');
+    db.addRewards(GROUP, SENDER, { coins: 101 });
+    await send('!comprar red');
+    assert.equal(db.getProfile(GROUP, SENDER).coins, 100);
+    await send('!comprar red');
 
     assert.match(sent[2].message, /já possui esse item/);
-    assert.equal(db.getProfile(GROUP, SENDER).coins, 120);
+    assert.equal(db.getProfile(GROUP, SENDER).coins, 100);
     assert.equal(db.listUserItems(GROUP, SENDER).length, 1);
+
+    await send('!comprar noite-neon');
+    assert.match(sent[3].message, /Não encontrei esse item/);
+    assert.equal(db.getProfile(GROUP, SENDER).coins, 100);
   } finally {
     db.close();
   }

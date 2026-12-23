@@ -160,7 +160,7 @@ async function startRound(ctx, session) {
   if (session.ended || round.closed || m.round !== round) return; // !parar ou acerto enquanto a imagem subia
 
   armRound(ctx, session, round);
-  await recordGroupRound(ctx);
+  await recordGroupRound(ctx, 'bandeira');
   log.info(`[${session.groupJid}] Bandeira: rodada ${round.id} -> "${round.entry.code}"`);
 }
 
