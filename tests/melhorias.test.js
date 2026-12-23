@@ -1,11 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { createGroupMetadataCache, createSentMessageStore, createWhatsAppTransport } from '../src/core/connection.js';
 import { GameManager } from '../src/core/gameManager.js';
 import { createDatabase } from '../src/db/database.js';
 import { forcaGame } from '../src/games/forca.js';
 import { milhaoGame } from '../src/games/milhao.js';
 import { termoGame } from '../src/games/termo.js';
+
+const require = createRequire(import.meta.url);
+const termoValidas = require('../data/termo-validas.json');
+const termoRespostas = require('../data/termo-respostas.json');
+const termoRespostasSet = new Set(termoRespostas);
 
 const GROUP = 'g@g.us';
 const PLAYER = 'p@s.whatsapp.net';
@@ -66,10 +72,11 @@ test('Termo: tentativa não enviada é devolvida', async () => {
     return !fail;
   });
   await termoGame.start(ctx, session);
+  const guess = termoValidas.find((word) => !termoRespostasSet.has(word));
   fail = true;
-  await termoGame.onMessage({ ...ctx, text: 'zzzzz' }, session);
+  await termoGame.onMessage({ ...ctx, text: guess }, session);
   fail = false;
-  await termoGame.onMessage({ ...ctx, text: 'zzzzz' }, session);
+  await termoGame.onMessage({ ...ctx, text: guess }, session);
   assert.match(last, /restantes: 5\/6/);
   session.end();
   db.close();

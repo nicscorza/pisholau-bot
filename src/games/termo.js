@@ -1,5 +1,5 @@
 // Termo — estilo Wordle em português. Todo o grupo compartilha as 6 tentativas.
-import { termoWords } from './termoWords.js';
+import { createRequire } from 'node:module';
 import { log, errMsg } from '../core/logger.js';
 import { formatMention } from '../core/utils.js';
 import {
@@ -8,6 +8,9 @@ import {
 } from './shared/inactivity.js';
 import { recordSoloGame } from './shared/tips.js';
 
+const require = createRequire(import.meta.url);
+const termoValidasData = require('../../data/termo-validas.json');
+const termoRespostas = require('../../data/termo-respostas.json');
 const MAX_TRIES = 6;
 const GREEN = '🟩';
 const YELLOW = '🟨';
@@ -21,10 +24,10 @@ const normalize = (s) =>
     .toLowerCase()
     .trim();
 
-// Entradas { norm, display } — `norm` para comparar, `display` (acentuada) para mostrar.
-const WORDS = [...new Map(termoWords.map((w) => [normalize(w), { norm: normalize(w), display: w }])).values()].filter(
-  (w) => /^[a-z]{5}$/.test(w.norm),
-);
+const validWords = new Set(termoValidasData);
+
+export const chooseSecret = (random = Math.random) =>
+  termoRespostas[Math.floor(random() * termoRespostas.length)];
 
 // Cada letra seguida do seu emoji: P⬛ O⬛ D⬛ A🟨 M⬛
 const withMarks = (word, marks) =>
@@ -106,9 +109,9 @@ export const termoGame = {
   commands: [],
 
   async start(ctx, session) {
-    const secret = WORDS[Math.floor(Math.random() * WORDS.length)];
+    const word = chooseSecret();
     states.set(session, {
-      secret,
+      secret: { norm: word, display: word },
       history: [],
       guessed: new Set(),
       found: new Set(),
@@ -122,7 +125,7 @@ export const termoGame = {
       session,
       `🟩 *TERMO* 🟨\n\n` +
         `Descubra a palavra de *5 letras* em *${MAX_TRIES} tentativas*. Só quem iniciou a partida pode jogar.\n` +
-        `Envie sua palavra diretamente no chat. Só serão consideradas palavras de 5 letras; outras mensagens serão ignoradas.\n\n` +
+        `Envie uma palavra válida de 5 letras em português diretamente no chat; outras mensagens serão ignoradas.\n\n` +
         `🧩 Palavra: _ _ _ _ _\n📝 Tentativas restantes: ${MAX_TRIES}/${MAX_TRIES}\n\n` +
         `${GREEN} letra certa no lugar certo\n${YELLOW} letra existe, mas em outro lugar\n${BLACK} letra não existe (ou já usada)\n\n` +
         `Use *${ctx.prefix ?? '!'}parar* para encerrar (admins).`,
@@ -180,6 +183,10 @@ async function processGuess(ctx, session, raw) {
 
     state.processing = true;
     try {
+      if (!validWords.has(guess)) {
+        await say(ctx, `❌ *${raw.toUpperCase()}* não é uma palavra válida em português. Nenhuma tentativa foi consumida.`);
+        return;
+      }
       if (state.guessed.has(guess)) {
         await say(ctx, `🔁 *${guess.toUpperCase()}* já foi tentada. Mande outra!`);
         return;

@@ -8,3 +8,7 @@ data/*.db-shm
 scripts/.cache/
 __pycache__/
 src/assets/backgrounds/custom-*.png
+lexico
+icf
+negativas
+conjugações

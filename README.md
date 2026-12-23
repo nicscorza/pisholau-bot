@@ -52,7 +52,7 @@ As configurações de jogos também são independentes por grupo e podem ser alt
 - `!pagar @pessoa <valor>` — transfere moedas para uma pessoa mencionada, sem taxa.
 - `!recorde` — mostra os recordes disponíveis.
 - `!recorde [jogo]` — consulta um recorde específico, por exemplo `!recorde gartic`.
-- `!ping` — informa o status e o tempo de atividade do bot.
+- `!ping` — informa o tempo de processamento, o estado da conexão com o WhatsApp e o tempo de atividade do bot.
 - `!prefixo` — mostra o prefixo atual do grupo e como alterá-lo; `!prefixo <novo>` altera o prefixo (somente administradores).
 - `!parar` — encerra a partida; em individuais, pode ser usado por quem iniciou ou por um admin; nas cooperativas, somente admins.
 
@@ -85,6 +85,8 @@ O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adici
 - Gartic e Bandeira aceitam palpites enviados como mensagens comuns. Nos jogos individuais, somente quem iniciou a partida pode enviar palpites ou tentativas.
 
 Consulte `!ajuda` no chat para ver as instruções atualizadas.
+
+Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. No primeiro atendimento durante a execução atual do bot, ela se apresenta e explica rapidamente os minigames disponíveis; depois, responde normalmente sem repetir a apresentação.
 
 ## Pré-requisitos
 

@@ -4,6 +4,7 @@
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { log, errMsg } from './logger.js';
 import {
@@ -21,6 +22,13 @@ import { OWNER_JID } from '../config.js';
 import { hasVipAccess } from '../db/database.js';
 import { createSticker, renameSticker } from '../utils/sticker.js';
 import { generateReply } from '../services/ai.js';
+import {
+  claimPrivateIntroduction,
+  completePrivateIntroduction,
+  getRecentChatMessages,
+  rememberChatMessage,
+  releasePrivateIntroduction,
+} from '../services/aiContext.js';
 
 const senderIds = (ctx) => [ctx.senderJid, ...(ctx.senderAltJids ?? [])];
 const isOwner = (ctx) => Boolean(OWNER_JID) && senderIds(ctx).includes(OWNER_JID);
@@ -89,12 +97,49 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   }
 
   const say = (ctx, text) => ctx.transport.sendText(ctx.groupJid, text);
-  async function respondToBotInteraction(ctx) {
+  async function respondToBotInteraction(ctx, history) {
     const text = ctx.quotedText
       ? `Mensagem citada: ${ctx.quotedText}\nMensagem atual: ${ctx.text}`
       : ctx.text;
-    const reply = await generateReply({ text, userId: ctx.senderJid, prefix: ctx.prefix });
+    const reply = await generateReply({
+      text,
+      userId: ctx.senderJid,
+      sender: ctx.senderName?.trim() || jidToNumber(ctx.senderJid),
+      prefix: ctx.prefix,
+      history,
+    });
     if (reply) await ctx.transport.sendText(ctx.groupJid, reply, [], ctx.msg);
+  }
+  async function respondToPrivateMessage(ctx, history, isFirstInteraction) {
+    try {
+      const reply = await generateReply({
+        text: ctx.text,
+        userId: ctx.senderJid,
+        sender: ctx.senderName?.trim() || jidToNumber(ctx.senderJid),
+        prefix: ctx.prefix,
+        history,
+      });
+      const introduction =
+        `👋 oi! sou o pisholau, um bot focado em minigames no whatsapp. ` +
+        `tem forca, gartic, termo, adivinhe a bandeira e show do milhão 🎮\n` +
+        `posso ajudar com os jogos, comandos ou só conversar por aqui`;
+      const message = isFirstInteraction
+        ? [introduction, reply].filter(Boolean).join('\n\n')
+        : reply;
+      if (!message) {
+        if (isFirstInteraction) releasePrivateIntroduction(ctx.senderJid);
+        return;
+      }
+
+      const sent = await ctx.transport.sendText(ctx.groupJid, message, [], ctx.msg);
+      if (isFirstInteraction) {
+        if (sent) completePrivateIntroduction(ctx.senderJid);
+        else releasePrivateIntroduction(ctx.senderJid);
+      }
+    } catch (error) {
+      if (isFirstInteraction) releasePrivateIntroduction(ctx.senderJid);
+      throw error;
+    }
   }
   function stickerMemberName(ctx) {
     const savedName = ctx.db.getProfile(ctx.groupJid, ctx.senderJid).user_name?.trim();
@@ -132,8 +177,6 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
   // Cooldown curto por grupo para respostas a menções (evita spam).
   const mentionCooldownMs = 15_000;
   const lastMentionAt = new Map();
-  const privateIntroductionCooldownMs = 60 * 60 * 1000;
-  const lastPrivateIntroductionAt = new Map();
   async function introduce(ctx) {
     const now = Date.now();
     if (now - (lastMentionAt.get(ctx.groupJid) ?? 0) < mentionCooldownMs) return;
@@ -142,22 +185,6 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       ctx,
       `👋 Oi! Eu sou o *Pisholau*, o bot de minigames do grupo. 🎮\n` +
         `Mande *${ctx.prefix}ajuda* para ver meus comandos e jogos.`,
-    );
-  }
-
-  async function introduceInPrivate(ctx) {
-    const now = Date.now();
-    if (now - (lastPrivateIntroductionAt.get(ctx.senderJid) ?? 0) < privateIntroductionCooldownMs) return;
-    lastPrivateIntroductionAt.set(ctx.senderJid, now);
-    if (lastPrivateIntroductionAt.size > 5000) {
-      for (const [jid, time] of lastPrivateIntroductionAt) {
-        if (now - time > privateIntroductionCooldownMs) lastPrivateIntroductionAt.delete(jid);
-      }
-    }
-    await ctx.transport.sendText(
-      ctx.groupJid,
-      `👋 Oi! Eu sou o *Pisholau*, seu bot de minigames. 🎮\n` +
-        `Para começar, experimente *${ctx.prefix}jogos*, *${ctx.prefix}ajuda*, *${ctx.prefix}ranking* ou *${ctx.prefix}recorde*.`,
     );
   }
 
@@ -794,8 +821,17 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       );
     },
     async ping(ctx) {
-      const latency = Math.max(0, Date.now() - (ctx.startedAt ?? Date.now()));
-      await say(ctx, `🏓 Pong! *${latency}ms* • Online há *${formatUptime(process.uptime())}*`);
+      const latency = Math.max(0, Math.round(performance.now() - ctx.startedAt));
+      const connected = typeof ctx.transport.isConnected === 'function'
+        ? ctx.transport.isConnected()
+        : null;
+      const connectionStatus = connected === true
+        ? 'conectado'
+        : connected === false ? 'desconectado' : 'não informado';
+      await say(
+        ctx,
+        `🏓 Pong! • Processamento: *${latency} ms* • WhatsApp: *${connectionStatus}* • Online há *${formatUptime(process.uptime())}*`,
+      );
     },
     async id(ctx) {
       const userJid = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? ctx.senderJid;
@@ -908,7 +944,7 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
 
   /** Ponto de entrada: chamado para cada mensagem de texto recebida. */
   async function handle(rawCtx) {
-    const startedAt = Date.now();
+    const startedAt = rawCtx.receivedAt ?? performance.now();
     let commandName = null;
     try {
       // if (!rawCtx.isGroup) return; // v1: apenas grupos
@@ -930,6 +966,14 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
         return await handleCommand(ctx, text);
       }
 
+      const history = ctx.isGroup
+        ? (ctx.isBotMentioned || ctx.isReplyToBot ? getRecentChatMessages(ctx.groupJid) : [])
+        : getRecentChatMessages(ctx.groupJid);
+      const sender = ctx.fromMe
+        ? 'Pisholau'
+        : ctx.senderName?.trim() || jidToNumber(ctx.senderJid);
+      rememberChatMessage(ctx.groupJid, sender, text);
+
       // Mensagem comum: se há partida ativa, é um possível palpite.
       const session = gameManager.get(ctx.groupJid);
       if (session && (session.mode !== 'solo' || session.ownerId === ctx.senderJid)) {
@@ -937,14 +981,19 @@ export function createRouter({ games, gameManager, db, prefix = '!', cooldownMs 
       }
 
       if (ctx.isGroup && !session && (ctx.isBotMentioned || ctx.isReplyToBot)) {
-        void respondToBotInteraction(ctx).catch((e) => {
+        void respondToBotInteraction(ctx, history).catch((e) => {
           log.error(`[${ctx.groupJid}] falha ao responder menção: ${errMsg(e)}`);
         });
         return;
       }
 
-      // No PV, apresenta-se uma vez por contato a cada hora; comandos seguem o fluxo normal.
-      if (!ctx.isGroup) await introduceInPrivate(ctx);
+      if (!ctx.isGroup && !session) {
+        const isFirstInteraction = claimPrivateIntroduction(ctx.senderJid);
+        void respondToPrivateMessage(ctx, history, isFirstInteraction).catch((error) => {
+          log.error(`[${ctx.groupJid}] falha ao responder no PV: ${errMsg(error)}`);
+        });
+        return;
+      }
 
       // Menção ao bot (que não seja reply para uma partida ativa): apresenta-se.
       if (ctx.isBotMentioned && !(session && ctx.isReplyToBot)) await introduce(ctx);

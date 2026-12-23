@@ -12,7 +12,9 @@ import makeWASocket, {
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
 import { readFile } from 'node:fs/promises';
+import { performance } from 'node:perf_hooks';
 import { log, errMsg } from './logger.js';
+import { rememberChatMessage } from '../services/aiContext.js';
 
 const CONNECTED_RETRY_DELAY_MS = 2_500;
 const CONNECTION_RETRY_TIMEOUT_MS = 20_000;
@@ -205,17 +207,21 @@ export function createWhatsAppTransport(
   return {
     isConnected,
     async sendText(jid, text, mentions = [], quoted = null) {
-      return sendWithRetry('falha ao enviar texto', async () => {
+      const sent = await sendWithRetry('falha ao enviar texto', async () => {
         await send(jid, { text, mentions }, quoted ? { quoted } : {});
       }, isConnected, waitForConnection);
+      if (sent) rememberChatMessage(jid, 'Pisholau', text);
+      return sent;
     },
     async sendImage(jid, filePath, caption, mentions = []) {
-      return sendWithRetry('falha ao enviar imagem', async () => {
+      const sent = await sendWithRetry('falha ao enviar imagem', async () => {
         const image = Buffer.isBuffer(filePath) ? filePath : await readFile(filePath);
         const message = { image, caption };
         if (mentions.length) message.mentions = mentions;
         await send(jid, message);
       }, isConnected, waitForConnection);
+      if (sent) rememberChatMessage(jid, 'Pisholau', caption);
+      return sent;
     },
     async sendSticker(jid, sticker, sound = null) {
       return sendWithRetry('falha ao enviar figurinha', async () => {
@@ -397,6 +403,7 @@ export async function connectToWhatsApp({
   }
 
   function buildContext(msg) {
+    const receivedAt = performance.now();
     if (!msg.message || !msg.key?.remoteJid) return null;
     const groupJid = msg.key.remoteJid;
     // if (!groupJid.endsWith('@g.us')) return null; // v1: só grupos
@@ -463,10 +470,12 @@ export async function connectToWhatsApp({
       quotedText: extractText({ message: contextInfo?.quotedMessage }),
       text,
       sentAt: toSeconds(msg.messageTimestamp) * 1_000,
+      receivedAt,
       key: msg.key,
       msg,
       raw: msg,
       isGroup,
+      fromMe,
       ...botInteraction,
       isAdmin: () => (isGroup ? isGroupAdmin(msg, senderJid) : true),
     };

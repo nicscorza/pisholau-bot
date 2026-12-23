@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { GameManager } from '../src/core/gameManager.js';
 import { formatMention } from '../src/core/utils.js';
 import { forcaGame } from '../src/games/forca.js';
 import { milhaoGame } from '../src/games/milhao.js';
 import { termoGame } from '../src/games/termo.js';
-import { termoWords } from '../src/games/termoWords.js';
+
+const require = createRequire(import.meta.url);
+const termoRespostas = require('../data/termo-respostas.json');
+const termoValidas = require('../data/termo-validas.json');
+const termoRespostasSet = new Set(termoRespostas);
 
 const OWNER = '5511999999999:12@s.whatsapp.net';
 
@@ -54,7 +59,8 @@ test('Termo menciona o dono ao iniciar, alertar inatividade e encerrar por timeo
     await termoGame.start(match.ctx, match.session);
     assertMention(match.sent.at(-1), '*TERMO*');
 
-    await termoGame.onMessage({ ...match.ctx, text: 'zzzzz' }, match.session);
+    const wrongGuess = termoValidas.find((word) => !termoRespostasSet.has(word));
+    await termoGame.onMessage({ ...match.ctx, text: wrongGuess }, match.session);
     assertMention(match.sent.at(-1), 'Descobertas', true);
     const turn = match.session.turn;
     await turn.warnings[0].fn();
@@ -70,10 +76,7 @@ test('Termo menciona o dono ao iniciar, alertar inatividade e encerrar por timeo
   Math.random = () => 0;
   try {
     await termoGame.start(victory.ctx, victory.session);
-    const answer = termoWords.find((word) => /^[a-z]{5}$/.test(
-      word.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
-    ));
-    await termoGame.onMessage({ ...victory.ctx, text: answer }, victory.session);
+    await termoGame.onMessage({ ...victory.ctx, text: termoRespostas[0] }, victory.session);
     assertMention(victory.sent.at(-1), 'ACERTOU');
   } finally {
     Math.random = originalRandom;
@@ -84,7 +87,8 @@ test('Termo menciona o dono ao iniciar, alertar inatividade e encerrar por timeo
   Math.random = () => 0;
   try {
     await termoGame.start(defeat.ctx, defeat.session);
-    for (const guess of ['zzzzz', 'yyyyy', 'xxxxx', 'wwwww', 'vvvvv', 'uuuuu']) {
+    const guesses = termoValidas.filter((word) => word !== termoRespostas[0]).slice(0, 6);
+    for (const guess of guesses) {
       await termoGame.onMessage({ ...defeat.ctx, text: guess }, defeat.session);
     }
     assertMention(defeat.sent.at(-1), 'Fim das tentativas');

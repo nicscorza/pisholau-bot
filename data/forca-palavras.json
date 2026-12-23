@@ -1,0 +1,4827 @@
+[
+  {
+    "word": "abajur",
+    "normalizedWord": "abajur",
+    "category": "Objeto"
+  },
+  {
+    "word": "abridor",
+    "normalizedWord": "abridor",
+    "category": "Objeto"
+  },
+  {
+    "word": "agulha",
+    "normalizedWord": "agulha",
+    "category": "Objeto"
+  },
+  {
+    "word": "alarme",
+    "normalizedWord": "alarme",
+    "category": "Objeto"
+  },
+  {
+    "word": "algema",
+    "normalizedWord": "algema",
+    "category": "Objeto"
+  },
+  {
+    "word": "alicate",
+    "normalizedWord": "alicate",
+    "category": "Objeto"
+  },
+  {
+    "word": "almofada",
+    "normalizedWord": "almofada",
+    "category": "Objeto"
+  },
+  {
+    "word": "ampulheta",
+    "normalizedWord": "ampulheta",
+    "category": "Objeto"
+  },
+  {
+    "word": "âncora",
+    "normalizedWord": "ancora",
+    "category": "Objeto"
+  },
+  {
+    "word": "anel",
+    "normalizedWord": "anel",
+    "category": "Objeto"
+  },
+  {
+    "word": "antena",
+    "normalizedWord": "antena",
+    "category": "Objeto"
+  },
+  {
+    "word": "apagador",
+    "normalizedWord": "apagador",
+    "category": "Objeto"
+  },
+  {
+    "word": "apito",
+    "normalizedWord": "apito",
+    "category": "Objeto"
+  },
+  {
+    "word": "apontador",
+    "normalizedWord": "apontador",
+    "category": "Objeto"
+  },
+  {
+    "word": "aquário",
+    "normalizedWord": "aquario",
+    "category": "Objeto"
+  },
+  {
+    "word": "ar-condicionado",
+    "normalizedWord": "ar-condicionado",
+    "category": "Objeto"
+  },
+  {
+    "word": "arco",
+    "normalizedWord": "arco",
+    "category": "Objeto"
+  },
+  {
+    "word": "armadilha",
+    "normalizedWord": "armadilha",
+    "category": "Objeto"
+  },
+  {
+    "word": "armário",
+    "normalizedWord": "armario",
+    "category": "Objeto"
+  },
+  {
+    "word": "aspirador",
+    "normalizedWord": "aspirador",
+    "category": "Objeto"
+  },
+  {
+    "word": "avental",
+    "normalizedWord": "avental",
+    "category": "Objeto"
+  },
+  {
+    "word": "azulejo",
+    "normalizedWord": "azulejo",
+    "category": "Objeto"
+  },
+  {
+    "word": "bacia",
+    "normalizedWord": "bacia",
+    "category": "Objeto"
+  },
+  {
+    "word": "balança",
+    "normalizedWord": "balanca",
+    "category": "Objeto"
+  },
+  {
+    "word": "balão",
+    "normalizedWord": "balao",
+    "category": "Objeto"
+  },
+  {
+    "word": "balde",
+    "normalizedWord": "balde",
+    "category": "Objeto"
+  },
+  {
+    "word": "bambu",
+    "normalizedWord": "bambu",
+    "category": "Objeto"
+  },
+  {
+    "word": "bandeira",
+    "normalizedWord": "bandeira",
+    "category": "Objeto"
+  },
+  {
+    "word": "bandeja",
+    "normalizedWord": "bandeja",
+    "category": "Objeto"
+  },
+  {
+    "word": "banheira",
+    "normalizedWord": "banheira",
+    "category": "Objeto"
+  },
+  {
+    "word": "banquinho",
+    "normalizedWord": "banquinho",
+    "category": "Objeto"
+  },
+  {
+    "word": "barbante",
+    "normalizedWord": "barbante",
+    "category": "Objeto"
+  },
+  {
+    "word": "barraca",
+    "normalizedWord": "barraca",
+    "category": "Objeto"
+  },
+  {
+    "word": "barril",
+    "normalizedWord": "barril",
+    "category": "Objeto"
+  },
+  {
+    "word": "batedeira",
+    "normalizedWord": "batedeira",
+    "category": "Objeto"
+  },
+  {
+    "word": "bateria",
+    "normalizedWord": "bateria",
+    "category": "Objeto"
+  },
+  {
+    "word": "bengala",
+    "normalizedWord": "bengala",
+    "category": "Objeto"
+  },
+  {
+    "word": "berço",
+    "normalizedWord": "berco",
+    "category": "Objeto"
+  },
+  {
+    "word": "bíblia",
+    "normalizedWord": "biblia",
+    "category": "Objeto"
+  },
+  {
+    "word": "bigorna",
+    "normalizedWord": "bigorna",
+    "category": "Objeto"
+  },
+  {
+    "word": "binóculo",
+    "normalizedWord": "binoculo",
+    "category": "Objeto"
+  },
+  {
+    "word": "biquíni",
+    "normalizedWord": "biquini",
+    "category": "Objeto"
+  },
+  {
+    "word": "bloco",
+    "normalizedWord": "bloco",
+    "category": "Objeto"
+  },
+  {
+    "word": "boia",
+    "normalizedWord": "boia",
+    "category": "Objeto"
+  },
+  {
+    "word": "bola",
+    "normalizedWord": "bola",
+    "category": "Objeto"
+  },
+  {
+    "word": "bolsa",
+    "normalizedWord": "bolsa",
+    "category": "Objeto"
+  },
+  {
+    "word": "bomba",
+    "normalizedWord": "bomba",
+    "category": "Objeto"
+  },
+  {
+    "word": "boneca",
+    "normalizedWord": "boneca",
+    "category": "Objeto"
+  },
+  {
+    "word": "boné",
+    "normalizedWord": "bone",
+    "category": "Objeto"
+  },
+  {
+    "word": "borracha",
+    "normalizedWord": "borracha",
+    "category": "Objeto"
+  },
+  {
+    "word": "bota",
+    "normalizedWord": "bota",
+    "category": "Objeto"
+  },
+  {
+    "word": "botão",
+    "normalizedWord": "botao",
+    "category": "Objeto"
+  },
+  {
+    "word": "brinco",
+    "normalizedWord": "brinco",
+    "category": "Objeto"
+  },
+  {
+    "word": "broche",
+    "normalizedWord": "broche",
+    "category": "Objeto"
+  },
+  {
+    "word": "bule",
+    "normalizedWord": "bule",
+    "category": "Objeto"
+  },
+  {
+    "word": "bússola",
+    "normalizedWord": "bussola",
+    "category": "Objeto"
+  },
+  {
+    "word": "cabide",
+    "normalizedWord": "cabide",
+    "category": "Objeto"
+  },
+  {
+    "word": "cadeira",
+    "normalizedWord": "cadeira",
+    "category": "Objeto"
+  },
+  {
+    "word": "caderno",
+    "normalizedWord": "caderno",
+    "category": "Objeto"
+  },
+  {
+    "word": "cadeado",
+    "normalizedWord": "cadeado",
+    "category": "Objeto"
+  },
+  {
+    "word": "cafeteira",
+    "normalizedWord": "cafeteira",
+    "category": "Objeto"
+  },
+  {
+    "word": "caixa",
+    "normalizedWord": "caixa",
+    "category": "Objeto"
+  },
+  {
+    "word": "calculadora",
+    "normalizedWord": "calculadora",
+    "category": "Objeto"
+  },
+  {
+    "word": "calça",
+    "normalizedWord": "calca",
+    "category": "Objeto"
+  },
+  {
+    "word": "calendário",
+    "normalizedWord": "calendario",
+    "category": "Objeto"
+  },
+  {
+    "word": "cama",
+    "normalizedWord": "cama",
+    "category": "Objeto"
+  },
+  {
+    "word": "câmera",
+    "normalizedWord": "camera",
+    "category": "Objeto"
+  },
+  {
+    "word": "camiseta",
+    "normalizedWord": "camiseta",
+    "category": "Objeto"
+  },
+  {
+    "word": "campainha",
+    "normalizedWord": "campainha",
+    "category": "Objeto"
+  },
+  {
+    "word": "caneca",
+    "normalizedWord": "caneca",
+    "category": "Objeto"
+  },
+  {
+    "word": "caneta",
+    "normalizedWord": "caneta",
+    "category": "Objeto"
+  },
+  {
+    "word": "canudo",
+    "normalizedWord": "canudo",
+    "category": "Objeto"
+  },
+  {
+    "word": "capa",
+    "normalizedWord": "capa",
+    "category": "Objeto"
+  },
+  {
+    "word": "capacete",
+    "normalizedWord": "capacete",
+    "category": "Objeto"
+  },
+  {
+    "word": "carregador",
+    "normalizedWord": "carregador",
+    "category": "Objeto"
+  },
+  {
+    "word": "carrinho",
+    "normalizedWord": "carrinho",
+    "category": "Objeto"
+  },
+  {
+    "word": "carta",
+    "normalizedWord": "carta",
+    "category": "Objeto"
+  },
+  {
+    "word": "carteira",
+    "normalizedWord": "carteira",
+    "category": "Objeto"
+  },
+  {
+    "word": "cartola",
+    "normalizedWord": "cartola",
+    "category": "Objeto"
+  },
+  {
+    "word": "casaco",
+    "normalizedWord": "casaco",
+    "category": "Objeto"
+  },
+  {
+    "word": "celular",
+    "normalizedWord": "celular",
+    "category": "Objeto"
+  },
+  {
+    "word": "cesto",
+    "normalizedWord": "cesto",
+    "category": "Objeto"
+  },
+  {
+    "word": "chaleira",
+    "normalizedWord": "chaleira",
+    "category": "Objeto"
+  },
+  {
+    "word": "chapéu",
+    "normalizedWord": "chapeu",
+    "category": "Objeto"
+  },
+  {
+    "word": "chave",
+    "normalizedWord": "chave",
+    "category": "Objeto"
+  },
+  {
+    "word": "chaveiro",
+    "normalizedWord": "chaveiro",
+    "category": "Objeto"
+  },
+  {
+    "word": "chinelo",
+    "normalizedWord": "chinelo",
+    "category": "Objeto"
+  },
+  {
+    "word": "chupeta",
+    "normalizedWord": "chupeta",
+    "category": "Objeto"
+  },
+  {
+    "word": "chuveiro",
+    "normalizedWord": "chuveiro",
+    "category": "Objeto"
+  },
+  {
+    "word": "cinto",
+    "normalizedWord": "cinto",
+    "category": "Objeto"
+  },
+  {
+    "word": "clipe",
+    "normalizedWord": "clipe",
+    "category": "Objeto"
+  },
+  {
+    "word": "cobertor",
+    "normalizedWord": "cobertor",
+    "category": "Objeto"
+  },
+  {
+    "word": "cofre",
+    "normalizedWord": "cofre",
+    "category": "Objeto"
+  },
+  {
+    "word": "colar",
+    "normalizedWord": "colar",
+    "category": "Objeto"
+  },
+  {
+    "word": "colchão",
+    "normalizedWord": "colchao",
+    "category": "Objeto"
+  },
+  {
+    "word": "colher",
+    "normalizedWord": "colher",
+    "category": "Objeto"
+  },
+  {
+    "word": "computador",
+    "normalizedWord": "computador",
+    "category": "Objeto"
+  },
+  {
+    "word": "concha",
+    "normalizedWord": "concha",
+    "category": "Objeto"
+  },
+  {
+    "word": "cone",
+    "normalizedWord": "cone",
+    "category": "Objeto"
+  },
+  {
+    "word": "controle",
+    "normalizedWord": "controle",
+    "category": "Objeto"
+  },
+  {
+    "word": "copo",
+    "normalizedWord": "copo",
+    "category": "Objeto"
+  },
+  {
+    "word": "corda",
+    "normalizedWord": "corda",
+    "category": "Objeto"
+  },
+  {
+    "word": "coroa",
+    "normalizedWord": "coroa",
+    "category": "Objeto"
+  },
+  {
+    "word": "corrente",
+    "normalizedWord": "corrente",
+    "category": "Objeto"
+  },
+  {
+    "word": "cortina",
+    "normalizedWord": "cortina",
+    "category": "Objeto"
+  },
+  {
+    "word": "dado",
+    "normalizedWord": "dado",
+    "category": "Objeto"
+  },
+  {
+    "word": "dardo",
+    "normalizedWord": "dardo",
+    "category": "Objeto"
+  },
+  {
+    "word": "desentupidor",
+    "normalizedWord": "desentupidor",
+    "category": "Objeto"
+  },
+  {
+    "word": "despertador",
+    "normalizedWord": "despertador",
+    "category": "Objeto"
+  },
+  {
+    "word": "diamante",
+    "normalizedWord": "diamante",
+    "category": "Objeto"
+  },
+  {
+    "word": "diário",
+    "normalizedWord": "diario",
+    "category": "Objeto"
+  },
+  {
+    "word": "dicionário",
+    "normalizedWord": "dicionario",
+    "category": "Objeto"
+  },
+  {
+    "word": "disco",
+    "normalizedWord": "disco",
+    "category": "Objeto"
+  },
+  {
+    "word": "dominó",
+    "normalizedWord": "domino",
+    "category": "Objeto"
+  },
+  {
+    "word": "elástico",
+    "normalizedWord": "elastico",
+    "category": "Objeto"
+  },
+  {
+    "word": "enxada",
+    "normalizedWord": "enxada",
+    "category": "Objeto"
+  },
+  {
+    "word": "envelope",
+    "normalizedWord": "envelope",
+    "category": "Objeto"
+  },
+  {
+    "word": "escada",
+    "normalizedWord": "escada",
+    "category": "Objeto"
+  },
+  {
+    "word": "escova",
+    "normalizedWord": "escova",
+    "category": "Objeto"
+  },
+  {
+    "word": "escudo",
+    "normalizedWord": "escudo",
+    "category": "Objeto"
+  },
+  {
+    "word": "esfregão",
+    "normalizedWord": "esfregao",
+    "category": "Objeto"
+  },
+  {
+    "word": "espada",
+    "normalizedWord": "espada",
+    "category": "Objeto"
+  },
+  {
+    "word": "espelho",
+    "normalizedWord": "espelho",
+    "category": "Objeto"
+  },
+  {
+    "word": "espeto",
+    "normalizedWord": "espeto",
+    "category": "Objeto"
+  },
+  {
+    "word": "esponja",
+    "normalizedWord": "esponja",
+    "category": "Objeto"
+  },
+  {
+    "word": "estante",
+    "normalizedWord": "estante",
+    "category": "Objeto"
+  },
+  {
+    "word": "estátua",
+    "normalizedWord": "estatua",
+    "category": "Objeto"
+  },
+  {
+    "word": "estojo",
+    "normalizedWord": "estojo",
+    "category": "Objeto"
+  },
+  {
+    "word": "extintor",
+    "normalizedWord": "extintor",
+    "category": "Objeto"
+  },
+  {
+    "word": "faca",
+    "normalizedWord": "faca",
+    "category": "Objeto"
+  },
+  {
+    "word": "fantoche",
+    "normalizedWord": "fantoche",
+    "category": "Objeto"
+  },
+  {
+    "word": "farol",
+    "normalizedWord": "farol",
+    "category": "Objeto"
+  },
+  {
+    "word": "fita",
+    "normalizedWord": "fita",
+    "category": "Objeto"
+  },
+  {
+    "word": "flauta",
+    "normalizedWord": "flauta",
+    "category": "Objeto"
+  },
+  {
+    "word": "flecha",
+    "normalizedWord": "flecha",
+    "category": "Objeto"
+  },
+  {
+    "word": "fogão",
+    "normalizedWord": "fogao",
+    "category": "Objeto"
+  },
+  {
+    "word": "foguete",
+    "normalizedWord": "foguete",
+    "category": "Objeto"
+  },
+  {
+    "word": "foice",
+    "normalizedWord": "foice",
+    "category": "Objeto"
+  },
+  {
+    "word": "fone",
+    "normalizedWord": "fone",
+    "category": "Objeto"
+  },
+  {
+    "word": "forno",
+    "normalizedWord": "forno",
+    "category": "Objeto"
+  },
+  {
+    "word": "fósforo",
+    "normalizedWord": "fosforo",
+    "category": "Objeto"
+  },
+  {
+    "word": "fralda",
+    "normalizedWord": "fralda",
+    "category": "Objeto"
+  },
+  {
+    "word": "frigideira",
+    "normalizedWord": "frigideira",
+    "category": "Objeto"
+  },
+  {
+    "word": "funil",
+    "normalizedWord": "funil",
+    "category": "Objeto"
+  },
+  {
+    "word": "furadeira",
+    "normalizedWord": "furadeira",
+    "category": "Objeto"
+  },
+  {
+    "word": "gaiola",
+    "normalizedWord": "gaiola",
+    "category": "Objeto"
+  },
+  {
+    "word": "gaita",
+    "normalizedWord": "gaita",
+    "category": "Objeto"
+  },
+  {
+    "word": "gancho",
+    "normalizedWord": "gancho",
+    "category": "Objeto"
+  },
+  {
+    "word": "garfo",
+    "normalizedWord": "garfo",
+    "category": "Objeto"
+  },
+  {
+    "word": "garrafa",
+    "normalizedWord": "garrafa",
+    "category": "Objeto"
+  },
+  {
+    "word": "gaveta",
+    "normalizedWord": "gaveta",
+    "category": "Objeto"
+  },
+  {
+    "word": "geladeira",
+    "normalizedWord": "geladeira",
+    "category": "Objeto"
+  },
+  {
+    "word": "globo",
+    "normalizedWord": "globo",
+    "category": "Objeto"
+  },
+  {
+    "word": "grampeador",
+    "normalizedWord": "grampeador",
+    "category": "Objeto"
+  },
+  {
+    "word": "grampo",
+    "normalizedWord": "grampo",
+    "category": "Objeto"
+  },
+  {
+    "word": "gravata",
+    "normalizedWord": "gravata",
+    "category": "Objeto"
+  },
+  {
+    "word": "guarda-chuva",
+    "normalizedWord": "guarda-chuva",
+    "category": "Objeto"
+  },
+  {
+    "word": "guitarra",
+    "normalizedWord": "guitarra",
+    "category": "Objeto"
+  },
+  {
+    "word": "harpa",
+    "normalizedWord": "harpa",
+    "category": "Objeto"
+  },
+  {
+    "word": "impressora",
+    "normalizedWord": "impressora",
+    "category": "Objeto"
+  },
+  {
+    "word": "injeção",
+    "normalizedWord": "injecao",
+    "category": "Objeto"
+  },
+  {
+    "word": "interruptor",
+    "normalizedWord": "interruptor",
+    "category": "Objeto"
+  },
+  {
+    "word": "isqueiro",
+    "normalizedWord": "isqueiro",
+    "category": "Objeto"
+  },
+  {
+    "word": "janela",
+    "normalizedWord": "janela",
+    "category": "Objeto"
+  },
+  {
+    "word": "jarra",
+    "normalizedWord": "jarra",
+    "category": "Objeto"
+  },
+  {
+    "word": "jaqueta",
+    "normalizedWord": "jaqueta",
+    "category": "Objeto"
+  },
+  {
+    "word": "jornal",
+    "normalizedWord": "jornal",
+    "category": "Objeto"
+  },
+  {
+    "word": "lâmpada",
+    "normalizedWord": "lampada",
+    "category": "Objeto"
+  },
+  {
+    "word": "lança",
+    "normalizedWord": "lanca",
+    "category": "Objeto"
+  },
+  {
+    "word": "lanterna",
+    "normalizedWord": "lanterna",
+    "category": "Objeto"
+  },
+  {
+    "word": "lápis",
+    "normalizedWord": "lapis",
+    "category": "Objeto"
+  },
+  {
+    "word": "lata",
+    "normalizedWord": "lata",
+    "category": "Objeto"
+  },
+  {
+    "word": "leque",
+    "normalizedWord": "leque",
+    "category": "Objeto"
+  },
+  {
+    "word": "liquidificador",
+    "normalizedWord": "liquidificador",
+    "category": "Objeto"
+  },
+  {
+    "word": "lixeira",
+    "normalizedWord": "lixeira",
+    "category": "Objeto"
+  },
+  {
+    "word": "livro",
+    "normalizedWord": "livro",
+    "category": "Objeto"
+  },
+  {
+    "word": "lousa",
+    "normalizedWord": "lousa",
+    "category": "Objeto"
+  },
+  {
+    "word": "luminária",
+    "normalizedWord": "luminaria",
+    "category": "Objeto"
+  },
+  {
+    "word": "lupa",
+    "normalizedWord": "lupa",
+    "category": "Objeto"
+  },
+  {
+    "word": "luva",
+    "normalizedWord": "luva",
+    "category": "Objeto"
+  },
+  {
+    "word": "machado",
+    "normalizedWord": "machado",
+    "category": "Objeto"
+  },
+  {
+    "word": "mala",
+    "normalizedWord": "mala",
+    "category": "Objeto"
+  },
+  {
+    "word": "mamadeira",
+    "normalizedWord": "mamadeira",
+    "category": "Objeto"
+  },
+  {
+    "word": "mangueira",
+    "normalizedWord": "mangueira",
+    "category": "Objeto"
+  },
+  {
+    "word": "mapa",
+    "normalizedWord": "mapa",
+    "category": "Objeto"
+  },
+  {
+    "word": "maquiagem",
+    "normalizedWord": "maquiagem",
+    "category": "Objeto"
+  },
+  {
+    "word": "martelo",
+    "normalizedWord": "martelo",
+    "category": "Objeto"
+  },
+  {
+    "word": "máscara",
+    "normalizedWord": "mascara",
+    "category": "Objeto"
+  },
+  {
+    "word": "medalha",
+    "normalizedWord": "medalha",
+    "category": "Objeto"
+  },
+  {
+    "word": "meia",
+    "normalizedWord": "meia",
+    "category": "Objeto"
+  },
+  {
+    "word": "mesa",
+    "normalizedWord": "mesa",
+    "category": "Objeto"
+  },
+  {
+    "word": "microfone",
+    "normalizedWord": "microfone",
+    "category": "Objeto"
+  },
+  {
+    "word": "micro-ondas",
+    "normalizedWord": "micro-ondas",
+    "category": "Objeto"
+  },
+  {
+    "word": "mochila",
+    "normalizedWord": "mochila",
+    "category": "Objeto"
+  },
+  {
+    "word": "moeda",
+    "normalizedWord": "moeda",
+    "category": "Objeto"
+  },
+  {
+    "word": "mola",
+    "normalizedWord": "mola",
+    "category": "Objeto"
+  },
+  {
+    "word": "monitor",
+    "normalizedWord": "monitor",
+    "category": "Objeto"
+  },
+  {
+    "word": "mouse",
+    "normalizedWord": "mouse",
+    "category": "Objeto"
+  },
+  {
+    "word": "navalha",
+    "normalizedWord": "navalha",
+    "category": "Objeto"
+  },
+  {
+    "word": "notebook",
+    "normalizedWord": "notebook",
+    "category": "Objeto"
+  },
+  {
+    "word": "óculos",
+    "normalizedWord": "oculos",
+    "category": "Objeto"
+  },
+  {
+    "word": "ouro",
+    "normalizedWord": "ouro",
+    "category": "Objeto"
+  },
+  {
+    "word": "panela",
+    "normalizedWord": "panela",
+    "category": "Objeto"
+  },
+  {
+    "word": "pandeiro",
+    "normalizedWord": "pandeiro",
+    "category": "Objeto"
+  },
+  {
+    "word": "pano",
+    "normalizedWord": "pano",
+    "category": "Objeto"
+  },
+  {
+    "word": "papel",
+    "normalizedWord": "papel",
+    "category": "Objeto"
+  },
+  {
+    "word": "parafuso",
+    "normalizedWord": "parafuso",
+    "category": "Objeto"
+  },
+  {
+    "word": "patim",
+    "normalizedWord": "patim",
+    "category": "Objeto"
+  },
+  {
+    "word": "pedra",
+    "normalizedWord": "pedra",
+    "category": "Objeto"
+  },
+  {
+    "word": "peneira",
+    "normalizedWord": "peneira",
+    "category": "Objeto"
+  },
+  {
+    "word": "pente",
+    "normalizedWord": "pente",
+    "category": "Objeto"
+  },
+  {
+    "word": "pêndulo",
+    "normalizedWord": "pendulo",
+    "category": "Objeto"
+  },
+  {
+    "word": "perfume",
+    "normalizedWord": "perfume",
+    "category": "Objeto"
+  },
+  {
+    "word": "peruca",
+    "normalizedWord": "peruca",
+    "category": "Objeto"
+  },
+  {
+    "word": "peteca",
+    "normalizedWord": "peteca",
+    "category": "Objeto"
+  },
+  {
+    "word": "piano",
+    "normalizedWord": "piano",
+    "category": "Objeto"
+  },
+  {
+    "word": "picareta",
+    "normalizedWord": "picareta",
+    "category": "Objeto"
+  },
+  {
+    "word": "pilha",
+    "normalizedWord": "pilha",
+    "category": "Objeto"
+  },
+  {
+    "word": "pincel",
+    "normalizedWord": "pincel",
+    "category": "Objeto"
+  },
+  {
+    "word": "pipa",
+    "normalizedWord": "pipa",
+    "category": "Objeto"
+  },
+  {
+    "word": "pires",
+    "normalizedWord": "pires",
+    "category": "Objeto"
+  },
+  {
+    "word": "placa",
+    "normalizedWord": "placa",
+    "category": "Objeto"
+  },
+  {
+    "word": "pneu",
+    "normalizedWord": "pneu",
+    "category": "Objeto"
+  },
+  {
+    "word": "pote",
+    "normalizedWord": "pote",
+    "category": "Objeto"
+  },
+  {
+    "word": "porta",
+    "normalizedWord": "porta",
+    "category": "Objeto"
+  },
+  {
+    "word": "prateleira",
+    "normalizedWord": "prateleira",
+    "category": "Objeto"
+  },
+  {
+    "word": "prato",
+    "normalizedWord": "prato",
+    "category": "Objeto"
+  },
+  {
+    "word": "pregador",
+    "normalizedWord": "pregador",
+    "category": "Objeto"
+  },
+  {
+    "word": "prego",
+    "normalizedWord": "prego",
+    "category": "Objeto"
+  },
+  {
+    "word": "presente",
+    "normalizedWord": "presente",
+    "category": "Objeto"
+  },
+  {
+    "word": "pulseira",
+    "normalizedWord": "pulseira",
+    "category": "Objeto"
+  },
+  {
+    "word": "quadro",
+    "normalizedWord": "quadro",
+    "category": "Objeto"
+  },
+  {
+    "word": "rádio",
+    "normalizedWord": "radio",
+    "category": "Objeto"
+  },
+  {
+    "word": "ralador",
+    "normalizedWord": "ralador",
+    "category": "Objeto"
+  },
+  {
+    "word": "raquete",
+    "normalizedWord": "raquete",
+    "category": "Objeto"
+  },
+  {
+    "word": "ratoeira",
+    "normalizedWord": "ratoeira",
+    "category": "Objeto"
+  },
+  {
+    "word": "rede",
+    "normalizedWord": "rede",
+    "category": "Objeto"
+  },
+  {
+    "word": "regador",
+    "normalizedWord": "regador",
+    "category": "Objeto"
+  },
+  {
+    "word": "régua",
+    "normalizedWord": "regua",
+    "category": "Objeto"
+  },
+  {
+    "word": "relógio",
+    "normalizedWord": "relogio",
+    "category": "Objeto"
+  },
+  {
+    "word": "remo",
+    "normalizedWord": "remo",
+    "category": "Objeto"
+  },
+  {
+    "word": "revista",
+    "normalizedWord": "revista",
+    "category": "Objeto"
+  },
+  {
+    "word": "roda",
+    "normalizedWord": "roda",
+    "category": "Objeto"
+  },
+  {
+    "word": "rodo",
+    "normalizedWord": "rodo",
+    "category": "Objeto"
+  },
+  {
+    "word": "rolha",
+    "normalizedWord": "rolha",
+    "category": "Objeto"
+  },
+  {
+    "word": "sabão",
+    "normalizedWord": "sabao",
+    "category": "Objeto"
+  },
+  {
+    "word": "sabonete",
+    "normalizedWord": "sabonete",
+    "category": "Objeto"
+  },
+  {
+    "word": "saco",
+    "normalizedWord": "saco",
+    "category": "Objeto"
+  },
+  {
+    "word": "sacola",
+    "normalizedWord": "sacola",
+    "category": "Objeto"
+  },
+  {
+    "word": "saia",
+    "normalizedWord": "saia",
+    "category": "Objeto"
+  },
+  {
+    "word": "saleiro",
+    "normalizedWord": "saleiro",
+    "category": "Objeto"
+  },
+  {
+    "word": "sanfona",
+    "normalizedWord": "sanfona",
+    "category": "Objeto"
+  },
+  {
+    "word": "sapato",
+    "normalizedWord": "sapato",
+    "category": "Objeto"
+  },
+  {
+    "word": "saxofone",
+    "normalizedWord": "saxofone",
+    "category": "Objeto"
+  },
+  {
+    "word": "secador",
+    "normalizedWord": "secador",
+    "category": "Objeto"
+  },
+  {
+    "word": "selo",
+    "normalizedWord": "selo",
+    "category": "Objeto"
+  },
+  {
+    "word": "semáforo",
+    "normalizedWord": "semaforo",
+    "category": "Objeto"
+  },
+  {
+    "word": "serrote",
+    "normalizedWord": "serrote",
+    "category": "Objeto"
+  },
+  {
+    "word": "short",
+    "normalizedWord": "short",
+    "category": "Objeto"
+  },
+  {
+    "word": "sino",
+    "normalizedWord": "sino",
+    "category": "Objeto"
+  },
+  {
+    "word": "sirene",
+    "normalizedWord": "sirene",
+    "category": "Objeto"
+  },
+  {
+    "word": "sofá",
+    "normalizedWord": "sofa",
+    "category": "Objeto"
+  },
+  {
+    "word": "sombrinha",
+    "normalizedWord": "sombrinha",
+    "category": "Objeto"
+  },
+  {
+    "word": "tábua",
+    "normalizedWord": "tabua",
+    "category": "Objeto"
+  },
+  {
+    "word": "taça",
+    "normalizedWord": "taca",
+    "category": "Objeto"
+  },
+  {
+    "word": "talher",
+    "normalizedWord": "talher",
+    "category": "Objeto"
+  },
+  {
+    "word": "tambor",
+    "normalizedWord": "tambor",
+    "category": "Objeto"
+  },
+  {
+    "word": "tampa",
+    "normalizedWord": "tampa",
+    "category": "Objeto"
+  },
+  {
+    "word": "tapete",
+    "normalizedWord": "tapete",
+    "category": "Objeto"
+  },
+  {
+    "word": "teclado",
+    "normalizedWord": "teclado",
+    "category": "Objeto"
+  },
+  {
+    "word": "telefone",
+    "normalizedWord": "telefone",
+    "category": "Objeto"
+  },
+  {
+    "word": "telescópio",
+    "normalizedWord": "telescopio",
+    "category": "Objeto"
+  },
+  {
+    "word": "televisão",
+    "normalizedWord": "televisao",
+    "category": "Objeto"
+  },
+  {
+    "word": "telha",
+    "normalizedWord": "telha",
+    "category": "Objeto"
+  },
+  {
+    "word": "tênis",
+    "normalizedWord": "tenis",
+    "category": "Objeto"
+  },
+  {
+    "word": "termômetro",
+    "normalizedWord": "termometro",
+    "category": "Objeto"
+  },
+  {
+    "word": "tesoura",
+    "normalizedWord": "tesoura",
+    "category": "Objeto"
+  },
+  {
+    "word": "tijolo",
+    "normalizedWord": "tijolo",
+    "category": "Objeto"
+  },
+  {
+    "word": "toalha",
+    "normalizedWord": "toalha",
+    "category": "Objeto"
+  },
+  {
+    "word": "tomada",
+    "normalizedWord": "tomada",
+    "category": "Objeto"
+  },
+  {
+    "word": "torneira",
+    "normalizedWord": "torneira",
+    "category": "Objeto"
+  },
+  {
+    "word": "torradeira",
+    "normalizedWord": "torradeira",
+    "category": "Objeto"
+  },
+  {
+    "word": "travesseiro",
+    "normalizedWord": "travesseiro",
+    "category": "Objeto"
+  },
+  {
+    "word": "troféu",
+    "normalizedWord": "trofeu",
+    "category": "Objeto"
+  },
+  {
+    "word": "trompete",
+    "normalizedWord": "trompete",
+    "category": "Objeto"
+  },
+  {
+    "word": "ursinho",
+    "normalizedWord": "ursinho",
+    "category": "Objeto"
+  },
+  {
+    "word": "varal",
+    "normalizedWord": "varal",
+    "category": "Objeto"
+  },
+  {
+    "word": "vassoura",
+    "normalizedWord": "vassoura",
+    "category": "Objeto"
+  },
+  {
+    "word": "vela",
+    "normalizedWord": "vela",
+    "category": "Objeto"
+  },
+  {
+    "word": "ventilador",
+    "normalizedWord": "ventilador",
+    "category": "Objeto"
+  },
+  {
+    "word": "vestido",
+    "normalizedWord": "vestido",
+    "category": "Objeto"
+  },
+  {
+    "word": "violão",
+    "normalizedWord": "violao",
+    "category": "Objeto"
+  },
+  {
+    "word": "violino",
+    "normalizedWord": "violino",
+    "category": "Objeto"
+  },
+  {
+    "word": "vaso",
+    "normalizedWord": "vaso",
+    "category": "Objeto"
+  },
+  {
+    "word": "xícara",
+    "normalizedWord": "xicara",
+    "category": "Objeto"
+  },
+  {
+    "word": "zíper",
+    "normalizedWord": "ziper",
+    "category": "Objeto"
+  },
+  {
+    "word": "abacate",
+    "normalizedWord": "abacate",
+    "category": "Alimento"
+  },
+  {
+    "word": "abacaxi",
+    "normalizedWord": "abacaxi",
+    "category": "Alimento"
+  },
+  {
+    "word": "abóbora",
+    "normalizedWord": "abobora",
+    "category": "Alimento"
+  },
+  {
+    "word": "açaí",
+    "normalizedWord": "acai",
+    "category": "Alimento"
+  },
+  {
+    "word": "açúcar",
+    "normalizedWord": "acucar",
+    "category": "Alimento"
+  },
+  {
+    "word": "água",
+    "normalizedWord": "agua",
+    "category": "Alimento"
+  },
+  {
+    "word": "alface",
+    "normalizedWord": "alface",
+    "category": "Alimento"
+  },
+  {
+    "word": "alho",
+    "normalizedWord": "alho",
+    "category": "Alimento"
+  },
+  {
+    "word": "ameixa",
+    "normalizedWord": "ameixa",
+    "category": "Alimento"
+  },
+  {
+    "word": "amendoim",
+    "normalizedWord": "amendoim",
+    "category": "Alimento"
+  },
+  {
+    "word": "arroz",
+    "normalizedWord": "arroz",
+    "category": "Alimento"
+  },
+  {
+    "word": "azeitona",
+    "normalizedWord": "azeitona",
+    "category": "Alimento"
+  },
+  {
+    "word": "bacon",
+    "normalizedWord": "bacon",
+    "category": "Alimento"
+  },
+  {
+    "word": "bala",
+    "normalizedWord": "bala",
+    "category": "Alimento"
+  },
+  {
+    "word": "banana",
+    "normalizedWord": "banana",
+    "category": "Alimento"
+  },
+  {
+    "word": "batata",
+    "normalizedWord": "batata",
+    "category": "Alimento"
+  },
+  {
+    "word": "berinjela",
+    "normalizedWord": "berinjela",
+    "category": "Alimento"
+  },
+  {
+    "word": "beterraba",
+    "normalizedWord": "beterraba",
+    "category": "Alimento"
+  },
+  {
+    "word": "bife",
+    "normalizedWord": "bife",
+    "category": "Alimento"
+  },
+  {
+    "word": "biscoito",
+    "normalizedWord": "biscoito",
+    "category": "Alimento"
+  },
+  {
+    "word": "bolo",
+    "normalizedWord": "bolo",
+    "category": "Alimento"
+  },
+  {
+    "word": "brigadeiro",
+    "normalizedWord": "brigadeiro",
+    "category": "Alimento"
+  },
+  {
+    "word": "brócolis",
+    "normalizedWord": "brocolis",
+    "category": "Alimento"
+  },
+  {
+    "word": "cachorro-quente",
+    "normalizedWord": "cachorro-quente",
+    "category": "Alimento"
+  },
+  {
+    "word": "café",
+    "normalizedWord": "cafe",
+    "category": "Alimento"
+  },
+  {
+    "word": "caju",
+    "normalizedWord": "caju",
+    "category": "Alimento"
+  },
+  {
+    "word": "camarão",
+    "normalizedWord": "camarao",
+    "category": "Alimento"
+  },
+  {
+    "word": "carne",
+    "normalizedWord": "carne",
+    "category": "Alimento"
+  },
+  {
+    "word": "castanha",
+    "normalizedWord": "castanha",
+    "category": "Alimento"
+  },
+  {
+    "word": "cebola",
+    "normalizedWord": "cebola",
+    "category": "Alimento"
+  },
+  {
+    "word": "cenoura",
+    "normalizedWord": "cenoura",
+    "category": "Alimento"
+  },
+  {
+    "word": "cereal",
+    "normalizedWord": "cereal",
+    "category": "Alimento"
+  },
+  {
+    "word": "cereja",
+    "normalizedWord": "cereja",
+    "category": "Alimento"
+  },
+  {
+    "word": "cerveja",
+    "normalizedWord": "cerveja",
+    "category": "Alimento"
+  },
+  {
+    "word": "chiclete",
+    "normalizedWord": "chiclete",
+    "category": "Alimento"
+  },
+  {
+    "word": "chocolate",
+    "normalizedWord": "chocolate",
+    "category": "Alimento"
+  },
+  {
+    "word": "churrasco",
+    "normalizedWord": "churrasco",
+    "category": "Alimento"
+  },
+  {
+    "word": "churro",
+    "normalizedWord": "churro",
+    "category": "Alimento"
+  },
+  {
+    "word": "coco",
+    "normalizedWord": "coco",
+    "category": "Alimento"
+  },
+  {
+    "word": "couve",
+    "normalizedWord": "couve",
+    "category": "Alimento"
+  },
+  {
+    "word": "coxinha",
+    "normalizedWord": "coxinha",
+    "category": "Alimento"
+  },
+  {
+    "word": "crepe",
+    "normalizedWord": "crepe",
+    "category": "Alimento"
+  },
+  {
+    "word": "croissant",
+    "normalizedWord": "croissant",
+    "category": "Alimento"
+  },
+  {
+    "word": "empada",
+    "normalizedWord": "empada",
+    "category": "Alimento"
+  },
+  {
+    "word": "espaguete",
+    "normalizedWord": "espaguete",
+    "category": "Alimento"
+  },
+  {
+    "word": "farofa",
+    "normalizedWord": "farofa",
+    "category": "Alimento"
+  },
+  {
+    "word": "feijão",
+    "normalizedWord": "feijao",
+    "category": "Alimento"
+  },
+  {
+    "word": "figo",
+    "normalizedWord": "figo",
+    "category": "Alimento"
+  },
+  {
+    "word": "frango",
+    "normalizedWord": "frango",
+    "category": "Alimento"
+  },
+  {
+    "word": "gelatina",
+    "normalizedWord": "gelatina",
+    "category": "Alimento"
+  },
+  {
+    "word": "gelo",
+    "normalizedWord": "gelo",
+    "category": "Alimento"
+  },
+  {
+    "word": "goiaba",
+    "normalizedWord": "goiaba",
+    "category": "Alimento"
+  },
+  {
+    "word": "hambúrguer",
+    "normalizedWord": "hamburguer",
+    "category": "Alimento"
+  },
+  {
+    "word": "iogurte",
+    "normalizedWord": "iogurte",
+    "category": "Alimento"
+  },
+  {
+    "word": "kiwi",
+    "normalizedWord": "kiwi",
+    "category": "Alimento"
+  },
+  {
+    "word": "laranja",
+    "normalizedWord": "laranja",
+    "category": "Alimento"
+  },
+  {
+    "word": "lasanha",
+    "normalizedWord": "lasanha",
+    "category": "Alimento"
+  },
+  {
+    "word": "leite",
+    "normalizedWord": "leite",
+    "category": "Alimento"
+  },
+  {
+    "word": "limão",
+    "normalizedWord": "limao",
+    "category": "Alimento"
+  },
+  {
+    "word": "linguiça",
+    "normalizedWord": "linguica",
+    "category": "Alimento"
+  },
+  {
+    "word": "maçã",
+    "normalizedWord": "maca",
+    "category": "Alimento"
+  },
+  {
+    "word": "macarrão",
+    "normalizedWord": "macarrao",
+    "category": "Alimento"
+  },
+  {
+    "word": "mamão",
+    "normalizedWord": "mamao",
+    "category": "Alimento"
+  },
+  {
+    "word": "manga",
+    "normalizedWord": "manga",
+    "category": "Alimento"
+  },
+  {
+    "word": "manteiga",
+    "normalizedWord": "manteiga",
+    "category": "Alimento"
+  },
+  {
+    "word": "maracujá",
+    "normalizedWord": "maracuja",
+    "category": "Alimento"
+  },
+  {
+    "word": "melancia",
+    "normalizedWord": "melancia",
+    "category": "Alimento"
+  },
+  {
+    "word": "melão",
+    "normalizedWord": "melao",
+    "category": "Alimento"
+  },
+  {
+    "word": "milho",
+    "normalizedWord": "milho",
+    "category": "Alimento"
+  },
+  {
+    "word": "morango",
+    "normalizedWord": "morango",
+    "category": "Alimento"
+  },
+  {
+    "word": "mousse",
+    "normalizedWord": "mousse",
+    "category": "Alimento"
+  },
+  {
+    "word": "omelete",
+    "normalizedWord": "omelete",
+    "category": "Alimento"
+  },
+  {
+    "word": "paçoca",
+    "normalizedWord": "pacoca",
+    "category": "Alimento"
+  },
+  {
+    "word": "panqueca",
+    "normalizedWord": "panqueca",
+    "category": "Alimento"
+  },
+  {
+    "word": "pastel",
+    "normalizedWord": "pastel",
+    "category": "Alimento"
+  },
+  {
+    "word": "peixe",
+    "normalizedWord": "peixe",
+    "category": "Alimento"
+  },
+  {
+    "word": "pepino",
+    "normalizedWord": "pepino",
+    "category": "Alimento"
+  },
+  {
+    "word": "pera",
+    "normalizedWord": "pera",
+    "category": "Alimento"
+  },
+  {
+    "word": "pêssego",
+    "normalizedWord": "pessego",
+    "category": "Alimento"
+  },
+  {
+    "word": "picles",
+    "normalizedWord": "picles",
+    "category": "Alimento"
+  },
+  {
+    "word": "picolé",
+    "normalizedWord": "picole",
+    "category": "Alimento"
+  },
+  {
+    "word": "pimenta",
+    "normalizedWord": "pimenta",
+    "category": "Alimento"
+  },
+  {
+    "word": "pipoca",
+    "normalizedWord": "pipoca",
+    "category": "Alimento"
+  },
+  {
+    "word": "pirulito",
+    "normalizedWord": "pirulito",
+    "category": "Alimento"
+  },
+  {
+    "word": "pizza",
+    "normalizedWord": "pizza",
+    "category": "Alimento"
+  },
+  {
+    "word": "pudim",
+    "normalizedWord": "pudim",
+    "category": "Alimento"
+  },
+  {
+    "word": "queijo",
+    "normalizedWord": "queijo",
+    "category": "Alimento"
+  },
+  {
+    "word": "refrigerante",
+    "normalizedWord": "refrigerante",
+    "category": "Alimento"
+  },
+  {
+    "word": "salada",
+    "normalizedWord": "salada",
+    "category": "Alimento"
+  },
+  {
+    "word": "sanduíche",
+    "normalizedWord": "sanduiche",
+    "category": "Alimento"
+  },
+  {
+    "word": "sopa",
+    "normalizedWord": "sopa",
+    "category": "Alimento"
+  },
+  {
+    "word": "sorvete",
+    "normalizedWord": "sorvete",
+    "category": "Alimento"
+  },
+  {
+    "word": "suco",
+    "normalizedWord": "suco",
+    "category": "Alimento"
+  },
+  {
+    "word": "sushi",
+    "normalizedWord": "sushi",
+    "category": "Alimento"
+  },
+  {
+    "word": "tomate",
+    "normalizedWord": "tomate",
+    "category": "Alimento"
+  },
+  {
+    "word": "abelha",
+    "normalizedWord": "abelha",
+    "category": "Animal"
+  },
+  {
+    "word": "águia",
+    "normalizedWord": "aguia",
+    "category": "Animal"
+  },
+  {
+    "word": "alce",
+    "normalizedWord": "alce",
+    "category": "Animal"
+  },
+  {
+    "word": "andorinha",
+    "normalizedWord": "andorinha",
+    "category": "Animal"
+  },
+  {
+    "word": "anta",
+    "normalizedWord": "anta",
+    "category": "Animal"
+  },
+  {
+    "word": "aranha",
+    "normalizedWord": "aranha",
+    "category": "Animal"
+  },
+  {
+    "word": "arara",
+    "normalizedWord": "arara",
+    "category": "Animal"
+  },
+  {
+    "word": "avestruz",
+    "normalizedWord": "avestruz",
+    "category": "Animal"
+  },
+  {
+    "word": "baleia",
+    "normalizedWord": "baleia",
+    "category": "Animal"
+  },
+  {
+    "word": "barata",
+    "normalizedWord": "barata",
+    "category": "Animal"
+  },
+  {
+    "word": "besouro",
+    "normalizedWord": "besouro",
+    "category": "Animal"
+  },
+  {
+    "word": "bode",
+    "normalizedWord": "bode",
+    "category": "Animal"
+  },
+  {
+    "word": "borboleta",
+    "normalizedWord": "borboleta",
+    "category": "Animal"
+  },
+  {
+    "word": "boto",
+    "normalizedWord": "boto",
+    "category": "Animal"
+  },
+  {
+    "word": "búfalo",
+    "normalizedWord": "bufalo",
+    "category": "Animal"
+  },
+  {
+    "word": "burro",
+    "normalizedWord": "burro",
+    "category": "Animal"
+  },
+  {
+    "word": "cabra",
+    "normalizedWord": "cabra",
+    "category": "Animal"
+  },
+  {
+    "word": "cachorro",
+    "normalizedWord": "cachorro",
+    "category": "Animal"
+  },
+  {
+    "word": "camaleão",
+    "normalizedWord": "camaleao",
+    "category": "Animal"
+  },
+  {
+    "word": "camelo",
+    "normalizedWord": "camelo",
+    "category": "Animal"
+  },
+  {
+    "word": "canguru",
+    "normalizedWord": "canguru",
+    "category": "Animal"
+  },
+  {
+    "word": "capivara",
+    "normalizedWord": "capivara",
+    "category": "Animal"
+  },
+  {
+    "word": "caracol",
+    "normalizedWord": "caracol",
+    "category": "Animal"
+  },
+  {
+    "word": "caranguejo",
+    "normalizedWord": "caranguejo",
+    "category": "Animal"
+  },
+  {
+    "word": "carneiro",
+    "normalizedWord": "carneiro",
+    "category": "Animal"
+  },
+  {
+    "word": "castor",
+    "normalizedWord": "castor",
+    "category": "Animal"
+  },
+  {
+    "word": "cavalo",
+    "normalizedWord": "cavalo",
+    "category": "Animal"
+  },
+  {
+    "word": "cavalo-marinho",
+    "normalizedWord": "cavalo-marinho",
+    "category": "Animal"
+  },
+  {
+    "word": "cegonha",
+    "normalizedWord": "cegonha",
+    "category": "Animal"
+  },
+  {
+    "word": "centopeia",
+    "normalizedWord": "centopeia",
+    "category": "Animal"
+  },
+  {
+    "word": "cigarra",
+    "normalizedWord": "cigarra",
+    "category": "Animal"
+  },
+  {
+    "word": "cisne",
+    "normalizedWord": "cisne",
+    "category": "Animal"
+  },
+  {
+    "word": "cobra",
+    "normalizedWord": "cobra",
+    "category": "Animal"
+  },
+  {
+    "word": "coelho",
+    "normalizedWord": "coelho",
+    "category": "Animal"
+  },
+  {
+    "word": "coruja",
+    "normalizedWord": "coruja",
+    "category": "Animal"
+  },
+  {
+    "word": "corvo",
+    "normalizedWord": "corvo",
+    "category": "Animal"
+  },
+  {
+    "word": "crocodilo",
+    "normalizedWord": "crocodilo",
+    "category": "Animal"
+  },
+  {
+    "word": "cupim",
+    "normalizedWord": "cupim",
+    "category": "Animal"
+  },
+  {
+    "word": "elefante",
+    "normalizedWord": "elefante",
+    "category": "Animal"
+  },
+  {
+    "word": "esquilo",
+    "normalizedWord": "esquilo",
+    "category": "Animal"
+  },
+  {
+    "word": "estrela-do-mar",
+    "normalizedWord": "estrela-do-mar",
+    "category": "Animal"
+  },
+  {
+    "word": "falcão",
+    "normalizedWord": "falcao",
+    "category": "Animal"
+  },
+  {
+    "word": "flamingo",
+    "normalizedWord": "flamingo",
+    "category": "Animal"
+  },
+  {
+    "word": "foca",
+    "normalizedWord": "foca",
+    "category": "Animal"
+  },
+  {
+    "word": "formiga",
+    "normalizedWord": "formiga",
+    "category": "Animal"
+  },
+  {
+    "word": "furão",
+    "normalizedWord": "furao",
+    "category": "Animal"
+  },
+  {
+    "word": "gaivota",
+    "normalizedWord": "gaivota",
+    "category": "Animal"
+  },
+  {
+    "word": "galo",
+    "normalizedWord": "galo",
+    "category": "Animal"
+  },
+  {
+    "word": "gambá",
+    "normalizedWord": "gamba",
+    "category": "Animal"
+  },
+  {
+    "word": "ganso",
+    "normalizedWord": "ganso",
+    "category": "Animal"
+  },
+  {
+    "word": "garça",
+    "normalizedWord": "garca",
+    "category": "Animal"
+  },
+  {
+    "word": "gato",
+    "normalizedWord": "gato",
+    "category": "Animal"
+  },
+  {
+    "word": "gavião",
+    "normalizedWord": "gaviao",
+    "category": "Animal"
+  },
+  {
+    "word": "girafa",
+    "normalizedWord": "girafa",
+    "category": "Animal"
+  },
+  {
+    "word": "golfinho",
+    "normalizedWord": "golfinho",
+    "category": "Animal"
+  },
+  {
+    "word": "gorila",
+    "normalizedWord": "gorila",
+    "category": "Animal"
+  },
+  {
+    "word": "grilo",
+    "normalizedWord": "grilo",
+    "category": "Animal"
+  },
+  {
+    "word": "guaxinim",
+    "normalizedWord": "guaxinim",
+    "category": "Animal"
+  },
+  {
+    "word": "hamster",
+    "normalizedWord": "hamster",
+    "category": "Animal"
+  },
+  {
+    "word": "hiena",
+    "normalizedWord": "hiena",
+    "category": "Animal"
+  },
+  {
+    "word": "hipopótamo",
+    "normalizedWord": "hipopotamo",
+    "category": "Animal"
+  },
+  {
+    "word": "iguana",
+    "normalizedWord": "iguana",
+    "category": "Animal"
+  },
+  {
+    "word": "jabuti",
+    "normalizedWord": "jabuti",
+    "category": "Animal"
+  },
+  {
+    "word": "jacaré",
+    "normalizedWord": "jacare",
+    "category": "Animal"
+  },
+  {
+    "word": "jaguar",
+    "normalizedWord": "jaguar",
+    "category": "Animal"
+  },
+  {
+    "word": "javali",
+    "normalizedWord": "javali",
+    "category": "Animal"
+  },
+  {
+    "word": "joaninha",
+    "normalizedWord": "joaninha",
+    "category": "Animal"
+  },
+  {
+    "word": "lagarta",
+    "normalizedWord": "lagarta",
+    "category": "Animal"
+  },
+  {
+    "word": "lagartixa",
+    "normalizedWord": "lagartixa",
+    "category": "Animal"
+  },
+  {
+    "word": "lagarto",
+    "normalizedWord": "lagarto",
+    "category": "Animal"
+  },
+  {
+    "word": "lagosta",
+    "normalizedWord": "lagosta",
+    "category": "Animal"
+  },
+  {
+    "word": "leão",
+    "normalizedWord": "leao",
+    "category": "Animal"
+  },
+  {
+    "word": "lebre",
+    "normalizedWord": "lebre",
+    "category": "Animal"
+  },
+  {
+    "word": "leopardo",
+    "normalizedWord": "leopardo",
+    "category": "Animal"
+  },
+  {
+    "word": "lhama",
+    "normalizedWord": "lhama",
+    "category": "Animal"
+  },
+  {
+    "word": "libélula",
+    "normalizedWord": "libelula",
+    "category": "Animal"
+  },
+  {
+    "word": "lobo",
+    "normalizedWord": "lobo",
+    "category": "Animal"
+  },
+  {
+    "word": "lontra",
+    "normalizedWord": "lontra",
+    "category": "Animal"
+  },
+  {
+    "word": "lula",
+    "normalizedWord": "lula",
+    "category": "Animal"
+  },
+  {
+    "word": "macaco",
+    "normalizedWord": "macaco",
+    "category": "Animal"
+  },
+  {
+    "word": "mariposa",
+    "normalizedWord": "mariposa",
+    "category": "Animal"
+  },
+  {
+    "word": "minhoca",
+    "normalizedWord": "minhoca",
+    "category": "Animal"
+  },
+  {
+    "word": "morcego",
+    "normalizedWord": "morcego",
+    "category": "Animal"
+  },
+  {
+    "word": "mosca",
+    "normalizedWord": "mosca",
+    "category": "Animal"
+  },
+  {
+    "word": "mosquito",
+    "normalizedWord": "mosquito",
+    "category": "Animal"
+  },
+  {
+    "word": "mula",
+    "normalizedWord": "mula",
+    "category": "Animal"
+  },
+  {
+    "word": "onça",
+    "normalizedWord": "onca",
+    "category": "Animal"
+  },
+  {
+    "word": "ornitorrinco",
+    "normalizedWord": "ornitorrinco",
+    "category": "Animal"
+  },
+  {
+    "word": "ovelha",
+    "normalizedWord": "ovelha",
+    "category": "Animal"
+  },
+  {
+    "word": "panda",
+    "normalizedWord": "panda",
+    "category": "Animal"
+  },
+  {
+    "word": "papagaio",
+    "normalizedWord": "papagaio",
+    "category": "Animal"
+  },
+  {
+    "word": "pato",
+    "normalizedWord": "pato",
+    "category": "Animal"
+  },
+  {
+    "word": "pavão",
+    "normalizedWord": "pavao",
+    "category": "Animal"
+  },
+  {
+    "word": "pinguim",
+    "normalizedWord": "pinguim",
+    "category": "Animal"
+  },
+  {
+    "word": "polvo",
+    "normalizedWord": "polvo",
+    "category": "Animal"
+  },
+  {
+    "word": "porco",
+    "normalizedWord": "porco",
+    "category": "Animal"
+  },
+  {
+    "word": "raposa",
+    "normalizedWord": "raposa",
+    "category": "Animal"
+  },
+  {
+    "word": "rato",
+    "normalizedWord": "rato",
+    "category": "Animal"
+  },
+  {
+    "word": "academia",
+    "normalizedWord": "academia",
+    "category": "Lugar"
+  },
+  {
+    "word": "aeroporto",
+    "normalizedWord": "aeroporto",
+    "category": "Lugar"
+  },
+  {
+    "word": "arco-íris",
+    "normalizedWord": "arco-iris",
+    "category": "Natureza"
+  },
+  {
+    "word": "árvore",
+    "normalizedWord": "arvore",
+    "category": "Natureza"
+  },
+  {
+    "word": "banco",
+    "normalizedWord": "banco",
+    "category": "Lugar"
+  },
+  {
+    "word": "biblioteca",
+    "normalizedWord": "biblioteca",
+    "category": "Lugar"
+  },
+  {
+    "word": "cachoeira",
+    "normalizedWord": "cachoeira",
+    "category": "Lugar"
+  },
+  {
+    "word": "cacto",
+    "normalizedWord": "cacto",
+    "category": "Natureza"
+  },
+  {
+    "word": "campo",
+    "normalizedWord": "campo",
+    "category": "Lugar"
+  },
+  {
+    "word": "casa",
+    "normalizedWord": "casa",
+    "category": "Lugar"
+  },
+  {
+    "word": "castelo",
+    "normalizedWord": "castelo",
+    "category": "Lugar"
+  },
+  {
+    "word": "caverna",
+    "normalizedWord": "caverna",
+    "category": "Lugar"
+  },
+  {
+    "word": "cemitério",
+    "normalizedWord": "cemiterio",
+    "category": "Lugar"
+  },
+  {
+    "word": "chuva",
+    "normalizedWord": "chuva",
+    "category": "Natureza"
+  },
+  {
+    "word": "cinema",
+    "normalizedWord": "cinema",
+    "category": "Lugar"
+  },
+  {
+    "word": "circo",
+    "normalizedWord": "circo",
+    "category": "Lugar"
+  },
+  {
+    "word": "deserto",
+    "normalizedWord": "deserto",
+    "category": "Lugar"
+  },
+  {
+    "word": "escola",
+    "normalizedWord": "escola",
+    "category": "Lugar"
+  },
+  {
+    "word": "estádio",
+    "normalizedWord": "estadio",
+    "category": "Lugar"
+  },
+  {
+    "word": "estrela",
+    "normalizedWord": "estrela",
+    "category": "Natureza"
+  },
+  {
+    "word": "farmácia",
+    "normalizedWord": "farmacia",
+    "category": "Lugar"
+  },
+  {
+    "word": "fazenda",
+    "normalizedWord": "fazenda",
+    "category": "Lugar"
+  },
+  {
+    "word": "flor",
+    "normalizedWord": "flor",
+    "category": "Natureza"
+  },
+  {
+    "word": "floresta",
+    "normalizedWord": "floresta",
+    "category": "Lugar"
+  },
+  {
+    "word": "fogo",
+    "normalizedWord": "fogo",
+    "category": "Natureza"
+  },
+  {
+    "word": "fogueira",
+    "normalizedWord": "fogueira",
+    "category": "Natureza"
+  },
+  {
+    "word": "hospital",
+    "normalizedWord": "hospital",
+    "category": "Lugar"
+  },
+  {
+    "word": "hotel",
+    "normalizedWord": "hotel",
+    "category": "Lugar"
+  },
+  {
+    "word": "igreja",
+    "normalizedWord": "igreja",
+    "category": "Lugar"
+  },
+  {
+    "word": "ilha",
+    "normalizedWord": "ilha",
+    "category": "Lugar"
+  },
+  {
+    "word": "jardim",
+    "normalizedWord": "jardim",
+    "category": "Lugar"
+  },
+  {
+    "word": "lago",
+    "normalizedWord": "lago",
+    "category": "Lugar"
+  },
+  {
+    "word": "montanha",
+    "normalizedWord": "montanha",
+    "category": "Lugar"
+  },
+  {
+    "word": "neve",
+    "normalizedWord": "neve",
+    "category": "Natureza"
+  },
+  {
+    "word": "nuvem",
+    "normalizedWord": "nuvem",
+    "category": "Natureza"
+  },
+  {
+    "word": "padaria",
+    "normalizedWord": "padaria",
+    "category": "Lugar"
+  },
+  {
+    "word": "palmeira",
+    "normalizedWord": "palmeira",
+    "category": "Natureza"
+  },
+  {
+    "word": "parque",
+    "normalizedWord": "parque",
+    "category": "Lugar"
+  },
+  {
+    "word": "piscina",
+    "normalizedWord": "piscina",
+    "category": "Lugar"
+  },
+  {
+    "word": "planeta",
+    "normalizedWord": "planeta",
+    "category": "Natureza"
+  },
+  {
+    "word": "ponte",
+    "normalizedWord": "ponte",
+    "category": "Lugar"
+  },
+  {
+    "word": "praia",
+    "normalizedWord": "praia",
+    "category": "Lugar"
+  },
+  {
+    "word": "prédio",
+    "normalizedWord": "predio",
+    "category": "Lugar"
+  },
+  {
+    "word": "supermercado",
+    "normalizedWord": "supermercado",
+    "category": "Lugar"
+  },
+  {
+    "word": "vulcão",
+    "normalizedWord": "vulcao",
+    "category": "Natureza"
+  },
+  {
+    "word": "advogado",
+    "normalizedWord": "advogado",
+    "category": "Profissão"
+  },
+  {
+    "word": "agricultor",
+    "normalizedWord": "agricultor",
+    "category": "Profissão"
+  },
+  {
+    "word": "arquiteto",
+    "normalizedWord": "arquiteto",
+    "category": "Profissão"
+  },
+  {
+    "word": "astronauta",
+    "normalizedWord": "astronauta",
+    "category": "Profissão"
+  },
+  {
+    "word": "ator",
+    "normalizedWord": "ator",
+    "category": "Profissão"
+  },
+  {
+    "word": "bailarina",
+    "normalizedWord": "bailarina",
+    "category": "Profissão"
+  },
+  {
+    "word": "barbeiro",
+    "normalizedWord": "barbeiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "bombeiro",
+    "normalizedWord": "bombeiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "cabeleireiro",
+    "normalizedWord": "cabeleireiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "cantor",
+    "normalizedWord": "cantor",
+    "category": "Profissão"
+  },
+  {
+    "word": "carpinteiro",
+    "normalizedWord": "carpinteiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "carteiro",
+    "normalizedWord": "carteiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "cientista",
+    "normalizedWord": "cientista",
+    "category": "Profissão"
+  },
+  {
+    "word": "costureira",
+    "normalizedWord": "costureira",
+    "category": "Profissão"
+  },
+  {
+    "word": "cozinheiro",
+    "normalizedWord": "cozinheiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "dentista",
+    "normalizedWord": "dentista",
+    "category": "Profissão"
+  },
+  {
+    "word": "detetive",
+    "normalizedWord": "detetive",
+    "category": "Profissão"
+  },
+  {
+    "word": "eletricista",
+    "normalizedWord": "eletricista",
+    "category": "Profissão"
+  },
+  {
+    "word": "encanador",
+    "normalizedWord": "encanador",
+    "category": "Profissão"
+  },
+  {
+    "word": "enfermeiro",
+    "normalizedWord": "enfermeiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "engenheiro",
+    "normalizedWord": "engenheiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "escritor",
+    "normalizedWord": "escritor",
+    "category": "Profissão"
+  },
+  {
+    "word": "fotógrafo",
+    "normalizedWord": "fotografo",
+    "category": "Profissão"
+  },
+  {
+    "word": "garçom",
+    "normalizedWord": "garcom",
+    "category": "Profissão"
+  },
+  {
+    "word": "gari",
+    "normalizedWord": "gari",
+    "category": "Profissão"
+  },
+  {
+    "word": "jardineiro",
+    "normalizedWord": "jardineiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "jornalista",
+    "normalizedWord": "jornalista",
+    "category": "Profissão"
+  },
+  {
+    "word": "juiz",
+    "normalizedWord": "juiz",
+    "category": "Profissão"
+  },
+  {
+    "word": "lenhador",
+    "normalizedWord": "lenhador",
+    "category": "Profissão"
+  },
+  {
+    "word": "mágico",
+    "normalizedWord": "magico",
+    "category": "Profissão"
+  },
+  {
+    "word": "mecânico",
+    "normalizedWord": "mecanico",
+    "category": "Profissão"
+  },
+  {
+    "word": "médico",
+    "normalizedWord": "medico",
+    "category": "Profissão"
+  },
+  {
+    "word": "mergulhador",
+    "normalizedWord": "mergulhador",
+    "category": "Profissão"
+  },
+  {
+    "word": "motorista",
+    "normalizedWord": "motorista",
+    "category": "Profissão"
+  },
+  {
+    "word": "músico",
+    "normalizedWord": "musico",
+    "category": "Profissão"
+  },
+  {
+    "word": "padeiro",
+    "normalizedWord": "padeiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "palhaço",
+    "normalizedWord": "palhaco",
+    "category": "Profissão"
+  },
+  {
+    "word": "pedreiro",
+    "normalizedWord": "pedreiro",
+    "category": "Profissão"
+  },
+  {
+    "word": "pescador",
+    "normalizedWord": "pescador",
+    "category": "Profissão"
+  },
+  {
+    "word": "piloto",
+    "normalizedWord": "piloto",
+    "category": "Profissão"
+  },
+  {
+    "word": "pintor",
+    "normalizedWord": "pintor",
+    "category": "Profissão"
+  },
+  {
+    "word": "pirata",
+    "normalizedWord": "pirata",
+    "category": "Profissão"
+  },
+  {
+    "word": "policial",
+    "normalizedWord": "policial",
+    "category": "Profissão"
+  },
+  {
+    "word": "professor",
+    "normalizedWord": "professor",
+    "category": "Profissão"
+  },
+  {
+    "word": "programador",
+    "normalizedWord": "programador",
+    "category": "Profissão"
+  },
+  {
+    "word": "salva-vidas",
+    "normalizedWord": "salva-vidas",
+    "category": "Profissão"
+  },
+  {
+    "word": "soldado",
+    "normalizedWord": "soldado",
+    "category": "Profissão"
+  },
+  {
+    "word": "taxista",
+    "normalizedWord": "taxista",
+    "category": "Profissão"
+  },
+  {
+    "word": "veterinário",
+    "normalizedWord": "veterinario",
+    "category": "Profissão"
+  },
+  {
+    "word": "ambulância",
+    "normalizedWord": "ambulancia",
+    "category": "Transporte"
+  },
+  {
+    "word": "avião",
+    "normalizedWord": "aviao",
+    "category": "Transporte"
+  },
+  {
+    "word": "balsa",
+    "normalizedWord": "balsa",
+    "category": "Transporte"
+  },
+  {
+    "word": "barco",
+    "normalizedWord": "barco",
+    "category": "Transporte"
+  },
+  {
+    "word": "bonde",
+    "normalizedWord": "bonde",
+    "category": "Transporte"
+  },
+  {
+    "word": "caminhão",
+    "normalizedWord": "caminhao",
+    "category": "Transporte"
+  },
+  {
+    "word": "canoa",
+    "normalizedWord": "canoa",
+    "category": "Transporte"
+  },
+  {
+    "word": "caravela",
+    "normalizedWord": "caravela",
+    "category": "Transporte"
+  },
+  {
+    "word": "carro",
+    "normalizedWord": "carro",
+    "category": "Transporte"
+  },
+  {
+    "word": "carroça",
+    "normalizedWord": "carroca",
+    "category": "Transporte"
+  },
+  {
+    "word": "charrete",
+    "normalizedWord": "charrete",
+    "category": "Transporte"
+  },
+  {
+    "word": "elevador",
+    "normalizedWord": "elevador",
+    "category": "Transporte"
+  },
+  {
+    "word": "helicóptero",
+    "normalizedWord": "helicoptero",
+    "category": "Transporte"
+  },
+  {
+    "word": "iate",
+    "normalizedWord": "iate",
+    "category": "Transporte"
+  },
+  {
+    "word": "jangada",
+    "normalizedWord": "jangada",
+    "category": "Transporte"
+  },
+  {
+    "word": "jato",
+    "normalizedWord": "jato",
+    "category": "Transporte"
+  },
+  {
+    "word": "jipe",
+    "normalizedWord": "jipe",
+    "category": "Transporte"
+  },
+  {
+    "word": "metrô",
+    "normalizedWord": "metro",
+    "category": "Transporte"
+  },
+  {
+    "word": "moto",
+    "normalizedWord": "moto",
+    "category": "Transporte"
+  },
+  {
+    "word": "navio",
+    "normalizedWord": "navio",
+    "category": "Transporte"
+  },
+  {
+    "word": "ônibus",
+    "normalizedWord": "onibus",
+    "category": "Transporte"
+  },
+  {
+    "word": "patinete",
+    "normalizedWord": "patinete",
+    "category": "Transporte"
+  },
+  {
+    "word": "skate",
+    "normalizedWord": "skate",
+    "category": "Transporte"
+  },
+  {
+    "word": "submarino",
+    "normalizedWord": "submarino",
+    "category": "Transporte"
+  },
+  {
+    "word": "táxi",
+    "normalizedWord": "taxi",
+    "category": "Transporte"
+  },
+  {
+    "word": "trator",
+    "normalizedWord": "trator",
+    "category": "Transporte"
+  },
+  {
+    "word": "trem",
+    "normalizedWord": "trem",
+    "category": "Transporte"
+  },
+  {
+    "word": "triciclo",
+    "normalizedWord": "triciclo",
+    "category": "Transporte"
+  },
+  {
+    "word": "abdômen",
+    "normalizedWord": "abdomen",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "axila",
+    "normalizedWord": "axila",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "barriga",
+    "normalizedWord": "barriga",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "bochecha",
+    "normalizedWord": "bochecha",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "cérebro",
+    "normalizedWord": "cerebro",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "coração",
+    "normalizedWord": "coracao",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "cotovelo",
+    "normalizedWord": "cotovelo",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "crânio",
+    "normalizedWord": "cranio",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "dente",
+    "normalizedWord": "dente",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "estômago",
+    "normalizedWord": "estomago",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "fígado",
+    "normalizedWord": "figado",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "gengiva",
+    "normalizedWord": "gengiva",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "garganta",
+    "normalizedWord": "garganta",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "joelho",
+    "normalizedWord": "joelho",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "língua",
+    "normalizedWord": "lingua",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "lombar",
+    "normalizedWord": "lombar",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "mandíbula",
+    "normalizedWord": "mandibula",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "músculo",
+    "normalizedWord": "musculo",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "nariz",
+    "normalizedWord": "nariz",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "nervo",
+    "normalizedWord": "nervo",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "nuca",
+    "normalizedWord": "nuca",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "ombro",
+    "normalizedWord": "ombro",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "ouvido",
+    "normalizedWord": "ouvido",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "panturrilha",
+    "normalizedWord": "panturrilha",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "pele",
+    "normalizedWord": "pele",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "pálpebra",
+    "normalizedWord": "palpebra",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "pescoço",
+    "normalizedWord": "pescoco",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "queixo",
+    "normalizedWord": "queixo",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "retina",
+    "normalizedWord": "retina",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "sangue",
+    "normalizedWord": "sangue",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "sobrancelha",
+    "normalizedWord": "sobrancelha",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "tornozelo",
+    "normalizedWord": "tornozelo",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "atletismo",
+    "normalizedWord": "atletismo",
+    "category": "Esporte"
+  },
+  {
+    "word": "badminton",
+    "normalizedWord": "badminton",
+    "category": "Esporte"
+  },
+  {
+    "word": "beisebol",
+    "normalizedWord": "beisebol",
+    "category": "Esporte"
+  },
+  {
+    "word": "basquete",
+    "normalizedWord": "basquete",
+    "category": "Esporte"
+  },
+  {
+    "word": "boxe",
+    "normalizedWord": "boxe",
+    "category": "Esporte"
+  },
+  {
+    "word": "canoagem",
+    "normalizedWord": "canoagem",
+    "category": "Esporte"
+  },
+  {
+    "word": "ciclismo",
+    "normalizedWord": "ciclismo",
+    "category": "Esporte"
+  },
+  {
+    "word": "corrida",
+    "normalizedWord": "corrida",
+    "category": "Esporte"
+  },
+  {
+    "word": "escalada",
+    "normalizedWord": "escalada",
+    "category": "Esporte"
+  },
+  {
+    "word": "esgrima",
+    "normalizedWord": "esgrima",
+    "category": "Esporte"
+  },
+  {
+    "word": "futebol",
+    "normalizedWord": "futebol",
+    "category": "Esporte"
+  },
+  {
+    "word": "ginástica",
+    "normalizedWord": "ginastica",
+    "category": "Esporte"
+  },
+  {
+    "word": "handebol",
+    "normalizedWord": "handebol",
+    "category": "Esporte"
+  },
+  {
+    "word": "hóquei",
+    "normalizedWord": "hoquei",
+    "category": "Esporte"
+  },
+  {
+    "word": "jiu-jítsu",
+    "normalizedWord": "jiu-jitsu",
+    "category": "Esporte"
+  },
+  {
+    "word": "judô",
+    "normalizedWord": "judo",
+    "category": "Esporte"
+  },
+  {
+    "word": "karatê",
+    "normalizedWord": "karate",
+    "category": "Esporte"
+  },
+  {
+    "word": "maratona",
+    "normalizedWord": "maratona",
+    "category": "Esporte"
+  },
+  {
+    "word": "motocross",
+    "normalizedWord": "motocross",
+    "category": "Esporte"
+  },
+  {
+    "word": "natação",
+    "normalizedWord": "natacao",
+    "category": "Esporte"
+  },
+  {
+    "word": "patinação",
+    "normalizedWord": "patinacao",
+    "category": "Esporte"
+  },
+  {
+    "word": "pentatlo",
+    "normalizedWord": "pentatlo",
+    "category": "Esporte"
+  },
+  {
+    "word": "polo",
+    "normalizedWord": "polo",
+    "category": "Esporte"
+  },
+  {
+    "word": "rúgbi",
+    "normalizedWord": "rugbi",
+    "category": "Esporte"
+  },
+  {
+    "word": "snowboard",
+    "normalizedWord": "snowboard",
+    "category": "Esporte"
+  },
+  {
+    "word": "surfe",
+    "normalizedWord": "surfe",
+    "category": "Esporte"
+  },
+  {
+    "word": "taekwondo",
+    "normalizedWord": "taekwondo",
+    "category": "Esporte"
+  },
+  {
+    "word": "tiro",
+    "normalizedWord": "tiro",
+    "category": "Esporte"
+  },
+  {
+    "word": "triatlo",
+    "normalizedWord": "triatlo",
+    "category": "Esporte"
+  },
+  {
+    "word": "vôlei",
+    "normalizedWord": "volei",
+    "category": "Esporte"
+  },
+  {
+    "word": "caminhada",
+    "normalizedWord": "caminhada",
+    "category": "Esporte"
+  },
+  {
+    "word": "xadrez",
+    "normalizedWord": "xadrez",
+    "category": "Esporte"
+  },
+  {
+    "word": "windsurfe",
+    "normalizedWord": "windsurfe",
+    "category": "Esporte"
+  },
+  {
+    "word": "paraquedismo",
+    "normalizedWord": "paraquedismo",
+    "category": "Esporte"
+  },
+  {
+    "word": "mergulho",
+    "normalizedWord": "mergulho",
+    "category": "Esporte"
+  },
+  {
+    "word": "automobilismo",
+    "normalizedWord": "automobilismo",
+    "category": "Esporte"
+  },
+  {
+    "word": "curling",
+    "normalizedWord": "curling",
+    "category": "Esporte"
+  },
+  {
+    "word": "halterofilismo",
+    "normalizedWord": "halterofilismo",
+    "category": "Esporte"
+  },
+  {
+    "word": "parkour",
+    "normalizedWord": "parkour",
+    "category": "Esporte"
+  },
+  {
+    "word": "brasil",
+    "normalizedWord": "brasil",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "argentina",
+    "normalizedWord": "argentina",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "alemanha",
+    "normalizedWord": "alemanha",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "austrália",
+    "normalizedWord": "australia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "canadá",
+    "normalizedWord": "canada",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "chile",
+    "normalizedWord": "chile",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "china",
+    "normalizedWord": "china",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "colômbia",
+    "normalizedWord": "colombia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "seul",
+    "normalizedWord": "seul",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "croácia",
+    "normalizedWord": "croacia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "cuba",
+    "normalizedWord": "cuba",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "egito",
+    "normalizedWord": "egito",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "espanha",
+    "normalizedWord": "espanha",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "frança",
+    "normalizedWord": "franca",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "grécia",
+    "normalizedWord": "grecia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "índia",
+    "normalizedWord": "india",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "indonésia",
+    "normalizedWord": "indonesia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "irlanda",
+    "normalizedWord": "irlanda",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "israel",
+    "normalizedWord": "israel",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "itália",
+    "normalizedWord": "italia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "japão",
+    "normalizedWord": "japao",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "méxico",
+    "normalizedWord": "mexico",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "noruega",
+    "normalizedWord": "noruega",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "panamá",
+    "normalizedWord": "panama",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "paraguai",
+    "normalizedWord": "paraguai",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "peru",
+    "normalizedWord": "peru",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "polônia",
+    "normalizedWord": "polonia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "rússia",
+    "normalizedWord": "russia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "suécia",
+    "normalizedWord": "suecia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "suíça",
+    "normalizedWord": "suica",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "tailândia",
+    "normalizedWord": "tailandia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "turquia",
+    "normalizedWord": "turquia",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "ucrânia",
+    "normalizedWord": "ucrania",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "uruguai",
+    "normalizedWord": "uruguai",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "venezuela",
+    "normalizedWord": "venezuela",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "londres",
+    "normalizedWord": "londres",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "paris",
+    "normalizedWord": "paris",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "tóquio",
+    "normalizedWord": "toquio",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "roma",
+    "normalizedWord": "roma",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "madri",
+    "normalizedWord": "madri",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "sydney",
+    "normalizedWord": "sydney",
+    "category": "País ou Cidade"
+  },
+  {
+    "word": "admiração",
+    "normalizedWord": "admiracao",
+    "category": "Sentimento"
+  },
+  {
+    "word": "alegria",
+    "normalizedWord": "alegria",
+    "category": "Sentimento"
+  },
+  {
+    "word": "alívio",
+    "normalizedWord": "alivio",
+    "category": "Sentimento"
+  },
+  {
+    "word": "amor",
+    "normalizedWord": "amor",
+    "category": "Sentimento"
+  },
+  {
+    "word": "ânimo",
+    "normalizedWord": "animo",
+    "category": "Sentimento"
+  },
+  {
+    "word": "ansiedade",
+    "normalizedWord": "ansiedade",
+    "category": "Sentimento"
+  },
+  {
+    "word": "apreço",
+    "normalizedWord": "apreco",
+    "category": "Sentimento"
+  },
+  {
+    "word": "arrependimento",
+    "normalizedWord": "arrependimento",
+    "category": "Sentimento"
+  },
+  {
+    "word": "aspiração",
+    "normalizedWord": "aspiracao",
+    "category": "Sentimento"
+  },
+  {
+    "word": "aversão",
+    "normalizedWord": "aversao",
+    "category": "Sentimento"
+  },
+  {
+    "word": "carinho",
+    "normalizedWord": "carinho",
+    "category": "Sentimento"
+  },
+  {
+    "word": "ciúme",
+    "normalizedWord": "ciume",
+    "category": "Sentimento"
+  },
+  {
+    "word": "compaixão",
+    "normalizedWord": "compaixao",
+    "category": "Sentimento"
+  },
+  {
+    "word": "confiança",
+    "normalizedWord": "confianca",
+    "category": "Sentimento"
+  },
+  {
+    "word": "contentamento",
+    "normalizedWord": "contentamento",
+    "category": "Sentimento"
+  },
+  {
+    "word": "coragem",
+    "normalizedWord": "coragem",
+    "category": "Sentimento"
+  },
+  {
+    "word": "culpa",
+    "normalizedWord": "culpa",
+    "category": "Sentimento"
+  },
+  {
+    "word": "curiosidade",
+    "normalizedWord": "curiosidade",
+    "category": "Sentimento"
+  },
+  {
+    "word": "decepção",
+    "normalizedWord": "decepcao",
+    "category": "Sentimento"
+  },
+  {
+    "word": "desejo",
+    "normalizedWord": "desejo",
+    "category": "Sentimento"
+  },
+  {
+    "word": "desânimo",
+    "normalizedWord": "desanimo",
+    "category": "Sentimento"
+  },
+  {
+    "word": "desprezo",
+    "normalizedWord": "desprezo",
+    "category": "Sentimento"
+  },
+  {
+    "word": "empatia",
+    "normalizedWord": "empatia",
+    "category": "Sentimento"
+  },
+  {
+    "word": "encanto",
+    "normalizedWord": "encanto",
+    "category": "Sentimento"
+  },
+  {
+    "word": "esperança",
+    "normalizedWord": "esperanca",
+    "category": "Sentimento"
+  },
+  {
+    "word": "entusiasmo",
+    "normalizedWord": "entusiasmo",
+    "category": "Sentimento"
+  },
+  {
+    "word": "euforia",
+    "normalizedWord": "euforia",
+    "category": "Sentimento"
+  },
+  {
+    "word": "frustração",
+    "normalizedWord": "frustracao",
+    "category": "Sentimento"
+  },
+  {
+    "word": "gratidão",
+    "normalizedWord": "gratidao",
+    "category": "Sentimento"
+  },
+  {
+    "word": "orgulho",
+    "normalizedWord": "orgulho",
+    "category": "Sentimento"
+  },
+  {
+    "word": "paciência",
+    "normalizedWord": "paciencia",
+    "category": "Sentimento"
+  },
+  {
+    "word": "paixão",
+    "normalizedWord": "paixao",
+    "category": "Sentimento"
+  },
+  {
+    "word": "pânico",
+    "normalizedWord": "panico",
+    "category": "Sentimento"
+  },
+  {
+    "word": "prazer",
+    "normalizedWord": "prazer",
+    "category": "Sentimento"
+  },
+  {
+    "word": "saudade",
+    "normalizedWord": "saudade",
+    "category": "Sentimento"
+  },
+  {
+    "word": "surpresa",
+    "normalizedWord": "surpresa",
+    "category": "Sentimento"
+  },
+  {
+    "word": "ternura",
+    "normalizedWord": "ternura",
+    "category": "Sentimento"
+  },
+  {
+    "word": "tristeza",
+    "normalizedWord": "tristeza",
+    "category": "Sentimento"
+  },
+  {
+    "word": "vergonha",
+    "normalizedWord": "vergonha",
+    "category": "Sentimento"
+  },
+  {
+    "word": "tranquilidade",
+    "normalizedWord": "tranquilidade",
+    "category": "Sentimento"
+  },
+  {
+    "word": "abraçar",
+    "normalizedWord": "abracar",
+    "category": "Verbo"
+  },
+  {
+    "word": "agradecer",
+    "normalizedWord": "agradecer",
+    "category": "Verbo"
+  },
+  {
+    "word": "amanhecer",
+    "normalizedWord": "amanhecer",
+    "category": "Verbo"
+  },
+  {
+    "word": "aprender",
+    "normalizedWord": "aprender",
+    "category": "Verbo"
+  },
+  {
+    "word": "arrumar",
+    "normalizedWord": "arrumar",
+    "category": "Verbo"
+  },
+  {
+    "word": "assobiar",
+    "normalizedWord": "assobiar",
+    "category": "Verbo"
+  },
+  {
+    "word": "atravessar",
+    "normalizedWord": "atravessar",
+    "category": "Verbo"
+  },
+  {
+    "word": "brincar",
+    "normalizedWord": "brincar",
+    "category": "Verbo"
+  },
+  {
+    "word": "caminhar",
+    "normalizedWord": "caminhar",
+    "category": "Verbo"
+  },
+  {
+    "word": "cantar",
+    "normalizedWord": "cantar",
+    "category": "Verbo"
+  },
+  {
+    "word": "conversar",
+    "normalizedWord": "conversar",
+    "category": "Verbo"
+  },
+  {
+    "word": "cozinhar",
+    "normalizedWord": "cozinhar",
+    "category": "Verbo"
+  },
+  {
+    "word": "dançar",
+    "normalizedWord": "dancar",
+    "category": "Verbo"
+  },
+  {
+    "word": "desenhar",
+    "normalizedWord": "desenhar",
+    "category": "Verbo"
+  },
+  {
+    "word": "descansar",
+    "normalizedWord": "descansar",
+    "category": "Verbo"
+  },
+  {
+    "word": "dirigir",
+    "normalizedWord": "dirigir",
+    "category": "Verbo"
+  },
+  {
+    "word": "escrever",
+    "normalizedWord": "escrever",
+    "category": "Verbo"
+  },
+  {
+    "word": "estudar",
+    "normalizedWord": "estudar",
+    "category": "Verbo"
+  },
+  {
+    "word": "festejar",
+    "normalizedWord": "festejar",
+    "category": "Verbo"
+  },
+  {
+    "word": "filosofar",
+    "normalizedWord": "filosofar",
+    "category": "Verbo"
+  },
+  {
+    "word": "fotografar",
+    "normalizedWord": "fotografar",
+    "category": "Verbo"
+  },
+  {
+    "word": "gargalhar",
+    "normalizedWord": "gargalhar",
+    "category": "Verbo"
+  },
+  {
+    "word": "imaginar",
+    "normalizedWord": "imaginar",
+    "category": "Verbo"
+  },
+  {
+    "word": "inventar",
+    "normalizedWord": "inventar",
+    "category": "Verbo"
+  },
+  {
+    "word": "jogar",
+    "normalizedWord": "jogar",
+    "category": "Verbo"
+  },
+  {
+    "word": "lavar",
+    "normalizedWord": "lavar",
+    "category": "Verbo"
+  },
+  {
+    "word": "limpar",
+    "normalizedWord": "limpar",
+    "category": "Verbo"
+  },
+  {
+    "word": "mergulhar",
+    "normalizedWord": "mergulhar",
+    "category": "Verbo"
+  },
+  {
+    "word": "negociar",
+    "normalizedWord": "negociar",
+    "category": "Verbo"
+  },
+  {
+    "word": "nadar",
+    "normalizedWord": "nadar",
+    "category": "Verbo"
+  },
+  {
+    "word": "observar",
+    "normalizedWord": "observar",
+    "category": "Verbo"
+  },
+  {
+    "word": "planejar",
+    "normalizedWord": "planejar",
+    "category": "Verbo"
+  },
+  {
+    "word": "pintar",
+    "normalizedWord": "pintar",
+    "category": "Verbo"
+  },
+  {
+    "word": "plantar",
+    "normalizedWord": "plantar",
+    "category": "Verbo"
+  },
+  {
+    "word": "procurar",
+    "normalizedWord": "procurar",
+    "category": "Verbo"
+  },
+  {
+    "word": "respirar",
+    "normalizedWord": "respirar",
+    "category": "Verbo"
+  },
+  {
+    "word": "sorrir",
+    "normalizedWord": "sorrir",
+    "category": "Verbo"
+  },
+  {
+    "word": "trabalhar",
+    "normalizedWord": "trabalhar",
+    "category": "Verbo"
+  },
+  {
+    "word": "viajar",
+    "normalizedWord": "viajar",
+    "category": "Verbo"
+  },
+  {
+    "word": "sonhar",
+    "normalizedWord": "sonhar",
+    "category": "Verbo"
+  },
+  {
+    "word": "amável",
+    "normalizedWord": "amavel",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "animado",
+    "normalizedWord": "animado",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "ansioso",
+    "normalizedWord": "ansioso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "alegre",
+    "normalizedWord": "alegre",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "apressado",
+    "normalizedWord": "apressado",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "atento",
+    "normalizedWord": "atento",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "brilhante",
+    "normalizedWord": "brilhante",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "calmo",
+    "normalizedWord": "calmo",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "carinhoso",
+    "normalizedWord": "carinhoso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "cansado",
+    "normalizedWord": "cansado",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "caprichoso",
+    "normalizedWord": "caprichoso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "ciumento",
+    "normalizedWord": "ciumento",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "curioso",
+    "normalizedWord": "curioso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "delicado",
+    "normalizedWord": "delicado",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "divertido",
+    "normalizedWord": "divertido",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "elegante",
+    "normalizedWord": "elegante",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "esperto",
+    "normalizedWord": "esperto",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "famoso",
+    "normalizedWord": "famoso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "feliz",
+    "normalizedWord": "feliz",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "gentil",
+    "normalizedWord": "gentil",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "honesto",
+    "normalizedWord": "honesto",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "humilde",
+    "normalizedWord": "humilde",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "impaciente",
+    "normalizedWord": "impaciente",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "inteligente",
+    "normalizedWord": "inteligente",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "generoso",
+    "normalizedWord": "generoso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "medroso",
+    "normalizedWord": "medroso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "misterioso",
+    "normalizedWord": "misterioso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "moderno",
+    "normalizedWord": "moderno",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "orgulhoso",
+    "normalizedWord": "orgulhoso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "paciente",
+    "normalizedWord": "paciente",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "preguiçoso",
+    "normalizedWord": "preguicoso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "radiante",
+    "normalizedWord": "radiante",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "silencioso",
+    "normalizedWord": "silencioso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "simpático",
+    "normalizedWord": "simpatico",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "sincero",
+    "normalizedWord": "sincero",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "talentoso",
+    "normalizedWord": "talentoso",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "tranquilo",
+    "normalizedWord": "tranquilo",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "transparente",
+    "normalizedWord": "transparente",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "valente",
+    "normalizedWord": "valente",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "veloz",
+    "normalizedWord": "veloz",
+    "category": "Adjetivo"
+  },
+  {
+    "word": "avalanche",
+    "normalizedWord": "avalanche",
+    "category": "Natureza"
+  },
+  {
+    "word": "bosque",
+    "normalizedWord": "bosque",
+    "category": "Natureza"
+  },
+  {
+    "word": "cascata",
+    "normalizedWord": "cascata",
+    "category": "Natureza"
+  },
+  {
+    "word": "cerrado",
+    "normalizedWord": "cerrado",
+    "category": "Natureza"
+  },
+  {
+    "word": "ciclone",
+    "normalizedWord": "ciclone",
+    "category": "Natureza"
+  },
+  {
+    "word": "clima",
+    "normalizedWord": "clima",
+    "category": "Natureza"
+  },
+  {
+    "word": "cometa",
+    "normalizedWord": "cometa",
+    "category": "Natureza"
+  },
+  {
+    "word": "constelação",
+    "normalizedWord": "constelacao",
+    "category": "Natureza"
+  },
+  {
+    "word": "cristal",
+    "normalizedWord": "cristal",
+    "category": "Natureza"
+  },
+  {
+    "word": "eclipse",
+    "normalizedWord": "eclipse",
+    "category": "Natureza"
+  },
+  {
+    "word": "enchente",
+    "normalizedWord": "enchente",
+    "category": "Natureza"
+  },
+  {
+    "word": "furacão",
+    "normalizedWord": "furacao",
+    "category": "Natureza"
+  },
+  {
+    "word": "geleira",
+    "normalizedWord": "geleira",
+    "category": "Natureza"
+  },
+  {
+    "word": "granizo",
+    "normalizedWord": "granizo",
+    "category": "Natureza"
+  },
+  {
+    "word": "lagoa",
+    "normalizedWord": "lagoa",
+    "category": "Natureza"
+  },
+  {
+    "word": "manguezal",
+    "normalizedWord": "manguezal",
+    "category": "Natureza"
+  },
+  {
+    "word": "neblina",
+    "normalizedWord": "neblina",
+    "category": "Natureza"
+  },
+  {
+    "word": "oceano",
+    "normalizedWord": "oceano",
+    "category": "Natureza"
+  },
+  {
+    "word": "orvalho",
+    "normalizedWord": "orvalho",
+    "category": "Natureza"
+  },
+  {
+    "word": "planície",
+    "normalizedWord": "planicie",
+    "category": "Natureza"
+  },
+  {
+    "word": "precipício",
+    "normalizedWord": "precipicio",
+    "category": "Natureza"
+  },
+  {
+    "word": "riacho",
+    "normalizedWord": "riacho",
+    "category": "Natureza"
+  },
+  {
+    "word": "rocha",
+    "normalizedWord": "rocha",
+    "category": "Natureza"
+  },
+  {
+    "word": "savana",
+    "normalizedWord": "savana",
+    "category": "Natureza"
+  },
+  {
+    "word": "tempestade",
+    "normalizedWord": "tempestade",
+    "category": "Natureza"
+  },
+  {
+    "word": "tornado",
+    "normalizedWord": "tornado",
+    "category": "Natureza"
+  },
+  {
+    "word": "tsunami",
+    "normalizedWord": "tsunami",
+    "category": "Natureza"
+  },
+  {
+    "word": "vale",
+    "normalizedWord": "vale",
+    "category": "Natureza"
+  },
+  {
+    "word": "terremoto",
+    "normalizedWord": "terremoto",
+    "category": "Natureza"
+  },
+  {
+    "word": "nevasca",
+    "normalizedWord": "nevasca",
+    "category": "Natureza"
+  },
+  {
+    "word": "nascente",
+    "normalizedWord": "nascente",
+    "category": "Natureza"
+  },
+  {
+    "word": "atmosfera",
+    "normalizedWord": "atmosfera",
+    "category": "Natureza"
+  },
+  {
+    "word": "biosfera",
+    "normalizedWord": "biosfera",
+    "category": "Natureza"
+  },
+  {
+    "word": "cratera",
+    "normalizedWord": "cratera",
+    "category": "Natureza"
+  },
+  {
+    "word": "geada",
+    "normalizedWord": "geada",
+    "category": "Natureza"
+  },
+  {
+    "word": "nevoeiro",
+    "normalizedWord": "nevoeiro",
+    "category": "Natureza"
+  },
+  {
+    "word": "monção",
+    "normalizedWord": "moncao",
+    "category": "Natureza"
+  },
+  {
+    "word": "maré",
+    "normalizedWord": "mare",
+    "category": "Natureza"
+  },
+  {
+    "word": "duna",
+    "normalizedWord": "duna",
+    "category": "Natureza"
+  },
+  {
+    "word": "brejo",
+    "normalizedWord": "brejo",
+    "category": "Natureza"
+  },
+  {
+    "word": "cordilheira",
+    "normalizedWord": "cordilheira",
+    "category": "Natureza"
+  },
+  {
+    "word": "vegetação",
+    "normalizedWord": "vegetacao",
+    "category": "Natureza"
+  },
+  {
+    "word": "algoritmo",
+    "normalizedWord": "algoritmo",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "aplicativo",
+    "normalizedWord": "aplicativo",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "arquivo",
+    "normalizedWord": "arquivo",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "bluetooth",
+    "normalizedWord": "bluetooth",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "cache",
+    "normalizedWord": "cache",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "captcha",
+    "normalizedWord": "captcha",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "chip",
+    "normalizedWord": "chip",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "circuito",
+    "normalizedWord": "circuito",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "clique",
+    "normalizedWord": "clique",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "código",
+    "normalizedWord": "codigo",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "conexão",
+    "normalizedWord": "conexao",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "digital",
+    "normalizedWord": "digital",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "domínio",
+    "normalizedWord": "dominio",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "email",
+    "normalizedWord": "email",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "escâner",
+    "normalizedWord": "escaner",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "firewall",
+    "normalizedWord": "firewall",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "hardware",
+    "normalizedWord": "hardware",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "internet",
+    "normalizedWord": "internet",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "interface",
+    "normalizedWord": "interface",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "memória",
+    "normalizedWord": "memoria",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "mensagem",
+    "normalizedWord": "mensagem",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "microchip",
+    "normalizedWord": "microchip",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "navegador",
+    "normalizedWord": "navegador",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "online",
+    "normalizedWord": "online",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "programa",
+    "normalizedWord": "programa",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "robótica",
+    "normalizedWord": "robotica",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "roteador",
+    "normalizedWord": "roteador",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "satélite",
+    "normalizedWord": "satelite",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "senha",
+    "normalizedWord": "senha",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "sistema",
+    "normalizedWord": "sistema",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "software",
+    "normalizedWord": "software",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "servidor",
+    "normalizedWord": "servidor",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "compilador",
+    "normalizedWord": "compilador",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "criptografia",
+    "normalizedWord": "criptografia",
+    "category": "Tecnologia"
+  },
+  {
+    "word": "acorde",
+    "normalizedWord": "acorde",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "acordeão",
+    "normalizedWord": "acordeao",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "agogô",
+    "normalizedWord": "agogo",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "baião",
+    "normalizedWord": "baiao",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "bandolim",
+    "normalizedWord": "bandolim",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "blues",
+    "normalizedWord": "blues",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "bossa",
+    "normalizedWord": "bossa",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "clarinete",
+    "normalizedWord": "clarinete",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "contrabaixo",
+    "normalizedWord": "contrabaixo",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "cuíca",
+    "normalizedWord": "cuica",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "forró",
+    "normalizedWord": "forro",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "frevo",
+    "normalizedWord": "frevo",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "harmonia",
+    "normalizedWord": "harmonia",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "jazz",
+    "normalizedWord": "jazz",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "maracatu",
+    "normalizedWord": "maracatu",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "melodia",
+    "normalizedWord": "melodia",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "órgão",
+    "normalizedWord": "orgao",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "pagode",
+    "normalizedWord": "pagode",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "partitura",
+    "normalizedWord": "partitura",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "percussão",
+    "normalizedWord": "percussao",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "reggae",
+    "normalizedWord": "reggae",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "ritmo",
+    "normalizedWord": "ritmo",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "samba",
+    "normalizedWord": "samba",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "sertanejo",
+    "normalizedWord": "sertanejo",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "sinfonia",
+    "normalizedWord": "sinfonia",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "ukulele",
+    "normalizedWord": "ukulele",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "viola",
+    "normalizedWord": "viola",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "violoncelo",
+    "normalizedWord": "violoncelo",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "xilofone",
+    "normalizedWord": "xilofone",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "valsa",
+    "normalizedWord": "valsa",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "ópera",
+    "normalizedWord": "opera",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "canto",
+    "normalizedWord": "canto",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "carimbó",
+    "normalizedWord": "carimbo",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "choro",
+    "normalizedWord": "choro",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "tamborim",
+    "normalizedWord": "tamborim",
+    "category": "Música ou Instrumento"
+  },
+  {
+    "word": "boca",
+    "normalizedWord": "boca",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "olho",
+    "normalizedWord": "olho",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "braço",
+    "normalizedWord": "braco",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "perna",
+    "normalizedWord": "perna",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "dedo",
+    "normalizedWord": "dedo",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "orelha",
+    "normalizedWord": "orelha",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "testa",
+    "normalizedWord": "testa",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "pulso",
+    "normalizedWord": "pulso",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "unha",
+    "normalizedWord": "unha",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "calcanhar",
+    "normalizedWord": "calcanhar",
+    "category": "Corpo Humano"
+  },
+  {
+    "word": "cílio",
+    "normalizedWord": "cilio",
+    "category": "Corpo Humano"
+  }
+]

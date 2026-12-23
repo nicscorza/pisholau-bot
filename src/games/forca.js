@@ -4,7 +4,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WORDS } from './forcaWords.js'; // ou mantenha o array direto no arquivo se preferir!
 import { log, errMsg } from '../core/logger.js';
 import { formatMention } from '../core/utils.js';
 import {
@@ -13,7 +12,11 @@ import {
 } from './shared/inactivity.js';
 import { recordSoloGame } from './shared/tips.js';
 
-const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/forca');
+const GAME_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ASSETS_DIR = path.resolve(GAME_DIR, '../../assets/forca');
+const WORDS = JSON.parse(
+  fs.readFileSync(path.resolve(GAME_DIR, '../../data/forca-palavras.json'), 'utf8'),
+);
 const imageCache = new Map(); // nome (sem extensão) -> Buffer
 
 /** Lê a imagem do disco só na 1ª vez; depois devolve o Buffer em cache. */

@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createDatabase } from '../src/db/database.js';
-import { termoWords } from '../src/games/termoWords.js';
+
+const require = createRequire(import.meta.url);
+const termoRespostas = require('../data/termo-respostas.json');
 
 process.env.GARTIC_TIME_SCALE = '0.001';
 process.env.BANDEIRA_TIME_SCALE = '0.001';
@@ -130,10 +133,7 @@ test('vitórias em Forca e Termo concedem 10 moedas e 10 XP', async () => {
 
     const termo = createSession('termo');
     await termoGame.start(ctx, termo);
-    const answer = termoWords.find((word) => /^[a-z]{5}$/.test(
-      word.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
-    ));
-    await termoGame.onMessage({ ...ctx, text: answer }, termo);
+    await termoGame.onMessage({ ...ctx, text: termoRespostas[0] }, termo);
     assertRewards(db, 'termo', 20);
     assert.match(sent.at(-1).text, /🪙 \+10 moedas · ✨ \+10 XP/);
     termo.end();
