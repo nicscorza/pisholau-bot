@@ -114,6 +114,11 @@ Consulte `!ajuda` no chat para ver as instruções atualizadas.
 
 Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. No primeiro atendimento durante a execução atual do bot, ela se apresenta e explica rapidamente os minigames disponíveis; depois, responde normalmente sem repetir a apresentação.
 
+## Interações automáticas
+
+- `data/frases-diarias.json` contém uma lista de frases; o bot envia uma frase aleatória por dia aos grupos dos quais participa, em horário aleatório, sem repetir até percorrer a lista. O ciclo e os grupos já atendidos ficam em `data/frases-diarias-state.json`.
+- `data/auto-respostas.json` contém regras com `gatilhos`, `respostas` e `cooldownMinutos`. As respostas são acionadas por trechos de texto sem diferenciar maiúsculas/minúsculas e não são enviadas durante partidas ativas.
+
 ## Pré-requisitos
 
 - Node.js 20 ou superior e npm.

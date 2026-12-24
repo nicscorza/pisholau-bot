@@ -1,0 +1,7 @@
+[
+  {
+    "gatilhos": ["grupo mole", "mole"],
+    "respostas": ["sabe outra coisa que ta mole? kk"],
+    "cooldownMinutos": 10
+  }
+]

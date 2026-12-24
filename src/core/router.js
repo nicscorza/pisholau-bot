@@ -22,6 +22,7 @@ import { OWNER_JID } from '../config.js';
 import { hasVipAccess } from '../db/database.js';
 import { createSticker, renameSticker } from '../utils/sticker.js';
 import { generateReply } from '../services/ai.js';
+import { createAutoResponder } from '../services/autoResponses.js';
 import {
   claimPrivateIntroduction,
   completePrivateIntroduction,
@@ -80,7 +81,9 @@ export function createRouter({
   prefix = '!',
   cooldownMs = 2000,
   pendingAiMentionsPath = PENDING_AI_MENTIONS_PATH,
+  autoResponsesPath,
 }) {
+  const autoResponder = createAutoResponder({ configPath: autoResponsesPath });
   const byType = new Map(games.map((g) => [g.type, g]));
   const normalizeGameKey = (value) =>
     String(value ?? '')
@@ -1523,9 +1526,18 @@ export function createRouter({
       rememberChatMessage(ctx.groupJid, sender, text);
 
       // Mensagem comum: se há partida ativa, é um possível palpite.
+      const gameWasActive = ctx.isGroup && gameManager.has(ctx.groupJid);
       const session = gameManager.get(ctx.groupJid, ctx.senderJid);
       if (session && (session.mode !== 'solo' || session.ownerId === ctx.senderJid)) {
         await byType.get(session.type)?.onMessage?.(ctx, session);
+      }
+
+      if (ctx.isGroup && !ctx.fromMe && !gameWasActive) {
+        const reply = await autoResponder.getReply(ctx.groupJid, text);
+        if (reply) {
+          await ctx.transport.sendText(ctx.groupJid, reply);
+          return;
+        }
       }
 
       if (

@@ -7,6 +7,7 @@ import { createRouter } from './core/router.js';
 import { connectToWhatsApp } from './core/connection.js';
 import { games } from './games/index.js';
 import { createResilience } from './core/resilience.js';
+import { createDailyPhraseScheduler } from './services/dailyPhrases.js';
 
 process.on('unhandledRejection', (err) => {
   console.error('[unhandledRejection]', err?.stack || err?.message || err);
@@ -46,11 +47,18 @@ const connection = await connectToWhatsApp({
   onIdentity: db.linkIdentity,
 });
 
+const dailyPhrases = createDailyPhraseScheduler({
+  getActiveGroups: connection.getActiveGroups,
+  sendText: connection.sendText,
+});
+dailyPhrases.start();
+
 resilience.watch(connection.checkAlive);
 
 function shutdown(signal) {
   log.info(`${signal} recebido, encerrando...`);
   resilience.stop();
+  dailyPhrases.stop();
   gameManager.endAll(); // cancela todos os timers
   connection.stop();
   db.close();

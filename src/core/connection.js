@@ -697,6 +697,11 @@ export async function connectToWhatsApp({
   await start();
 
   return {
+    async getActiveGroups() {
+      const groups = await getSock().groupFetchAllParticipating();
+      return Object.keys(groups);
+    },
+    sendText: transport.sendText,
     stop() {
       stopped = true;
       resolveConnectionWaiters(false);
