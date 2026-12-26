@@ -77,7 +77,7 @@ test('Forca respeita coopMode, aceita palpites de todos e bloqueia inícios indi
     await send(session.state.word);
     assert.equal(gameManager.getCooperative(GROUP), null);
     assert.equal(db.getProfile(GROUP, PLAYER).coins, 10);
-    assert.equal(db.getProfile(GROUP, PLAYER).xp, 10);
+    assert.equal(db.getProfile(GROUP, PLAYER).xp, 1); // 1 XP pela mensagem fora de comando; jogo não dá XP
     assert.match(sent.at(-1).message, /Bia\* acertou a palavra inteira/);
   } finally {
     gameManager.endAll();

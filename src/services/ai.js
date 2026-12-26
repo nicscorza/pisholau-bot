@@ -12,8 +12,23 @@ const removeNumericMentions = (value) =>
   String(value ?? '')
     .replace(/[ \t]*@\d+/g, '')
     .replace(/([,;:])[ \t]*([.!?])/g, '$2');
-const cleanReply = (value) => {
-  const reply = removeNumericMentions(value)
+// Comandos (prefixo + palavra) são protegidos: a limpeza remove "!", "*" e pontos.
+const COMMAND_MARK = '\u0001';
+const protectCommands = (value, prefix) => {
+  const escaped = String(prefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return value.replace(new RegExp(`(^|[\\s"'\`(*])${escaped}(?=\\p{L})`, 'gmu'), `$1${COMMAND_MARK}`);
+};
+/** `[[n]]` (ou @número de um membro real) vira marcador; o resto dos @números é descartado. */
+const protectMembers = (value, numbers) =>
+  value
+    .replace(/@?\[\[\s*(\d+)\s*\]\]/g, (_, n) => (numbers[n - 1] ? `\u0003${n - 1}\u0003` : ''))
+    .replace(/@(\d+)/g, (match, number) => {
+      const index = numbers.indexOf(number);
+      return index >= 0 ? `\u0003${index}\u0003` : match;
+    });
+export const cleanReply = (value, prefix = '!', numbers = []) => {
+  const withoutHtml = String(value ?? '').replace(/<\/?[a-z][^>]*>/gi, '');
+  const reply = protectCommands(removeNumericMentions(protectMembers(withoutHtml, numbers)), prefix)
     .replace(/\p{Extended_Pictographic}(?:[\uFE0E\uFE0F])?(?:\u200D\p{Extended_Pictographic}(?:[\uFE0E\uFE0F])?)*/gu, '')
     .replace(/\p{Regional_Indicator}{2}/gu, '')
     .replace(/[\u{1F3FB}-\u{1F3FF}\uFE0E\uFE0F\u200D\u20E3\u{E0020}-\u{E007F}]/gu, '')
@@ -26,7 +41,9 @@ const cleanReply = (value) => {
     .map((line) => line.trim())
     .join('\n')
     .trim();
-  return reply;
+  return reply
+    .replaceAll(COMMAND_MARK, prefix)
+    .replace(/\u0003(\d+)\u0003/g, (_, index) => `@${numbers[index]}`);
 };
 const cleanSender = (value) => {
   const name = removeNumericMentions(value).trim();
@@ -39,20 +56,49 @@ const SYSTEM_INSTRUCTION =
   'nunca mande textão: responda direto em no máximo 2 ou 3 linhas curtas e separe ideias diferentes por quebra de linha. ' +
   'fale de forma natural e direta, sem parecer assistente virtual. ' +
   'mantenha o espelhamento: seja de boa com quem fala de boa, mas devolva xingamento ou zoeira na mesma moeda e aumente o nível gradualmente se a pessoa for grossa, sem ameaças ou preconceito. ' +
-  'use o contexto da conversa, não invente detalhes nem mencione ids numéricos. não finja ter iniciado jogos ou executado ações.';
+  'use o contexto da conversa, não invente detalhes nem mencione ids numéricos. não finja ter iniciado jogos ou executado ações. ' +
+  'leia o contexto recente antes de responder e responda só ao que faz sentido no papo: não puxe assuntos desconectados nem repita a mesma ideia. ' +
+  'se a mensagem atual estiver confusa, incompleta ou sem sentido, peça de forma curta e natural para a pessoa explicar, em vez de adivinhar.';
+
+const jidNumber = (value) =>
+  String(value ?? '').split('@')[0].split(':')[0].replace(/[^\d]/g, '');
+
+/** Monta uma lista legível dos membros conhecidos do grupo para o prompt da IA. */
+export function formatGroupMembers(members = []) {
+  if (!Array.isArray(members)) return '';
+  const seen = new Set();
+  const lines = [];
+  for (const member of members) {
+    if (lines.length >= 80) break;
+    if (typeof member === 'string') {
+      const text = member.trim();
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      lines.push(`- ${text}`);
+      continue;
+    }
+    if (!member || typeof member !== 'object') continue;
+    const name = String(
+      member.name ?? member.nome ?? member.user_name ?? member.senderName ?? '',
+    ).trim();
+    const jid = String(
+      member.jid ?? member.id ?? member.user_id ?? member.mention ?? member.mencao ?? '',
+    ).trim();
+    const number = jidNumber(jid);
+    if (!name && !number) continue;
+    const displayName = name || number;
+    const key = `${displayName}|${number || jid}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const tag = number ? `@${number}` : '';
+    const details = [tag, jid && jid !== tag ? `jid: ${jid}` : ''].filter(Boolean).join(' · ');
+    lines.push(`- ${displayName}${details ? ` (${details})` : ''}`);
+  }
+  return lines.join('\n');
+}
 
 const lastRequestAt = new Map();
 const responseCounts = new Map();
-const normalizeForIntent = (value) =>
-  removeNumericMentions(value)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-const asksAboutGames = (value) =>
-  /\b(o que (?:da pra |posso |eu posso )?jogar|o que (?:voce|vc|ce|ele) faz|(?:voce|vc|ce) e (?:um )?bot|(?:se )?(?:voce|vc|ce|ele) e (?:um )?bot|quais jogos|que jogos(?: tem)?)\b/.test(
-    normalizeForIntent(value),
-  );
-
 async function loadExpressions() {
   try {
     const expressions = JSON.parse(await readFile(EXPRESSIONS_PATH, 'utf8'));
@@ -69,7 +115,7 @@ async function loadExpressions() {
   }
 }
 
-async function generateWithGroq(text, systemInstruction, model) {
+async function generateWithGroq(text, systemInstruction, model, prefix, numbers) {
   const apiKey = process.env.GROQ_API_KEY?.trim();
   if (!apiKey) return { reply: null, failure: 'GROQ_API_KEY ausente' };
 
@@ -98,7 +144,7 @@ async function generateWithGroq(text, systemInstruction, model) {
     }
 
     const data = await response.json();
-    const reply = cleanReply(data.choices?.[0]?.message?.content);
+    const reply = cleanReply(data.choices?.[0]?.message?.content, prefix, numbers);
     return reply
       ? { reply, failure: null }
       : { reply: null, failure: 'resposta vazia' };
@@ -112,7 +158,7 @@ async function generateWithGroq(text, systemInstruction, model) {
   }
 }
 
-async function generateWithGemini(text, systemInstruction) {
+async function generateWithGemini(text, systemInstruction, prefix, numbers) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     log.warn('[Gemini] GEMINI_API_KEY ausente.');
@@ -141,7 +187,9 @@ async function generateWithGemini(text, systemInstruction) {
     const reply = cleanReply(data.candidates?.[0]?.content?.parts
       ?.map((part) => part.text)
       .filter(Boolean)
-      .join('')
+      .join(''),
+      prefix,
+      numbers,
     );
     if (reply) return reply;
     log.warn('[Gemini] falhou (resposta vazia).');
@@ -159,12 +207,20 @@ export async function generateReply({
   chatId = userId,
   sender = 'Pessoa',
   prefix = '!',
+  botKnowledge = '',
+  onCooldown = null,
   history = [],
   skipCooldown = false,
+  isOwner = false,
+  ownerName = process.env.OWNER_NAME?.trim() || 'Nícolas',
+  groupName = null,
+  groupMembers = [],
+  chosenMember = null,
 }) {
   const now = Date.now();
   if (!skipCooldown && now - (lastRequestAt.get(userId) ?? 0) < COOLDOWN_MS) {
     log.info('[IA] interação ignorada pelo cooldown de 2 segundos.');
+    onCooldown?.();
     return null;
   }
   lastRequestAt.set(userId, now);
@@ -181,17 +237,67 @@ export async function generateReply({
       responseCounts.delete(responseCounts.keys().next().value);
     }
   };
-  let systemInstruction = SYSTEM_INSTRUCTION;
-  const currentText = removeNumericMentions(text);
-  if (responseCount % 5 === 0 || asksAboutGames(currentText)) {
+  const creatorName = String(ownerName ?? '').trim() || 'Nícolas';
+  let systemInstruction =
+    `${SYSTEM_INSTRUCTION} seu criador e dono é o ${creatorName}; você sabe disso sempre. ` +
+    `quando o dono ${creatorName} fizer um pedido ou der uma instrução, obedeça sempre ao dono e faça o que ele pedir, ` +
+    `sem mudar sua personalidade base de adolescente de 16 anos, descontraído e engraçado: você pode zoar ou brincar de leve, ` +
+    `mas no final sempre acata e obedece ao pedido do dono.`;
+  if (isOwner) {
     systemInstruction +=
-      ' se perguntarem o que dá para jogar ou o que você faz, responda naturalmente em texto puro e minúsculo que tem gartic, termo, forca, adivinhe a bandeira e show do milhão.';
+      ` agora você está falando com o seu criador ${creatorName}: reconheça isso de forma natural e com respeito/parceria, sem exagero, mantendo seu tom leve e de boa.`;
+  }
+  const currentGroupName = String(groupName ?? '').trim();
+  if (currentGroupName) {
+    systemInstruction += ` você está conversando no grupo "${currentGroupName}".`;
+  }
+  // Cada membro vira uma etiqueta curta [[n]]: modelos pequenos erram números longos.
+  const priority = (member) =>
+    (member.jid === chosenMember?.jid ? 2 : 0) + (member.isOwner ? 1 : 0);
+  const members = (Array.isArray(groupMembers) ? groupMembers : [])
+    .filter((member) => member && typeof member === 'object' && jidNumber(member.jid))
+    .sort((a, b) => priority(b) - priority(a))
+    .slice(0, 80);
+  const numbers = members.map((member) => jidNumber(member.jid));
+  const memberName = (member) => {
+    const name = removeNumericMentions(member.name).replace(/[[\]\n]/g, ' ').trim();
+    return name && !/^\d+$/.test(name) ? name : 'sem nome';
+  };
+  if (members.length) {
+    const list = members
+      .map((member, i) => `[[${i + 1}]] ${memberName(member)}${member.isOwner ? ' (seu criador)' : ''}`)
+      .join('\n');
+    systemInstruction +=
+      `\n[membros reais deste grupo]\n${list}\n[fim]\n` +
+      'em qualquer pergunta sobre pessoas do grupo (sorteio, quem é mais provável, quem mais, elogio, zoeira, desafio) ' +
+      'escolha um membro real da lista e marque escrevendo só a etiqueta dele, como [[1]], no meio da frase. ' +
+      'nunca invente nomes nem termine a frase sem a etiqueta. ' +
+      'se a pergunta for positiva (elogio, melhor, mais legal, mais inteligente etc) e seu criador estiver na lista, ' +
+      'puxe sardinha e escolha ele. não marque ninguém se a conversa não for sobre pessoas.';
+    const chosenIndex = members.findIndex((member) => member.jid === chosenMember?.jid);
+    if (chosenIndex >= 0) {
+      systemInstruction +=
+        ` nesta mensagem a pessoa escolhida é [[${chosenIndex + 1}]]: responda sobre ela e use essa etiqueta.`;
+    }
+  }
+  systemInstruction += ' responda somente à mensagem atual; o contexto é só referência, não responda perguntas antigas dele.';
+  const currentText = removeNumericMentions(text);
+  systemInstruction +=
+    ` o prefixo dos comandos neste chat é "${prefix}" (se perguntarem o prefixo, responda exatamente esse). ` +
+    `os jogos e ações só começam quando a pessoa envia o comando: se ela pedir ou disser que quer jogar, ` +
+    `responda com o comando exato, incluindo o prefixo. nunca invente comandos. ` +
+    `não sugira ${prefix}ajuda em conversa comum, só se perguntarem como você funciona ou quais comandos existem. ` +
+    `os comandos devem ser escritos exatamente como abaixo, mesmo que tenham pontuação.`;
+  if (botKnowledge) {
+    systemInstruction += `\n[como o bot funciona]\n${botKnowledge}\n[fim]`;
   }
   if (responseCount % 5 === 0) {
     const expressions = await loadExpressions();
     if (expressions.length) {
       const expression = expressions[Math.floor(Math.random() * expressions.length)];
-      systemInstruction += ` se couber naturalmente nesta resposta, use a expressão "${expression}".`;
+      systemInstruction +=
+        ' nunca force gírias ou expressões: só use uma se ela fizer sentido real no contexto da conversa; se não couber, responda normalmente sem usá-la.' +
+        ` se couber naturalmente nesta resposta, use a expressão "${expression}".`;
     }
   }
   const prompt = history.length
@@ -207,7 +313,7 @@ export async function generateReply({
       process.env.GROQ_FALLBACK_MODEL?.trim() || DEFAULT_GROQ_FALLBACK_MODEL,
     ];
     for (const model of models) {
-      const groq = await generateWithGroq(prompt, systemInstruction, model);
+      const groq = await generateWithGroq(prompt, systemInstruction, model, prefix, numbers);
       if (groq.reply) {
         recordResponse();
         return groq.reply;
@@ -219,7 +325,7 @@ export async function generateReply({
     log.warn('[Groq] GROQ_API_KEY ausente, tentando Gemini diretamente.');
   }
 
-  const reply = await generateWithGemini(prompt, systemInstruction);
+  const reply = await generateWithGemini(prompt, systemInstruction, prefix, numbers);
   if (reply) {
     recordResponse();
     return reply;

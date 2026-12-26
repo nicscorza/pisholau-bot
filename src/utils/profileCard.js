@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { registerFont } from '@napi-rs/canvas/node-canvas.js';
 import { shopItems } from '../data/shopItems.js';
+import { createCardTextSanitizer } from './cardText.js';
+import { getXpProgress } from './xpProgress.js';
 
 const ASSETS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets');
 const TEMPLATE_PATH = path.join(ASSETS_DIR, 'profile-template.png');
@@ -25,6 +27,13 @@ const FALLBACK_FONTS = [
   ['NotoColorEmoji.ttf', 'Noto Color Emoji'],
   ['NotoSans-Regular.ttf', 'Noto Sans'],
   ['NotoSerifTibetan-Regular.ttf', 'Noto Serif Tibetan'],
+  // Nomes usados pelo Fedora (fontes variáveis) e cobertura extra.
+  ['NotoSans[wght].ttf', 'Noto Sans'],
+  ['NotoSansSymbols[wght].ttf', 'Noto Sans Symbols'],
+  ['NotoSansMath-Regular.ttf', 'Noto Sans Math'],
+  ['NotoSansCJK-Regular.ttc', 'Noto Sans CJK'],
+  ['NotoSansCJK-VF.ttc', 'Noto Sans CJK'],
+  ['Symbola.ttf', 'Symbola'],
 ];
 const installedFontPaths = new Map();
 if (existsSync(SYSTEM_FONTS_DIR)) {
@@ -57,8 +66,12 @@ const FONT_FAMILY = [
   '"Noto Color Emoji"',
   '"Noto Sans"',
   '"Noto Serif Tibetan"',
+  '"Noto Sans Math"',
+  '"Noto Sans CJK"',
+  '"Symbola"',
   'sans-serif',
 ].join(', ');
+const sanitizeCardText = createCardTextSanitizer(FONT_FAMILY);
 const graphemeSegmenter = new Intl.Segmenter('pt-BR', { granularity: 'grapheme' });
 
 export const CARD_THEMES = {
@@ -373,7 +386,7 @@ export async function generateProfileCard({
   );
   const selectedTheme = CARD_THEMES[selectedThemeId] ?? CARD_THEMES.padrao;
   const textColor = getTextColor(selectedTheme);
-  const displayName = String(name ?? 'Jogador');
+  const displayName = sanitizeCardText(name ?? 'Jogador') || 'Jogador';
   const displayTitle = String(title ?? '');
   const photo = LAYOUT.photo;
 
@@ -407,7 +420,7 @@ export async function generateProfileCard({
   ctx.fillText('Sobre Mim', 40, 426);
   ctx.fillStyle = textColor;
   ctx.font = `500 18px ${FONT_FAMILY}`;
-  const displayBio = String(bio || 'Este perfil ainda não tem uma bio.');
+  const displayBio = sanitizeCardText(bio || 'Este perfil ainda não tem uma bio.') || '—';
   const bioLines = wrapText(ctx, displayBio, 820, 2);
   bioLines.forEach((line, index) => ctx.fillText(line, 40, 454 + index * 21));
 
@@ -432,9 +445,145 @@ export async function generateProfileCard({
   ctx.fillStyle = textColor;
   ctx.font = `600 14px ${FONT_FAMILY}`;
   ctx.textBaseline = 'middle';
-  ctx.fillText(`${xp ?? 0} XP`, x + 14, y + height / 2);
+  ctx.fillText(`${getXpProgress(xp).label} XP`, x + 14, y + height / 2);
   ctx.textAlign = 'right';
   ctx.fillText(`${percent}%`, x + width - 14, y + height / 2);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  return canvas.toBuffer('image/png');
+}
+
+/**
+ * Card enviado quando o usuário sobe de nível.
+ * Reutiliza o mesmo tema, background e moldura equipados no perfil.
+ */
+export async function generateLevelUpCard({
+  name,
+  avatarBufferOrUrl,
+  level,
+  xp,
+  xpPercent,
+  xpToNextLevel,
+  backgroundPath,
+  backgroundId,
+  framePath,
+  frameId,
+  themeId,
+  theme,
+}) {
+  const canvas = createCanvas(LAYOUT.width, LAYOUT.height);
+  const ctx = canvas.getContext('2d');
+  const backgroundItem = shopItems.find((item) => item.id === backgroundId && item.type === 'bg');
+  const frameItem = shopItems.find((item) => item.id === frameId && item.type === 'frame');
+  const background = await loadOptionalLayer(
+    BACKGROUNDS_DIR,
+    backgroundPath ?? (backgroundItem ? path.join(BACKGROUNDS_DIR, backgroundItem.file) : null),
+    backgroundItem ? null : backgroundId,
+  );
+  const frame = await loadOptionalLayer(
+    FRAMES_DIR,
+    framePath ?? (frameItem ? path.join(FRAMES_DIR, frameItem.file) : null),
+    frameItem ? null : frameId,
+  );
+  const fallbackBackground = background ?? await loadOptionalLayer(BACKGROUNDS_DIR, null, 'default');
+  const template = await loadTemplate();
+  const selectedThemeId = [themeId, theme].find(
+    (id) => typeof id === 'string' && Object.hasOwn(CARD_THEMES, id),
+  );
+  const selectedTheme = CARD_THEMES[selectedThemeId] ?? CARD_THEMES.padrao;
+  const textColor = getTextColor(selectedTheme);
+  const displayName = sanitizeCardText(name ?? 'Jogador') || 'Jogador';
+  const displayLevel = Number.isFinite(Number(level)) ? Math.max(1, Math.trunc(Number(level))) : 1;
+  const displayXp = Number.isFinite(Number(xp)) ? Math.max(0, Math.trunc(Number(xp))) : 0;
+  const percent = Math.max(0, Math.min(100, Number(xpPercent) || 0));
+  const photo = LAYOUT.photo;
+
+  if (fallbackBackground) drawCover(ctx, fallbackBackground, 0, photo.y, LAYOUT.width, photo.height);
+  else if (template) drawCover(ctx, template, 0, photo.y, LAYOUT.width, photo.height);
+  else {
+    ctx.fillStyle = '#202533';
+    ctx.fillRect(0, photo.y, LAYOUT.width, photo.height);
+  }
+
+  ctx.fillStyle = selectedTheme.primary;
+  ctx.fillRect(0, 0, LAYOUT.width, LAYOUT.headerHeight);
+  ctx.fillStyle = textColor;
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `700 26px ${FONT_FAMILY}`;
+  ctx.fillText('✨ SUBIU DE NÍVEL', 44, 54);
+  fitText(ctx, displayName, 760, 38, 20);
+  ctx.fillText(displayName, 44, 102);
+
+  const avatar = { x: LAYOUT.width / 2, y: 268, radius: 96 };
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(avatar.x, avatar.y, avatar.radius + 7, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fill();
+  ctx.restore();
+  const loadedAvatar = await loadAvatar(avatarBufferOrUrl);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(avatar.x, avatar.y, avatar.radius, 0, Math.PI * 2);
+  ctx.clip();
+  const avatarSize = avatar.radius * 2;
+  const avatarScale = Math.max(avatarSize / loadedAvatar.width, avatarSize / loadedAvatar.height);
+  const drawWidth = loadedAvatar.width * avatarScale;
+  const drawHeight = loadedAvatar.height * avatarScale;
+  ctx.drawImage(
+    loadedAvatar,
+    avatar.x - drawWidth / 2,
+    avatar.y - drawHeight / 2,
+    drawWidth,
+    drawHeight,
+  );
+  ctx.restore();
+  ctx.strokeStyle = selectedTheme.secondary;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(avatar.x, avatar.y, avatar.radius + 2, 0, Math.PI * 2);
+  ctx.stroke();
+  if (frame) {
+    ctx.drawImage(
+      frame,
+      avatar.x - avatar.radius - 8,
+      avatar.y - avatar.radius - 8,
+      (avatar.radius + 8) * 2,
+      (avatar.radius + 8) * 2,
+    );
+  }
+
+  ctx.fillStyle = selectedTheme.primary;
+  ctx.fillRect(0, LAYOUT.footer.y, LAYOUT.width, LAYOUT.footer.height);
+  ctx.fillStyle = selectedTheme.secondary;
+  ctx.fillRect(0, LAYOUT.footer.y, LAYOUT.width, 4);
+
+  ctx.fillStyle = textColor;
+  ctx.font = `800 34px ${FONT_FAMILY}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(`Nível ${displayLevel}`, LAYOUT.width / 2, 442);
+  ctx.font = `600 18px ${FONT_FAMILY}`;
+  const xpLabel = `${getXpProgress(displayXp).label} XP`;
+  const progressLabel = xpToNextLevel
+    ? `${xpLabel} · faltam ${Math.max(0, Math.trunc(Number(xpToNextLevel)))} XP para o próximo nível`
+    : xpLabel;
+  ctx.fillText(progressLabel, LAYOUT.width / 2, 469);
+
+  const bar = { x: 90, y: 485, width: 720, height: 20 };
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+  ctx.beginPath();
+  ctx.roundRect(bar.x, bar.y, bar.width, bar.height, bar.height / 2);
+  ctx.fill();
+  if (percent > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(bar.x, bar.y, bar.width, bar.height, bar.height / 2);
+    ctx.clip();
+    ctx.fillStyle = selectedTheme.secondary;
+    ctx.fillRect(bar.x, bar.y, (bar.width * percent) / 100, bar.height);
+    ctx.restore();
+  }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 

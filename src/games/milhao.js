@@ -145,7 +145,7 @@ async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
 
   if (reason === 'win') {
     try {
-      await ctx.db?.addWin(ctx.groupJid, 'milhao', state.startedBy, state.starterName, { coins: 0, xp: 10 });
+      await ctx.db?.addWin(ctx.groupJid, 'milhao', state.startedBy, state.starterName, { coins: 0, xp: 0 });
     } catch (e) {
       log.error(`[${ctx.groupJid}] falha ao salvar vitória do milhao: ${errMsg(e)}`);
     }
@@ -155,7 +155,7 @@ async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
     if (reason === 'stop') {
       await say(ctx, state, `🛑 Você decidiu parar!\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}`, quoteCtx);
     } else if (reason === 'win') {
-      await say(ctx, state, `🏆 *VOCÊ ACABOU DE GANHAR O MILHÃO!*\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}\n\n🪙 +10 moedas · ✨ +10 XP`, quoteCtx);
+      await say(ctx, state, `🏆 *VOCÊ ACABOU DE GANHAR O MILHÃO!*\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}\n\n🪙 +10 moedas`, quoteCtx);
     } else {
       await say(ctx,
         state,

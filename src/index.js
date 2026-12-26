@@ -6,8 +6,10 @@ import { GameManager } from './core/gameManager.js';
 import { createRouter } from './core/router.js';
 import { connectToWhatsApp } from './core/connection.js';
 import { games } from './games/index.js';
+import { createPiscaBridge } from './core/bridge.js';
 import { createResilience } from './core/resilience.js';
 import { createDailyPhraseScheduler } from './services/dailyPhrases.js';
+import { createScheduledMessageScheduler } from './services/scheduledMessages.js';
 
 process.on('unhandledRejection', (err) => {
   console.error('[unhandledRejection]', err?.stack || err?.message || err);
@@ -21,6 +23,7 @@ const router = createRouter({
   db,
   prefix: config.prefix,
   cooldownMs: config.commandCooldownMs,
+  logGroupId: config.announceGroupId,
 });
 
 const resilience = createResilience({
@@ -29,6 +32,8 @@ const resilience = createResilience({
   handle: router.handle,
   getPrefix: (jid) => db.getGroupPrefix(jid) ?? config.prefix,
 });
+
+const piscaBridge = createPiscaBridge();
 
 log.info(`Pisholau iniciando — jogos: ${games.map((g) => g.name).join(', ')}`);
 
@@ -45,20 +50,38 @@ const connection = await connectToWhatsApp({
   onConnectionOpen: router.reprocessPendingAiMentions,
   onSynced: resilience.synced,
   onIdentity: db.linkIdentity,
+  bridge: piscaBridge,
 });
+piscaBridge.start(connection);
+
+const getEnabledGroups = async () => (await connection.getActiveGroups())
+  .filter((jid) => db.getGroupSettings(jid).bot_enabled);
 
 const dailyPhrases = createDailyPhraseScheduler({
-  getActiveGroups: connection.getActiveGroups,
+  getActiveGroups: getEnabledGroups,
   sendText: connection.sendText,
+  time: config.dailyPhraseTime,
+  timeZone: config.dailyPhraseTimeZone,
+  shouldSendToGroup: (jid) => Boolean(db.getGroupSettings(jid).bot_enabled),
 });
 dailyPhrases.start();
+
+const scheduledMessages = createScheduledMessageScheduler({
+  getActiveGroups: connection.getActiveGroups,
+  sendText: connection.sendText,
+  sendImage: connection.sendImage,
+  shouldSendToGroup: (jid) => Boolean(db.getGroupSettings(jid).bot_enabled),
+});
+scheduledMessages.start();
 
 resilience.watch(connection.checkAlive);
 
 function shutdown(signal) {
   log.info(`${signal} recebido, encerrando...`);
   resilience.stop();
+  piscaBridge.stop();
   dailyPhrases.stop();
+  scheduledMessages.stop();
   gameManager.endAll(); // cancela todos os timers
   connection.stop();
   db.close();

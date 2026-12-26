@@ -13,21 +13,50 @@ export function formatMention(jid, text, label = '') {
 
 export const plural = (n, singular, pluralForm) => (n === 1 ? singular : pluralForm);
 
-const XP_PER_LEVEL = 50;
 const PROGRESS_BAR_BLOCKS = 10;
+
+/** XP necessário para concluir um nível (progressão fica mais difícil a partir do nível 3). */
+export function getXpRequiredForLevel(level) {
+  if (!Number.isSafeInteger(level) || level < 1) {
+    throw new RangeError('Nível deve ser um inteiro positivo');
+  }
+  if (level === 1) return 100;
+  if (level === 2) return 500;
+  if (level === 3) return 1_000;
+  return 1_000 + (level - 3) * 500;
+}
+
+const xpToReachLevel = (level) => {
+  if (level <= 1) return 0;
+  if (level === 2) return 100;
+  if (level === 3) return 600;
+  const n = level - 4;
+  return 1_600 + 1_500 * n + 250 * n * (n - 1);
+};
 
 /** Converte XP acumulado em nível e progresso dentro do nível atual. */
 export function getLevelProgress(xp) {
   if (!Number.isSafeInteger(xp) || xp < 0) {
     throw new RangeError('XP deve ser um inteiro não negativo');
   }
-  const currentLevelXp = xp % XP_PER_LEVEL;
-  const progressPercent = Math.floor((currentLevelXp / XP_PER_LEVEL) * 100);
+  let low = 1;
+  let high = 1;
+  while (xpToReachLevel(high + 1) <= xp) high *= 2;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (xpToReachLevel(middle) <= xp) low = middle;
+    else high = middle - 1;
+  }
+  const level = low;
+  const levelStartXp = xpToReachLevel(level);
+  const nextLevelXp = getXpRequiredForLevel(level);
+  const currentLevelXp = xp - levelStartXp;
+  const progressPercent = Math.floor((currentLevelXp / nextLevelXp) * 100);
   const filledBlocks = Math.floor((progressPercent / 100) * PROGRESS_BAR_BLOCKS);
   return {
-    level: Math.floor(xp / XP_PER_LEVEL) + 1,
+    level,
     currentLevelXp,
-    nextLevelXp: XP_PER_LEVEL,
+    nextLevelXp,
     progressPercent,
     progressBar: `${'▰'.repeat(filledBlocks)}${'▱'.repeat(PROGRESS_BAR_BLOCKS - filledBlocks)}`,
   };
@@ -57,6 +86,17 @@ export function formatRanking(rows, title = '🏆 *Ranking do grupo*', labels = 
       return `${pos} ${name} — ${r.wins} ${plural(r.wins, 'acerto', 'acertos')} · 🪙 ${r.coins} ${plural(r.coins, 'moeda', 'moedas')}`;
     }
     return `${pos} ${name} — ${r.wins} ${plural(r.wins, labels[0], labels[1])}`;
+  });
+  return `${title}\n\n${lines.join('\n')}`;
+}
+
+/** Formata o ranking de XP por mensagens. */
+export function formatXpRanking(rows, title = '🏆 *Ranking de XP do grupo*') {
+  if (!rows.length) return `${title}\n\nAinda não há XP acumulado.`;
+  const lines = rows.map((row, index) => {
+    const pos = MEDALS[index] ?? `${index + 1}º`;
+    const name = row.user_name || jidToNumber(row.user_id);
+    return `${pos} ${name} — ${row.xp} XP`;
   });
   return `${title}\n\n${lines.join('\n')}`;
 }

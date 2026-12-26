@@ -233,8 +233,10 @@ test('modo cooperativo, jogos individuais e IA persistem entre inicializações 
       allow_individual: 0,
       coop_admin_only: 1,
       coop_enabled: 1,
+      xp_enabled: 1,
       games_enabled: 0,
       ai_enabled: 0,
+      bot_enabled: 1,
     });
     assert.equal(db.getGroupSettings(`${GROUP}-outro`).games_enabled, 1);
   } finally {

@@ -219,7 +219,7 @@ async function processGuess(ctx, session, raw) {
         state.over = true;
         clearInactivityTimers(session, state);
         try {
-          await ctx.db?.addWin(ctx.groupJid, 'termo', ctx.senderJid, ctx.senderName, { coins: 10, xp: 10 });
+          await ctx.db?.addWin(ctx.groupJid, 'termo', ctx.senderJid, ctx.senderName, { coins: 10, xp: 0 });
         } catch (e) {
           log.error(`[${ctx.groupJid}] falha ao salvar vitória do termo: ${errMsg(e)}`);
         }
@@ -230,7 +230,7 @@ async function processGuess(ctx, session, raw) {
             session,
             render(state, '🎉 *ACERTOU!*') +
               `\n\n🏆 A palavra era *${secretName}*\n` +
-              `🪙 +10 moedas · ✨ +10 XP (${tries}/${MAX_TRIES}).`,
+              `🪙 +10 moedas (${tries}/${MAX_TRIES}).`,
           );
         } finally {
           await recordSoloGame(ctx, session, 'termo');

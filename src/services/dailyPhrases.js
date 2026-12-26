@@ -2,14 +2,29 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { errMsg, log } from '../core/logger.js';
+import {
+  DEFAULT_TIME_ZONE,
+  dateKeyInTimeZone,
+  nextDailyTimestamp,
+  parseDailyTime,
+  todayScheduledTimestamp,
+} from '../utils/time.js';
 
 const DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data');
 const PHRASES_PATH = path.join(DATA_DIR, 'frases-diarias.json');
 const STATE_PATH = path.join(DATA_DIR, 'frases-diarias-state.json');
-const DAY_MS = 24 * 60 * 60 * 1_000;
-const emptyState = () => ({ date: null, phrase: null, usedPhrases: [], sentGroups: [] });
-const dateKey = (date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const emptyState = () => ({ date: null, groups: {} });
+const emptyGroupState = () => ({ lastSentDate: null, lastPhrase: null, usedPhrases: [] });
+const normalizeGroupState = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return emptyGroupState();
+  return {
+    lastSentDate: typeof value.lastSentDate === 'string' ? value.lastSentDate : null,
+    lastPhrase: typeof value.lastPhrase === 'string' ? value.lastPhrase : null,
+    usedPhrases: Array.isArray(value.usedPhrases)
+      ? value.usedPhrases.filter((phrase) => typeof phrase === 'string')
+      : [],
+  };
+};
 
 export function createDailyPhraseScheduler({
   getActiveGroups,
@@ -18,11 +33,19 @@ export function createDailyPhraseScheduler({
   statePath = STATE_PATH,
   now = () => new Date(),
   random = Math.random,
+  time = '09:00',
+  timeZone = DEFAULT_TIME_ZONE,
+  shouldSendToGroup = null,
 } = {}) {
   let state = null;
   let running = null;
   let timer = null;
   let stopped = false;
+  const dailyTime = parseDailyTime(time).text;
+  const currentDate = () => {
+    const value = now();
+    return value instanceof Date ? value : new Date(value);
+  };
 
   async function loadPhrases() {
     try {
@@ -41,12 +64,31 @@ export function createDailyPhraseScheduler({
     if (state) return state;
     try {
       const saved = JSON.parse(await readFile(statePath, 'utf8'));
+      const savedGroups = saved && typeof saved === 'object' && !Array.isArray(saved) &&
+        saved.groups && typeof saved.groups === 'object' && !Array.isArray(saved.groups)
+        ? saved.groups
+        : null;
+      const legacyGroups = {};
+      if (!savedGroups && saved && typeof saved === 'object' && Array.isArray(saved.sentGroups)) {
+        const legacyUsed = Array.isArray(saved.usedPhrases)
+          ? saved.usedPhrases.filter((phrase) => typeof phrase === 'string')
+          : [];
+        for (const jid of saved.sentGroups) {
+          if (typeof jid !== 'string' || !jid) continue;
+          legacyGroups[jid] = {
+            lastSentDate: typeof saved.date === 'string' ? saved.date : null,
+            lastPhrase: typeof saved.phrase === 'string' ? saved.phrase : null,
+            usedPhrases: [...legacyUsed],
+          };
+        }
+      }
       state = {
-        ...emptyState(),
-        ...(saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}),
+        date: typeof saved?.date === 'string' ? saved.date : null,
+        groups: Object.fromEntries(
+          Object.entries(savedGroups ?? legacyGroups).map(([jid, value]) =>
+            [jid, normalizeGroupState(value)]),
+        ),
       };
-      if (!Array.isArray(state.usedPhrases)) state.usedPhrases = [];
-      if (!Array.isArray(state.sentGroups)) state.sentGroups = [];
     } catch (error) {
       if (error.code !== 'ENOENT') {
         log.warn(`[Frases diárias] não foi possível ler o estado (${errMsg(error)}); iniciando novo ciclo.`);
@@ -67,53 +109,60 @@ export function createDailyPhraseScheduler({
     if (running) return running;
     running = (async () => {
       const phrases = await loadPhrases();
-      if (!phrases.length) return;
+      if (!phrases.length) return null;
 
-      const today = dateKey(now());
+      const today = dateKeyInTimeZone(currentDate(), timeZone);
       await loadState();
-      if (state.date !== today || !phrases.includes(state.phrase)) {
-        let history = state.usedPhrases.filter((phrase) => phrases.includes(phrase));
+
+      let groups;
+      try {
+        groups = await getActiveGroups();
+      } catch (error) {
+        log.error(`[Frases diárias] falha ao listar grupos ativos: ${errMsg(error)}`);
+        return null;
+      }
+
+      let lastPhrase = null;
+      for (const groupJid of new Set(groups ?? [])) {
+        if (typeof groupJid !== 'string' || !groupJid) continue;
+        if (typeof shouldSendToGroup === 'function' && !(await shouldSendToGroup(groupJid))) continue;
+
+        const current = normalizeGroupState(state.groups[groupJid]);
+        if (current.lastSentDate === today) continue;
+
+        let history = current.usedPhrases.filter((phrase) => phrases.includes(phrase));
         if (history.length >= phrases.length) history = [];
         const available = phrases.filter((phrase) => !history.includes(phrase));
         const phrase = available[Math.min(
           available.length - 1,
           Math.floor(random() * available.length),
         )];
-        state = {
-          date: today,
-          phrase,
-          usedPhrases: [...history, phrase],
-          sentGroups: [],
-        };
-        await saveState();
-      }
 
-      const groups = await getActiveGroups();
-      for (const groupJid of new Set(groups)) {
-        if (state.sentGroups.includes(groupJid)) continue;
         try {
-          const sent = await sendText(groupJid, state.phrase);
+          const sent = await sendText(groupJid, phrase);
           if (sent === false) {
             log.warn(`[${groupJid}] frase diária não enviada.`);
             continue;
           }
-          state.sentGroups.push(groupJid);
+          state.groups[groupJid] = {
+            lastSentDate: today,
+            lastPhrase: phrase,
+            usedPhrases: [...history, phrase],
+          };
+          state.date = today;
           await saveState();
+          lastPhrase = phrase;
         } catch (error) {
           log.error(`[${groupJid}] falha ao enviar frase diária: ${errMsg(error)}`);
         }
       }
-      return state.phrase;
+      return lastPhrase;
     })();
     try {
       return await running;
     } finally {
       running = null;
     }
-  }
-
-  function randomDelay() {
-    return Math.max(0, Math.min(0.999_999, random())) * DAY_MS;
   }
 
   function schedule(delay) {
@@ -124,18 +173,22 @@ export function createDailyPhraseScheduler({
         .catch((error) => log.error(`falha no agendador de frases diárias: ${errMsg(error)}`))
         .finally(() => {
           if (stopped) return;
-          const nextMidnight = new Date(now());
-          nextMidnight.setHours(24, 0, 0, 0);
-          schedule(nextMidnight.getTime() - now().getTime() + randomDelay());
+          const currentMs = currentDate().getTime();
+          const next = nextDailyTimestamp(currentMs, dailyTime, timeZone);
+          schedule(next - currentMs);
         });
-    }, delay);
+    }, Math.max(0, delay));
     timer.unref?.();
   }
 
   return {
     start() {
       if (timer || stopped) return;
-      schedule(randomDelay());
+      const currentMs = currentDate().getTime();
+      const todayAt = todayScheduledTimestamp(currentMs, dailyTime, timeZone);
+      // Se o bot iniciar depois do horário e ainda não enviou hoje, recupera o envio do dia;
+      // o estado por grupo evita duplicar em reinícios.
+      schedule(currentMs >= todayAt ? 0 : todayAt - currentMs);
     },
     stop() {
       stopped = true;

@@ -29,11 +29,13 @@ Os comandos começam com `!` por padrão. A variável `PREFIX` no `.env` define 
 
 As configurações de jogos e da IA são independentes por grupo e podem ser alteradas somente por admins:
 
-- `!config` — mostra o prefixo e o estado dos jogos e da IA.
+- `!config` — mostra o prefixo e o estado dos jogos, do XP por mensagem e da IA.
 - `!jogos on` / `!jogos off` — libera ou bloqueia cooperativos e individuais de uma vez. Depois, cada categoria pode ser alterada independentemente.
 - `!individuais on` / `!individuais off` — permite ou bloqueia o início de novas partidas individuais de Termo e Show do Milhão. Partidas em andamento não são afetadas.
 - `!coop on` / `!coop admin` / `!coop off` — libera Forca, Gartic e Bandeiras para todos, restringe o início a admins ou bloqueia o início para todos, respectivamente. `!coop todos` continua aceito como alias de `!coop on`.
-- `!ia on` / `!ia off` — ativa ou bloqueia respostas da IA quando o bot é mencionado no grupo.
+- `!xp on` / `!xp off` — ativa ou desativa o XP por mensagem no grupo (ligado por padrão).
+- `!ia on` / `!ia off` — ativa ou bloqueia respostas da IA quando o bot é mencionado no grupo. A IA conhece o nome e os membros do grupo e, quando perguntam quem ela mais ama ou mais odeia, menciona uma pessoa real do grupo em tom de brincadeira; ela também sempre obedece ao dono do bot sem perder a personalidade.
+- `!bot on` / `!bot off` (aliases `!ativar` / `!desativar`) — liga ou desliga o bot completamente neste grupo (somente admins ou dono).
 
 Diferentes jogadores podem manter partidas individuais simultâneas no mesmo grupo; cada jogador pode ter apenas uma partida individual ativa por vez. Uma partida cooperativa impede o início de novas partidas individuais até terminar.
 
@@ -43,6 +45,9 @@ Diferentes jogadores podem manter partidas individuais simultâneas no mesmo gru
 - `!ajuda` — mostra os comandos e as instruções dos jogos. `!help` e `!menu` também funcionam.
 - `!ranking` — mostra o top 10 de cada jogo com registros.
 - `!ranking [jogo]` — mostra o top 10 de um jogo, por exemplo `!ranking termo` ou `!ranking bandeira`.
+- `!ranking geral` / `!ranking [jogo] geral` — mostra o ranking geral entre todos os grupos.
+- `!ranking xp` — mostra o ranking de XP por mensagens do grupo; `!ranking xp geral` soma o XP de todos os grupos.
+- `!xp` / `!xp on` / `!xp off` — consulta ou altera o XP por mensagem no grupo (admins).
 - `!perfil` — mostra seu nível, XP, moedas e estatísticas por jogo; `!perfil @pessoa` consulta o perfil de alguém. `!profile` também funciona.
 - `!bio <texto|limpar>` — define ou apaga a bio exibida no card de perfil (até 60 caracteres).
 - `!vip` — consulta os benefícios VIP e informa se seu acesso está ativo.
@@ -63,7 +68,7 @@ Diferentes jogadores podem manter partidas individuais simultâneas no mesmo gru
 - `!prefixo` — mostra o prefixo atual do grupo e como alterá-lo; `!prefixo <novo>` altera o prefixo (somente administradores).
 - `!parar` — encerra a partida; em individuais, pode ser usado por quem iniciou ou por um admin; nas cooperativas, somente admins.
 
-Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`) e `milhao`. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira.
+Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`), `milhao` e `xp`; use `geral` no final para consultar todos os grupos. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira, e o ranking de Gartic mostra o grupo com o maior recorde entre grupos.
 
 ### Moderação e administração de grupo
 
@@ -78,7 +83,7 @@ Os comandos de moderação abaixo podem ser usados por administradores do grupo 
 - `!todos [mensagem]` (`!marcar`) — envia um aviso mencionando os membros do grupo.
 - `!regras` — mostra as regras salvas para o grupo.
 - `!setregras <texto>` — define ou substitui as regras daquele grupo.
-- `!jogos on/off`, `!coop on/admin/off`, `!individuais on/off` e `!ia on/off` — controles de jogos e IA descritos acima.
+- `!jogos on/off`, `!coop on/admin/off`, `!individuais on/off`, `!xp on/off` e `!ia on/off` — controles de jogos, XP e IA descritos acima.
 
 Advertências e regras ficam no SQLite e são separadas por grupo.
 
@@ -95,7 +100,7 @@ Advertências e regras ficam no SQLite e são separadas por grupo.
 - As figurinhas recebem metadados EXIF de pacote e autor com `node-webpmux`.
 - `!renomear` e `!rename` alteram esses metadados em uma figurinha respondida: `!renomear Pacote | Autor`.
 
-Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. A vitória na Forca concede `10 moedas` e `10 XP` a quem acertar a palavra; cada vitória em Termo ou Show do Milhão também concede `10 moedas` e `10 XP`, enquanto cada acerto em Gartic ou Bandeiras concede `1 moeda` e `1 XP`. Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. A cada `50 XP`, o jogador sobe um nível; `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual.
+Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Os jogos concedem apenas moedas: vitória na Forca e em Termo dão `10 moedas`, cada vitória no Show do Milhão dá moedas por dificuldade e cada acerto em Gartic ou Bandeiras dá `1 moeda`. O XP agora vem das mensagens: cada mensagem enviada no grupo rende `1 XP`, com cooldown de `7 segundos` por usuário e sem contar comandos nem mensagens do próprio bot (quando `!xp` está ativo no grupo). A progressão é `100 XP` para concluir o nível 1, `500 XP` no nível 2, `1.000 XP` no nível 3 e depois aumenta `500 XP` por nível. Ao subir de nível, o bot envia um card de level-up com o tema, o background e a foto do perfil (ou o avatar padrão). Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual, e as variantes `geral`/`geral xp` comparam todos os grupos. O ranking de Gartic também destaca o grupo com o maior recorde do jogo.
 
 Os cards de perfil exibem nível, progresso de XP, saldo, vitórias e bio. O tema `padrao` é gratuito; os outros temas custam `100 moedas` cada, incluindo `dark`, `branco`, opções pastéis e opções escuras. Usuários VIP podem equipar qualquer tema sem comprá-lo, além de usar um background personalizado com `!bgcustom`. `!temas`, `!ver <tema>` e `!tema <id>` listam, pré-visualizam e equipam os temas.
 
@@ -107,7 +112,7 @@ O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adici
 - No Termo, envie diretamente no chat uma palavra de cinco letras; mensagens com outro tamanho são ignoradas.
 - Na Forca, qualquer pessoa do grupo pode enviar letras e palpites para descobrir a palavra em conjunto. Uma palavra errada é ignorada e não reinicia o tempo de inatividade.
 - No Show do Milhão, `!cartas`, `!placas`, `!universitarios` e `!pular` são opções de jogo.
-- No Show do Milhão, quem usa `!parar` leva o que já garantiu, ou seja, o prêmio da última pergunta acertada (R$ 0 na primeira). Errar ou deixar o tempo acabar paga metade desse valor, e R$ 0 na pergunta do milhão. Os prêmios em R$ são apenas do jogo; só vencer rende moedas e XP.
+- No Show do Milhão, quem usa `!parar` leva o que já garantiu, ou seja, o prêmio da última pergunta acertada (R$ 0 na primeira). Errar ou deixar o tempo acabar paga metade desse valor, e R$ 0 na pergunta do milhão. Os prêmios em R$ são apenas do jogo; só vencer rende moedas.
 - Forca, Gartic e Bandeira aceitam palpites enviados como mensagens comuns. Nos jogos individuais, somente quem iniciou a partida pode enviar palpites ou tentativas.
 
 Consulte `!ajuda` no chat para ver as instruções atualizadas.
@@ -116,8 +121,35 @@ Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. N
 
 ## Interações automáticas
 
-- `data/frases-diarias.json` contém uma lista de frases; o bot envia uma frase aleatória por dia aos grupos dos quais participa, em horário aleatório, sem repetir até percorrer a lista. O ciclo e os grupos já atendidos ficam em `data/frases-diarias-state.json`.
+- No grupo, a IA também responde quando alguém escreve `pisholau` ou `bot` como palavra inteira (sem diferenciar maiúsculas/minúsculas), usando o contexto recente da conversa. Comandos com prefixo e partidas ativas não são interrompidos por esse gatilho.
+- A IA sempre sabe que o criador do Pisholau é o `OWNER_NAME` configurado no `.env`, e reconhece de forma natural quando quem está falando é o dono.
+- `data/frases-diarias.json` contém uma lista de frases; todo dia, no horário fixo de `DAILY_PHRASE_TIME` (fuso `America/Sao_Paulo` por padrão), o bot envia uma frase em cada grupo ativo. As frases são sorteadas por grupo sem repetir até esgotar a lista; então o ciclo daquele grupo recomeça. O estado por grupo fica em `data/frases-diarias-state.json`.
 - `data/auto-respostas.json` contém regras com `gatilhos`, `respostas` e `cooldownMinutos`. As respostas são acionadas por trechos de texto sem diferenciar maiúsculas/minúsculas e não são enviadas durante partidas ativas.
+
+### Mensagens programadas (broadcast)
+
+`data/mensagens-programadas.json` é uma lista JSON de mensagens agendadas para todos os grupos ativos (grupos com o bot desativado são ignorados). Cada item aceita `id` único, `data`/`hora` (fuso `America/Sao_Paulo`) ou `sendAt` em ISO, `texto`, `imagem` opcional (caminho local) e `enviada`. Depois do envio, o próprio arquivo é atualizado com `enviada: true` e `enviadaEm` para nunca reenviar após reiniciar.
+
+```json
+[
+  {
+    "id": "aviso-001",
+    "data": "2026-12-25",
+    "hora": "09:00",
+    "texto": "Feliz Natal, galera!",
+    "imagem": "assets/exemplo.png",
+    "enviada": false
+  },
+  {
+    "id": "aviso-002",
+    "sendAt": "2026-12-31T23:59:00-03:00",
+    "texto": "Bom ano novo, pessoal!",
+    "enviada": false
+  }
+]
+```
+
+Se `imagem` não for informada (ou estiver vazia), a mensagem é enviada só como texto. Com `imagem`, o texto vai como legenda da imagem.
 
 ## Pré-requisitos
 
@@ -149,7 +181,10 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | Variável | Descrição | Padrão |
 | --- | --- | --- |
 | `PREFIX` | Prefixo dos comandos. | `!` |
-| `OWNER_JID` | JID do dono do bot; controla comandos exclusivos do dono e tem acesso VIP. | *(vazio)* |
+| `OWNER_JID` | JID do dono do bot (PN ou LID); controla comandos exclusivos do dono e tem acesso VIP. | *(vazio)* |
+| `OWNER_NAME` | Nome do criador/dono do bot, usado nas respostas da IA. | `Nícolas` |
+| `DAILY_PHRASE_TIME` | Horário fixo diário das frases nos grupos (`HH:MM`). | `09:00` |
+| `DAILY_PHRASE_TIMEZONE` | Fuso horário usado pelo horário das frases diárias. | `America/Sao_Paulo` |
 | `DB_PATH` | Caminho do banco de dados SQLite. | `data/pisholau.db` |
 | `AUTH_DIR` | Pasta local onde o Baileys guarda a sessão do WhatsApp. | `auth_info` |
 | `BAILEYS_LOG_LEVEL` | Nível de log do Baileys: `silent`, `error`, `warn`, `info` ou `debug`. | `silent` |

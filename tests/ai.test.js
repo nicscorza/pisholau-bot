@@ -71,9 +71,15 @@ test('data/ai-expressoes.json carrega as expressões configuradas', async () => 
     'man',
     'mano',
     'gag de la gag',
+    'gag',
+    'to chocado',
     'aura',
-    'aura demais mano',
     'six seven',
+    'retardado',
+    'old',
+    'nada a ver',
+    'juro',
+    'vei',
   ]);
 });
 

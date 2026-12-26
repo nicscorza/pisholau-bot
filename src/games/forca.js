@@ -87,7 +87,7 @@ async function sendImage(ctx, ...args) {
 
 async function saveWin(ctx, name) {
   try {
-    await ctx.db?.addWin(ctx.groupJid, 'forca', ctx.senderJid, name, { coins: 10, xp: 10 });
+    await ctx.db?.addWin(ctx.groupJid, 'forca', ctx.senderJid, name, { coins: 10, xp: 0 });
   } catch (e) {
     log.error(`[${ctx.groupJid}] falha ao salvar vitória da forca: ${errMsg(e)}`);
   }
@@ -281,7 +281,7 @@ export const forcaGame = {
             if (isWordSolved(state.word, state.guessedLetters)) {
               state.over = true;
               clearInactivityTimers(session, state);
-              const caption = buildCaption(state, `🎉 *${name}* acertou a palavra *${state.word.toUpperCase()}*!\n🪙 +10 moedas · ✨ +10 XP`);
+              const caption = buildCaption(state, `🎉 *${name}* acertou a palavra *${state.word.toUpperCase()}*!\n🪙 +10 moedas`);
               await sendImage(
                 ctx,
                 getImage('win'),
@@ -349,7 +349,7 @@ export const forcaGame = {
           state.over = true;
           clearInactivityTimers(session, state);
           try {
-            const caption = buildCaption(state, `🎉 *${name}* acertou a palavra inteira: *${state.word.toUpperCase()}*!\n🪙 +10 moedas · ✨ +10 XP`);
+            const caption = buildCaption(state, `🎉 *${name}* acertou a palavra inteira: *${state.word.toUpperCase()}*!\n🪙 +10 moedas`);
             await sendImage(
               ctx,
               getImage('win'),

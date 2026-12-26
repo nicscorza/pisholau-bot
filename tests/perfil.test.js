@@ -44,7 +44,7 @@ test('perfil sem registros mostra valores zerados e incentivo para jogar', async
 
   assert.match(sent[0].message, /\*Ana\*/);
   assert.match(sent[0].message, /Nível 1 — Novato/);
-  assert.match(sent[0].message, /▱{10} 0% • 0\/50 XP/);
+  assert.match(sent[0].message, /▱{10} 0% • 0\/100 XP/);
   assert.match(sent[0].message, /🪙 Moedas: 0/);
   assert.match(sent[0].message, /Total de vitórias: 0/);
   assert.match(sent[0].message, /Ainda não há partidas registradas/);
@@ -124,8 +124,8 @@ test('perfil mostra nível, XP, moedas e recordes do grupo', async () => {
 
   await send('!perfil');
 
-  assert.match(sent[0].message, /Nível 2 — Novato/);
-  assert.match(sent[0].message, /▰▰▰▰▱▱▱▱▱▱ 40% • 20\/50 XP/);
+  assert.match(sent[0].message, /Nível 1 — Novato/);
+  assert.match(sent[0].message, /▰▰▰▰▰▰▰▱▱▱ 70% • 70\/100 XP/);
   assert.match(sent[0].message, /🪙 Moedas: 12/);
   assert.match(sent[0].message, /🎖️ \*Recordes do grupo\*\n· Gartic: 4 rodadas/);
   db.close();
@@ -159,7 +159,7 @@ test('perfil, economia, bio e loja são compartilhados entre grupos pelo usuári
     assert.equal(db.hasUserItem(groupB, OWNER, 'blue'), true);
     assert.equal(db.hasUserItem(groupB, OWNER, 'noite-neon'), false);
     assert.deepEqual(db.getInventory(groupB, OWNER), { hints: 1, skips: 0 });
-    assert.match(sent[3].message, /Nível 2 — Novato/);
+    assert.match(sent[3].message, /Nível 1 — Novato/);
     assert.match(sent[3].message, /🪙 Moedas: 70/);
     await send('!loja', [], groupB);
     assert.match(sent[4].message, /blue.*✅ Comprado/);

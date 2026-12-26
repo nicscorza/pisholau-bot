@@ -1,6 +1,6 @@
 // Adivinhe a Bandeira — MODO SOBREVIVÊNCIA (mesma mecânica do Gartic).
 // A partida só termina quando o tempo de uma rodada esgota sem acerto ou um admin usa !parar.
-// Recursos compartilhados pelo grupo: 3 dicas e 3 pulos. 1 moeda e 1 XP por acerto.
+// Recursos compartilhados pelo grupo: 3 dicas e 3 pulos. 1 moeda por acerto.
 //
 // Concorrência (tudo síncrono antes do primeiro `await`):
 //   • round.closed  -> trava da RODADA (acerto / pulo / timeout)
@@ -169,7 +169,7 @@ function sendRound(ctx, session, round) {
   const caption =
     `🚩 *BANDEIRA — Rodada ${round.id}* · 🔥 Sequência: *${m.solved}*\n` +
     `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
-    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda e ✨ 1 XP · digitem o nome do país no chat!`;
+    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda · digitem o nome do país no chat!`;
   if (round.buffer) return ctx.transport.sendImage(session.groupJid, round.buffer, caption);
   // Fallback: nenhum arquivo local pôde ser lido -> usa o emoji da bandeira.
   return say(ctx, `😕 Não consegui carregar a imagem, então vai em emoji:\n\n${emojiFlag(round.entry.code)}\n\n${caption}`);
@@ -311,7 +311,7 @@ async function onMessage(ctx, session) {
   const { number, name } = registerCorrect(m, ctx, coins);
 
   try {
-    await ctx.db?.addWin(ctx.groupJid, 'bandeira', ctx.senderJid, name, { coins, xp: coins });
+    await ctx.db?.addWin(ctx.groupJid, 'bandeira', ctx.senderJid, name, { coins, xp: 0 });
   } catch (e) {
     log.error(`[${ctx.groupJid}] falha ao salvar recompensas: ${errMsg(e)}`); // não impede o jogo
   }
@@ -321,7 +321,7 @@ async function onMessage(ctx, session) {
 
   await say(
     ctx,
-    `✅ @${number} acertou! Era *${answerOf(round.entry)}* ${emojiFlag(round.entry.code)}.\n🪙 +${coinLabel(coins)} · ✨ +${coins} XP`,
+    `✅ @${number} acertou! Era *${answerOf(round.entry)}* ${emojiFlag(round.entry.code)}.\n🪙 +${coinLabel(coins)}`,
     [ctx.senderJid],
   );
   if (session.ended) return;

@@ -7,19 +7,24 @@ test('getLevelProgress calcula nível, XP parcial, percentual e barra de dez blo
   assert.deepEqual(getLevelProgress(0), {
     level: 1,
     currentLevelXp: 0,
-    nextLevelXp: 50,
+    nextLevelXp: 100,
     progressPercent: 0,
     progressBar: '▱▱▱▱▱▱▱▱▱▱',
   });
   assert.deepEqual(getLevelProgress(20), {
     level: 1,
     currentLevelXp: 20,
-    nextLevelXp: 50,
-    progressPercent: 40,
-    progressBar: '▰▰▰▰▱▱▱▱▱▱',
+    nextLevelXp: 100,
+    progressPercent: 20,
+    progressBar: '▰▰▱▱▱▱▱▱▱▱',
   });
-  assert.equal(getLevelProgress(50).level, 2);
-  assert.equal(getLevelProgress(99).currentLevelXp, 49);
+  assert.equal(getLevelProgress(100).level, 2);
+  assert.equal(getLevelProgress(100).nextLevelXp, 500);
+  assert.equal(getLevelProgress(599).currentLevelXp, 499);
+  assert.equal(getLevelProgress(600).level, 3);
+  assert.equal(getLevelProgress(600).nextLevelXp, 1000);
+  assert.equal(getLevelProgress(1600).level, 4);
+  assert.equal(getLevelProgress(1600).nextLevelXp, 1500);
   assert.throws(() => getLevelProgress(-1), RangeError);
 });
 

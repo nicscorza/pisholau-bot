@@ -69,7 +69,7 @@ test('respostas corretas do Milhão pagam 1, 2, 3 ou 10 moedas conforme a dificu
       await milhaoGame.onMessage({ ...ctx, text: answer(session) }, session);
       assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).coins, expectedBalance);
     }
-    assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).xp, 10);
+    assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).xp, 0);
   } finally {
     globalThis.setTimeout = originalTimeout;
     session.end();

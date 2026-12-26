@@ -70,9 +70,24 @@ CREATE TABLE IF NOT EXISTS group_settings (
   allow_individual INTEGER NOT NULL DEFAULT 1,
   coop_admin_only INTEGER NOT NULL DEFAULT 0,
   coop_enabled INTEGER NOT NULL DEFAULT 1,
+  xp_enabled INTEGER NOT NULL DEFAULT 1,
   games_enabled INTEGER NOT NULL DEFAULT 1,
-  ai_enabled INTEGER NOT NULL DEFAULT 1
+  ai_enabled INTEGER NOT NULL DEFAULT 1,
+  bot_enabled INTEGER NOT NULL DEFAULT 1
 );
+
+CREATE TABLE IF NOT EXISTS group_message_xp (
+  group_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  user_name TEXT,
+  xp INTEGER NOT NULL DEFAULT 0,
+  messages INTEGER NOT NULL DEFAULT 0,
+  last_message_at TEXT,
+  updated_at TEXT,
+  PRIMARY KEY (group_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_group_message_xp_group ON group_message_xp (group_id, xp DESC);
+CREATE INDEX IF NOT EXISTS idx_group_message_xp_user ON group_message_xp (user_id);
 
 CREATE TABLE IF NOT EXISTS group_warnings (
   group_id TEXT NOT NULL,
@@ -250,7 +265,7 @@ export function createDatabase(dbPath) {
   if (!groupSettingsColumns.has('coop_admin_only')) {
     db.exec('ALTER TABLE group_settings ADD COLUMN coop_admin_only INTEGER NOT NULL DEFAULT 0');
   }
-  for (const column of ['coop_enabled', 'games_enabled', 'ai_enabled']) {
+  for (const column of ['xp_enabled', 'coop_enabled', 'games_enabled', 'ai_enabled', 'bot_enabled']) {
     if (!groupSettingsColumns.has(column)) {
       db.exec(`ALTER TABLE group_settings ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 1`);
     }
@@ -262,6 +277,19 @@ export function createDatabase(dbPath) {
     ON CONFLICT(group_id, game_id, user_id) DO UPDATE SET
       wins = wins + 1,
       user_name = COALESCE(excluded.user_name, user_name)
+  `);
+  const recordGroupMessageStmt = db.prepare(`
+    INSERT INTO group_message_xp (
+      group_id, user_id, user_name, xp, messages, last_message_at, updated_at
+    ) VALUES (
+      @groupId, @userId, @userName, @xp, 1, @now, @now
+    )
+    ON CONFLICT(group_id, user_id) DO UPDATE SET
+      xp = xp + excluded.xp,
+      messages = messages + 1,
+      user_name = COALESCE(excluded.user_name, group_message_xp.user_name),
+      last_message_at = excluded.last_message_at,
+      updated_at = excluded.updated_at
   `);
   const upsertProfile = db.prepare(`
     INSERT INTO user_profiles (user_jid, user_name)
@@ -278,6 +306,21 @@ export function createDatabase(dbPath) {
       coins = user_profiles.coins + excluded.coins,
       xp = user_profiles.xp + excluded.xp
   `);
+  const addGroupXpStmt = db.prepare(`
+    INSERT INTO group_message_xp (group_id, user_id, user_name, xp, updated_at)
+    VALUES (@groupId, @userId, @userName, @xp, @now)
+    ON CONFLICT(group_id, user_id) DO UPDATE SET
+      xp = xp + excluded.xp,
+      user_name = COALESCE(excluded.user_name, group_message_xp.user_name),
+      updated_at = excluded.updated_at
+  `);
+  const getGroupUserXpStmt = db.prepare(
+    'SELECT xp FROM group_message_xp WHERE group_id = ? AND user_id = ?',
+  );
+  // Mesma fonte do ranking de XP: soma do usuário em todos os grupos.
+  const getUserTotalXpStmt = db.prepare(
+    'SELECT COALESCE(SUM(xp), 0) AS xp FROM group_message_xp WHERE user_id = ?',
+  );
   function normalizeRewards(rewards = {}) {
     if (!rewards || typeof rewards !== 'object' || Array.isArray(rewards)) {
       throw new TypeError('rewards deve ser um objeto com moedas e XP');
@@ -308,6 +351,33 @@ export function createDatabase(dbPath) {
     FROM user_profiles
     WHERE user_jid = ?
   `);
+  const recordGroupMessage = db.transaction((groupId, userId, userName, xp, nowMs) => {
+    if (!Number.isSafeInteger(xp) || xp < 0) {
+      throw new RangeError('XP deve ser um inteiro não negativo');
+    }
+    if (!Number.isSafeInteger(nowMs)) {
+      throw new TypeError('o horário da mensagem deve ser um timestamp inteiro');
+    }
+    const now = new Date(nowMs).toISOString();
+    const previousXp = getUserTotalXpStmt.get(userId).xp;
+    recordGroupMessageStmt.run({
+      groupId,
+      userId,
+      userName: userName ?? null,
+      xp,
+      now,
+    });
+    if (xp > 0) {
+      upsertProfile.run({ userId, userName: userName ?? null });
+      addRewardsStmt.run({ userId, coins: 0, xp });
+    }
+    return {
+      previousXp,
+      totalXp: previousXp + xp,
+      xpAdded: xp,
+      groupXp: getGroupUserXpStmt.get(groupId, userId)?.xp ?? 0,
+    };
+  });
   const getCoinsStmt = db.prepare(
     'SELECT coins FROM user_profiles WHERE user_jid = ?',
   );
@@ -471,6 +541,57 @@ export function createDatabase(dbPath) {
     ORDER BY wins DESC, user_name ASC
     LIMIT ?
   `);
+  const globalGameRanking = db.prepare(`
+    SELECT user_id, MAX(user_name) AS user_name, SUM(wins) AS wins
+    FROM game_wins
+    WHERE game_id = ?
+    GROUP BY user_id
+    ORDER BY wins DESC, user_name ASC
+    LIMIT ?
+  `);
+  const globalAllGamesRanking = db.prepare(`
+    SELECT user_id, MAX(user_name) AS user_name, SUM(wins) AS wins
+    FROM game_wins
+    GROUP BY user_id
+    ORDER BY wins DESC, user_name ASC
+    LIMIT ?
+  `);
+  const groupXpRanking = db.prepare(`
+    SELECT user_id, MAX(user_name) AS user_name, SUM(xp) AS xp
+    FROM group_message_xp
+    WHERE group_id = ? AND xp > 0
+    GROUP BY user_id
+    ORDER BY xp DESC, user_name ASC
+    LIMIT ?
+  `);
+  const globalXpRanking = db.prepare(`
+    SELECT user_id, MAX(user_name) AS user_name, SUM(xp) AS xp
+    FROM group_message_xp
+    GROUP BY user_id
+    HAVING SUM(xp) > 0
+    ORDER BY xp DESC, user_name ASC
+    LIMIT ?
+  `);
+  const groupActivity = db.prepare(`
+    SELECT
+      user_id,
+      MAX(user_name) AS user_name,
+      SUM(xp) AS xp,
+      SUM(messages) AS messages,
+      MAX(last_message_at) AS last_message_at
+    FROM group_message_xp
+    WHERE group_id = ?
+    GROUP BY user_id
+    ORDER BY messages DESC, last_message_at DESC, xp DESC, user_name ASC
+    LIMIT ?
+  `);
+  const bestRecordGroup = db.prepare(`
+    SELECT group_id, best_rounds, updated_at
+    FROM game_records
+    WHERE game_id = ? AND best_rounds > 0
+    ORDER BY best_rounds DESC, updated_at ASC
+    LIMIT 1
+  `);
 
   const getRecordStmt = db.prepare(
     'SELECT best_rounds, updated_at FROM game_records WHERE group_id = ? AND game_id = ?',
@@ -483,21 +604,23 @@ export function createDatabase(dbPath) {
       best_rounds = MAX(best_rounds, excluded.best_rounds)
   `);
   const getGroupSettingsStmt = db.prepare(
-    `SELECT prefix, allow_individual, coop_admin_only, coop_enabled, games_enabled, ai_enabled
+    `SELECT prefix, allow_individual, coop_admin_only, coop_enabled, xp_enabled, games_enabled, ai_enabled, bot_enabled
     FROM group_settings WHERE chat_id = ?`,
   );
   const setGroupSettingsStmt = db.prepare(`
     INSERT INTO group_settings (
-      chat_id, prefix, allow_individual, coop_admin_only, coop_enabled, games_enabled, ai_enabled
+      chat_id, prefix, allow_individual, coop_admin_only, coop_enabled, xp_enabled, games_enabled, ai_enabled, bot_enabled
     )
-    VALUES (@chatId, @prefix, @allowIndividual, @coopAdminOnly, @coopEnabled, @gamesEnabled, @aiEnabled)
+    VALUES (@chatId, @prefix, @allowIndividual, @coopAdminOnly, @coopEnabled, @xpEnabled, @gamesEnabled, @aiEnabled, @botEnabled)
     ON CONFLICT(chat_id) DO UPDATE SET
       prefix = excluded.prefix,
       allow_individual = excluded.allow_individual,
       coop_admin_only = excluded.coop_admin_only,
       coop_enabled = excluded.coop_enabled,
+      xp_enabled = excluded.xp_enabled,
       games_enabled = excluded.games_enabled,
-      ai_enabled = excluded.ai_enabled
+      ai_enabled = excluded.ai_enabled,
+      bot_enabled = excluded.bot_enabled
   `);
   const addWarningStmt = db.prepare(`
     INSERT INTO group_warnings (group_id, user_id, warning_count)
@@ -566,8 +689,10 @@ export function createDatabase(dbPath) {
       allow_individual: 1,
       coop_admin_only: 0,
       coop_enabled: 1,
+      xp_enabled: 1,
       games_enabled: 1,
       ai_enabled: 1,
+      bot_enabled: 1,
     };
     const prefix = settings.prefix ?? current.prefix ?? defaultPrefix;
     setGroupSettingsStmt.run({
@@ -576,19 +701,33 @@ export function createDatabase(dbPath) {
       allowIndividual: settings.allow_individual ?? current.allow_individual,
       coopAdminOnly: settings.coop_admin_only ?? current.coop_admin_only,
       coopEnabled: settings.coop_enabled ?? current.coop_enabled,
+      xpEnabled: settings.xp_enabled ?? current.xp_enabled,
       gamesEnabled: settings.games_enabled ?? current.games_enabled,
       aiEnabled: settings.ai_enabled ?? current.ai_enabled,
+      botEnabled: settings.bot_enabled ?? current.bot_enabled,
     });
     groupPrefixCache.set(chatId, prefix);
   }
 
   const identity = createIdentityStore(db);
+  const ownerLinkStmt = db.prepare(`
+    SELECT 1 FROM user_links
+    WHERE (lid_jid = ? AND pn_jid = ?) OR (lid_jid = ? AND pn_jid = ?)
+  `);
+  function isOwnerJid(jid) {
+    const configuredOwner = process.env.OWNER_JID?.trim() || OWNER_JID;
+    if (!configuredOwner || !jid) return false;
+    if (jid === configuredOwner) return true;
+    if (identity.resolve(jid) === identity.resolve(configuredOwner)) return true;
+    return Boolean(ownerLinkStmt.get(jid, configuredOwner, configuredOwner, jid));
+  }
 
   const api = {
     linkIdentity: identity.link,
     resolveUserId: identity.resolve,
     pendingLinks: identity.pending,
     mergeLinkedProfiles: identity.mergePending,
+    isOwner: isOwnerJid,
     recordTipProgress,
     addWarning(groupId, userId) {
       addWarningStmt.run(groupId, userId);
@@ -613,8 +752,33 @@ export function createDatabase(dbPath) {
     setUserName(userId, userName) {
       upsertProfile.run({ userId, userName });
     },
-    addRewards(_groupId, userId, rewards) {
-      addRewardsStmt.run({ userId, ...normalizeRewards(rewards) });
+    recordGroupMessage(groupId, userId, userName, xp = 0, nowMs = Date.now()) {
+      if (!Number.isSafeInteger(xp) || xp < 0) {
+        throw new RangeError('XP deve ser um inteiro não negativo');
+      }
+      return recordGroupMessage(groupId, userId, userName, xp, nowMs);
+    },
+    recordGroupActivity(groupId, userId, userName, nowMs = Date.now()) {
+      return recordGroupMessage(groupId, userId, userName, 0, nowMs);
+    },
+    addMessageXp(groupId, userId, userName, amount = 1, nowMs = Date.now()) {
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        throw new RangeError('a quantidade de XP deve ser um inteiro positivo');
+      }
+      return recordGroupMessage(groupId, userId, userName, amount, nowMs);
+    },
+    addRewards(groupId, userId, rewards) {
+      const normalized = normalizeRewards(rewards);
+      addRewardsStmt.run({ userId, ...normalized });
+      if (normalized.xp > 0 && typeof groupId === 'string' && groupId) {
+        addGroupXpStmt.run({
+          groupId,
+          userId,
+          userName: getUserProfileStmt.get(userId)?.user_name ?? null,
+          xp: normalized.xp,
+          now: new Date().toISOString(),
+        });
+      }
     },
     listUserItems(_groupJid, userJid) {
       return listUserItemsStmt.all(userJid);
@@ -682,7 +846,7 @@ export function createDatabase(dbPath) {
         skips: profile?.skips ?? 0,
         last_daily_at: profile?.last_daily_at ?? null,
         daily_streak: profile?.daily_streak ?? 0,
-        xp: profile?.xp ?? 0,
+        xp: getUserTotalXpStmt.get(userId).xp,
         bio: profile?.bio ?? '',
         equipped_bg: profile?.equipped_bg ?? 'default',
         equipped_frame: profile?.equipped_frame ?? null,
@@ -731,6 +895,29 @@ export function createDatabase(dbPath) {
         ? gameRanking.all(groupId, gameId, limit)
         : generalRanking.all(groupId, limit);
     },
+    getGlobalRanking(gameId = null, limit = 10) {
+      return gameId
+        ? globalGameRanking.all(gameId, limit)
+        : globalAllGamesRanking.all(limit);
+    },
+    getXpRanking(groupId, limit = 10) {
+      return groupXpRanking.all(groupId, limit);
+    },
+    getXpRankingGlobal(limit = 10) {
+      return globalXpRanking.all(limit);
+    },
+    getGlobalXpRanking(limit = 10) {
+      return globalXpRanking.all(limit);
+    },
+    getGroupActivity(groupId, limit = 50) {
+      return groupActivity.all(groupId, limit);
+    },
+    getActiveGroupMembers(groupId, limit = 50) {
+      return groupActivity.all(groupId, limit);
+    },
+    getBestRecordGroup(gameId) {
+      return bestRecordGroup.get(gameId) ?? null;
+    },
     /** Registra o recorde de sequência de um jogo e informa se foi superado. */
     saveMatchResult(groupId, gameId, rounds) {
       return saveMatch(groupId, gameId, rounds);
@@ -753,8 +940,10 @@ export function createDatabase(dbPath) {
         allow_individual: 1,
         coop_admin_only: 0,
         coop_enabled: 1,
+        xp_enabled: 1,
         games_enabled: 1,
         ai_enabled: 1,
+        bot_enabled: 1,
       };
     },
     setGroupSettings(chatId, settings, defaultPrefix = '!') {
@@ -767,7 +956,8 @@ export function createDatabase(dbPath) {
 
   // Posições dos argumentos que são IDs de usuário: passam pelo ID canônico.
   const userArgs = {
-    addWin: [2], setUserName: [0], addRewards: [1], listUserItems: [1], hasUserItem: [1],
+    addWin: [2], recordGroupMessage: [1], recordGroupActivity: [1], addMessageXp: [1],
+    setUserName: [0], addRewards: [1], listUserItems: [1], hasUserItem: [1],
     addWarning: [1], getWarningCount: [1], clearWarnings: [1],
     purchaseItem: [1], purchaseConsumable: [1], getInventory: [1], consumeItem: [1], refundItem: [1],
     transferCoins: [1, 2], claimDaily: [1], getProfile: [1], getBio: [1], setBio: [1],
@@ -785,5 +975,9 @@ export function createDatabase(dbPath) {
 }
 
 export function hasVipAccess(db, jid) {
-  return Boolean((OWNER_JID && jid === OWNER_JID) || db.isVip(jid));
+  const configuredOwner = process.env.OWNER_JID?.trim() || OWNER_JID;
+  const isOwner = typeof db.isOwner === 'function'
+    ? db.isOwner(jid)
+    : Boolean(configuredOwner && jid === configuredOwner);
+  return Boolean(isOwner || db.isVip(jid));
 }

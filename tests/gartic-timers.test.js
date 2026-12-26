@@ -8,6 +8,7 @@ import { after } from 'node:test';
 
 await rm(process.env.GARTIC_REPORTS_PATH, { force: true });
 const { createDatabase } = await import('../src/db/database.js');
+const { GameManager } = await import('../src/core/gameManager.js');
 const { garticGame } = await import('../src/games/gartic/index.js');
 
 after(async () => {
@@ -27,7 +28,13 @@ test('avisos automáticos são enviados 30 e 15 segundos antes do fim da rodada'
     await Promise.all(session.turn.warnings.map(({ fn }) => fn()));
     assert.deepEqual(
       sent.filter((message) => message.startsWith('⏳ Faltam')),
-      ['⏳ Faltam 30 segundos!', '⏳ Faltam 15 segundos!'],
+      [
+        '⏳ Faltam 30 segundos!\n' +
+          '💡 *!dica* e ⏭️ *!pular* já estão liberados!\n' +
+          '💡 Dicas: 3/3 · ⏭️ Pulos: 3/3 (na partida)\n' +
+          '🎒 Fichas extras são individuais — dá para comprar dicas e pulos na loja (*!loja*).',
+        '⏳ Faltam 15 segundos!',
+      ],
     );
   } finally {
     db.close();
@@ -59,6 +66,7 @@ test('report em resposta salva o desenho citado mesmo após a rodada avançar', 
     await garticGame.start(ctx, session);
     const firstRound = session.data.round;
     const firstMessageId = 'gartic-image-1';
+    session.openedAt = Date.now() - 30_001;
     await garticGame.onCommand(ctx, 'pular', session);
     const nextRoundTimer = session.timers.findLast(({ delay }) => delay === 3_000);
     await nextRoundTimer.handle.callback();
@@ -75,7 +83,9 @@ test('report em resposta salva o desenho citado mesmo após a rodada avançar', 
     assert.equal(reports.at(-1).arquivo, firstRound.entry.imagem);
     assert.equal(reports.at(-1).palavra, firstRound.entry.resposta);
     assert.equal(reports.at(-1).motivo, 'imagem incorreta');
-    assert.match(sent.at(-1), new RegExp(firstRound.entry.resposta));
+    assert.equal(sent.at(-1), '✅ Report registrado para revisão! Valeu pelo aviso.');
+    assert.ok(!sent.at(-1).includes(firstRound.entry.resposta));
+    assert.ok(!sent.at(-1).includes(firstRound.entry.imagem));
   } finally {
     db.close();
   }
@@ -94,6 +104,74 @@ test('report sem resposta à imagem não escolhe uma rodada automaticamente', as
     );
     assert.match(sent.at(-1), /Não foi possível identificar essa imagem/);
   } finally {
+    db.close();
+  }
+});
+
+test('!dica e !pular só liberam depois de 30 segundos do início da rodada', async () => {
+  const { ctx, sent, db } = createContext('g-unlock@g.us');
+  const session = createManualSession('g-unlock@g.us');
+  try {
+    await garticGame.start(ctx, session);
+    const round = session.data.round;
+    await garticGame.onCommand(ctx, 'dica', session);
+    assert.match(sent.at(-1), /só libera depois de 30 segundos/);
+    await garticGame.onCommand(ctx, 'pular', session);
+    assert.match(sent.at(-1), /só libera depois de 30 segundos/);
+    assert.equal(session.data.hintsLeft, 3);
+    assert.equal(session.data.skipsLeft, 3);
+    assert.equal(round.closed, false);
+
+    session.openedAt = Date.now() - 30_001;
+    await garticGame.onCommand(ctx, 'dica', session);
+    assert.match(sent.at(-1), /Categoria:/);
+    assert.match(sent.at(-1), /\(\d+ letras\)/);
+    assert.equal(session.data.hintsLeft, 2);
+    assert.equal(round.hintLevel, 1);
+    assert.equal(round.revealed.size, Math.min(2, Math.max(0, [...round.entry.resposta].filter((char) => /[\p{L}\p{N}]/u.test(char)).length - 1)));
+  } finally {
+    session.end();
+    db.close();
+  }
+});
+
+test('cada rodada só permite uma dica, mesmo com dicas restantes na partida', async () => {
+  const { ctx, sent, db } = createContext('g-one-hint@g.us');
+  const session = createManualSession('g-one-hint@g.us');
+  try {
+    await garticGame.start(ctx, session);
+    session.openedAt = Date.now() - 30_001;
+    await garticGame.onCommand(ctx, 'dica', session);
+    await garticGame.onCommand(ctx, 'dica', session);
+    assert.match(sent.at(-1), /já teve sua dica/);
+    assert.equal(session.data.hintsLeft, 2);
+  } finally {
+    session.end();
+    db.close();
+  }
+});
+
+test('retomada após queda soma somente 15s ao tempo restante da rodada', async () => {
+  const { ctx: baseCtx, db } = createContext('g-resume@g.us');
+  const gameManager = new GameManager();
+  const session = gameManager.create('g-resume@g.us', 'gartic', { mode: 'coop' });
+  const ctx = { ...baseCtx, gameManager };
+  session.ctx = ctx;
+  try {
+    await garticGame.start(ctx, session);
+    const previousTurn = session.turn;
+    assert.ok(previousTurn);
+    gameManager.pauseAll();
+    const remainingMs = previousTurn.remainingMs;
+    assert.ok(Number.isFinite(remainingMs) && remainingMs > 0);
+    assert.equal(session.needsResume, true);
+
+    gameManager.online = true;
+    await garticGame.resume(session.ctx, session);
+    assert.equal(session.turn.ms, remainingMs + 15_000);
+    assert.equal(session.needsResume, false);
+  } finally {
+    session.end();
     db.close();
   }
 });

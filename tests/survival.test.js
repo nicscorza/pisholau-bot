@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import sharp from 'sharp';
 
 const reportDir = await mkdtemp(path.join(os.tmpdir(), 'gartic-reports-'));
 process.env.GARTIC_REPORTS_PATH = path.join(reportDir, 'gartic_reports.json');
@@ -80,26 +81,32 @@ test('carrega as seis categorias usando pt e imagens existentes por slug', () =>
     categoria === 'objetos' && resposta === 'Âncora' && imagem === 'desenhos/objetos/ancora.jpg'));
 });
 
-test('reportar exige responder à imagem e salva a imagem citada', async () => {
+test('reportar exige responder à imagem e só aceita report depois que a rodada acaba', async () => {
   const t = setup('g-report@g.us');
   await t.say('ana', '!reportar');
   assert.ok(t.sent.at(-1).includes('Responda diretamente à imagem'));
 
   await t.say('ana', '!gartic');
   const round = await t.readyRound();
-  assert.equal(t.imagePaths[0], path.resolve('assets/gartic', round.entry.imagem));
-  assert.ok(existsSync(t.imagePaths[0]));
-  const imageCaption = t.sent.find((message) => message.startsWith('[img] '));
+  assert.equal(Buffer.isBuffer(t.imagePaths[0]), true);
+  assert.ok(existsAsset(round.entry.imagem));
+  const metadata = await sharp(t.imagePaths[0]).metadata();
+  assert.equal(metadata.width, 1024);
+  assert.equal(metadata.height, 1024);
+  const imageIndex = t.sent.findIndex((message) => message.startsWith('[img] '));
+  assert.equal(t.sent[imageIndex], '[img] ');
   assert.equal(
-    imageCaption.slice('[img] '.length),
+    t.sent[imageIndex + 1],
     `🎨 *GARTIC — Rodada ${round.id}* | 🔥 0\n` +
       '⏱️ 1s · 💡 Dicas: 3/3 · ⏭️ Pulos: 3/3\n' +
-      '🪙 +1 moeda e +1 XP por acerto — digite a resposta!\n\n' +
-      '⚠️ _Desenho/resposta sem sentido? Responda esta imagem com *!reportar*_',
+      '🪙 +1 moeda por acerto — digite a resposta!\n\n' +
+      '⚠️ _Desenho/resposta sem sentido? Depois que a rodada acabar, responda esta imagem com *!reportar*_',
   );
 
   await t.say('bia', '!reportar traço sem sentido', { quotedKey: t.imageKeys[0] });
+  assert.match(t.sent.at(-1), /depois que a rodada acabar/);
   await t.say('ana', '!parar', { admin: true });
+  await t.say('bia', '!reportar traço sem sentido', { quotedKey: t.imageKeys[0] });
   await t.say('caio', '!reportar', { quotedKey: t.imageKeys[0] });
 
   const reports = JSON.parse(await readFile(process.env.GARTIC_REPORTS_PATH, 'utf8'));
@@ -112,9 +119,9 @@ test('reportar exige responder à imagem e salva a imagem citada', async () => {
   assert.ok(Number.isFinite(Date.parse(reports[0].data)));
   assert.equal(reports[1].motivo, 'sem motivo informado');
   assert.equal(reports[1].arquivo, round.entry.imagem);
-  assert.ok(t.sent.some((message) => message.includes(
-    `Report registrado para revisão: *${round.entry.resposta}* (*${round.entry.imagem}*)`,
-  )));
+  assert.ok(t.sent.some((message) => message.includes('✅ Report registrado para revisão! Valeu pelo aviso.')));
+  assert.ok(!t.sent.some((message) =>
+    message.includes(round.entry.resposta) || message.includes(round.entry.imagem)));
 
   t.db.close();
 });
@@ -193,20 +200,30 @@ test('!parar: não-admin é recusado; admin encerra e funciona na transição en
 
 test('limites: 3 dicas e 3 pulos por partida; pular não encerra a partida', async () => {
   const t = setup('g3@g.us');
+  const unlock = () => {
+    t.gameManager.get('g3@g.us').openedAt = Date.now() - 60_000;
+  };
   await t.say('ana', '!gartic');
   let r = await t.readyRound();
   for (let i = 1; i <= 3; i++) {
+    unlock();
     await t.say('ana', '!pular');
     r = await t.readyRound(r.id);
   }
   assert.ok(t.gameManager.has('g3@g.us'));
+  unlock();
   await t.say('ana', '!pular');
   assert.ok(t.sent.some((s) => s.includes('Não há mais pulos')));
   assert.equal(round(t).id, r.id); // continua na mesma rodada
 
+  unlock();
   await t.say('ana', '!dica');
-  await t.say('ana', '!dica'); // 2 dicas na rodada atual
-  assert.equal(t.gameManager.get('g3@g.us').data.hintsLeft, 1);
+  assert.ok(t.sent.some((s) => s.includes('Categoria:') && /\(\d+ letras\)/.test(s)));
+  assert.equal(t.gameManager.get('g3@g.us').data.hintsLeft, 2);
+  assert.equal(round(t).hintLevel, 1);
+  await t.say('ana', '!dica'); // só uma dica por rodada
+  assert.match(t.sent.at(-1), /já teve sua dica/);
+  assert.equal(t.gameManager.get('g3@g.us').data.hintsLeft, 2);
   await t.say('ana', '!parar', { admin: true });
 });
 
@@ -218,11 +235,16 @@ test('ficha de pulo comprada é consumida após os pulos grátis do Gartic', asy
   assert.equal(t.db.getInventory('g6@g.us', ana).skips, 1);
 
   await t.say('ana', '!gartic');
+  const unlock = () => {
+    t.gameManager.get('g6@g.us').openedAt = Date.now() - 60_000;
+  };
   let r = await t.readyRound();
   for (let i = 0; i < 3; i++) {
+    unlock();
     await t.say('ana', '!pular');
     r = await t.readyRound(r.id);
   }
+  unlock();
   await t.say('ana', '!pular');
   const next = await t.readyRound(r.id);
 
@@ -231,6 +253,7 @@ test('ficha de pulo comprada é consumida após os pulos grátis do Gartic', asy
   assert.ok(t.sent.some((message) => message.includes('Ficha de pulo usada')));
   await t.say('ana', '!parar', { admin: true });
 });
+
 
 function round(t) {
   return t.round();

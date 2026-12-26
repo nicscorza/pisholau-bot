@@ -47,6 +47,7 @@ test('router ignora auto-respostas durante jogos, em comandos e em mensagens pr√
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const sent = [];
+  const calls = [];
   const router = createRouter({
     games: [],
     gameManager,
@@ -54,10 +55,18 @@ test('router ignora auto-respostas durante jogos, em comandos e em mensagens pr√
     cooldownMs: 0,
     autoResponsesPath: configPath,
   });
+  const msg = { key: { id: 'trigger-message' }, message: { conversation: 'palavra gatilho' } };
   const context = {
-    transport: { sendText: async (_jid, text) => (sent.push(text), true) },
+    transport: {
+      sendText: async (_jid, text, mentions, quoted) => {
+        sent.push(text);
+        calls.push({ text, mentions, quoted });
+        return true;
+      },
+    },
     groupJid: 'auto-router@g.us',
     senderJid: SENDER,
+    msg,
     isGroup: true,
   };
 
@@ -72,6 +81,11 @@ test('router ignora auto-respostas durante jogos, em comandos e em mensagens pr√
     gameManager.endAll();
     await router.handle({ ...context, text: 'palavra gatilho' });
     assert.equal(sent.at(-1), 'resposta autom√°tica');
+    assert.deepEqual(calls.at(-1), {
+      text: 'resposta autom√°tica',
+      mentions: [SENDER],
+      quoted: msg,
+    });
   } finally {
     gameManager.endAll();
     db.close();

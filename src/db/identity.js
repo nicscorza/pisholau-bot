@@ -58,6 +58,19 @@ export function createIdentityStore(db) {
     SELECT @to, granted_at FROM vip_users WHERE user_jid = @from
     ON CONFLICT(user_jid) DO UPDATE SET granted_at = COALESCE(MIN(granted_at, excluded.granted_at), granted_at)
   `);
+  const mergeGroupXp = db.prepare(`
+    INSERT INTO group_message_xp (
+      group_id, user_id, user_name, xp, messages, last_message_at, updated_at
+    )
+    SELECT group_id, @to, user_name, xp, messages, last_message_at, updated_at
+    FROM group_message_xp WHERE user_id = @from
+    ON CONFLICT(group_id, user_id) DO UPDATE SET
+      xp = xp + excluded.xp,
+      messages = messages + excluded.messages,
+      user_name = COALESCE(group_message_xp.user_name, excluded.user_name),
+      last_message_at = MAX(COALESCE(last_message_at, ''), COALESCE(excluded.last_message_at, '')),
+      updated_at = MAX(COALESCE(updated_at, ''), COALESCE(excluded.updated_at, ''))
+  `);
   const rowsOf = (table, column, id) => db.prepare(`SELECT * FROM ${table} WHERE ${column} = ?`).all(id);
   const totals = () => db.prepare(`
     SELECT
@@ -118,10 +131,12 @@ export function createIdentityStore(db) {
       mergeWins.run({ from, to });
       mergeItems.run({ from, to });
       mergeVip.run({ from, to });
+      mergeGroupXp.run({ from, to });
       db.prepare('DELETE FROM user_profiles WHERE user_jid = ?').run(from);
       db.prepare('DELETE FROM game_wins WHERE user_id = ?').run(from);
       db.prepare('DELETE FROM user_items WHERE user_jid = ?').run(from);
       db.prepare('DELETE FROM vip_users WHERE user_jid = ?').run(from);
+      db.prepare('DELETE FROM group_message_xp WHERE user_id = ?').run(from);
       db.prepare('UPDATE user_links SET canonical_jid = ? WHERE lid_jid = ?').run(to, to);
       report.push({ from, to, duplicateItems });
     }

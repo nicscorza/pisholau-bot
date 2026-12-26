@@ -209,20 +209,21 @@ export function createWhatsAppTransport(
     let sentMessage;
     const sent = await sendWithRetry('falha ao enviar imagem', async () => {
       const image = Buffer.isBuffer(filePath) ? filePath : await readFile(filePath);
-      const message = { image, caption };
+      const message = { image };
+      if (caption) message.caption = caption;
       if (mentions.length) message.mentions = mentions;
       sentMessage = await send(jid, message);
     }, isConnected, waitForConnection);
-    if (sent) rememberChatMessage(jid, 'Pisholau', caption);
+    if (sent && caption) rememberChatMessage(jid, 'Pisholau', caption);
     return sent ? (returnKey ? sentMessage?.key ?? true : true) : false;
   }
 
   return {
     isConnected,
-    async sendTextAndGetKey(jid, text) {
+    async sendTextAndGetKey(jid, text, mentions = []) {
       let sentMessage;
       const sent = await sendWithRetry('falha ao enviar texto', async () => {
-        sentMessage = await send(jid, { text });
+        sentMessage = await send(jid, { text, mentions });
       }, isConnected, waitForConnection);
       return sent ? sentMessage?.key ?? false : false;
     },
@@ -293,6 +294,7 @@ export async function connectToWhatsApp({
   onReconnect = () => {},
   onConnectionOpen = async () => {},
   onSynced = () => {},
+  bridge = null,
 }) {
   let sock = null;
   let stopped = false;
@@ -304,6 +306,8 @@ export async function connectToWhatsApp({
   const startedAt = Date.now() / 1000;
   const sentMessages = createSentMessageStore();
   const isConnected = () => connectionOpen;
+  const getSock = () => sock;
+
   function waitForConnection(timeoutMs = CONNECTION_RETRY_TIMEOUT_MS) {
     if (connectionOpen) return Promise.resolve(true);
     if (stopped) return Promise.resolve(false);
@@ -326,7 +330,7 @@ export async function connectToWhatsApp({
     connectionWaiters.clear();
   }
   const transport = createWhatsAppTransport(
-    () => sock,
+    getSock,
     isConnected,
     sentMessages,
     waitForConnection,
@@ -374,10 +378,11 @@ export async function connectToWhatsApp({
     for (const p of meta.participants) learnIdentity([p.id, p.jid, p.lid, p.phoneNumber]);
     return meta;
   });
-  transport.getGroupMetadata = (jid) => groupCache.get(jid, 0);
+  transport.getBotIds = () => [...botIds()];
+  transport.getGroupMetadata = (jid) => groupCache.get(jid, ADMIN_META_MAX_AGE_MS);
   transport.isBotAdmin = async (jid) => {
     const mine = botIds();
-    const meta = await groupCache.get(jid, 0);
+    const meta = await groupCache.get(jid, ADMIN_META_MAX_AGE_MS);
     const bot = meta.participants.find((participant) =>
       [participant.id, participant.lid, participant.jid, participant.phoneNumber]
         .map(normJid)
@@ -385,12 +390,12 @@ export async function connectToWhatsApp({
     return bot?.admin === 'admin' || bot?.admin === 'superadmin';
   };
   transport.setGroupAnnouncement = async (jid, setting) => {
-    const result = await getSock().groupSettingUpdate(jid, setting);
+    const result = await sock.groupSettingUpdate(jid, setting);
     groupCache.invalidate(jid);
     return result;
   };
   transport.updateGroupParticipants = async (jid, participants, action) => {
-    const result = await getSock().groupParticipantsUpdate(jid, participants, action);
+    const result = await sock.groupParticipantsUpdate(jid, participants, action);
     const failedParticipant = Array.isArray(result)
       ? result.find((participant) => participant.status !== '200')
       : null;
@@ -401,7 +406,7 @@ export async function connectToWhatsApp({
     groupCache.invalidate(jid);
     return result;
   };
-  transport.deleteMessage = (jid, key) => getSock().sendMessage(jid, { delete: key });
+  transport.deleteMessage = (jid, key) => sock.sendMessage(jid, { delete: key });
 
   /** Informa que estes IDs (PN e LID) são da mesma pessoa. Falhas não afetam a mensagem. */
   function learnIdentity(ids) {
@@ -455,14 +460,14 @@ export async function connectToWhatsApp({
     const receivedAt = performance.now();
     if (!msg.message || !msg.key?.remoteJid) return null;
     const groupJid = msg.key.remoteJid;
-    // if (!groupJid.endsWith('@g.us')) return null; // v1: só grupos
     const isGroup = groupJid.endsWith('@g.us');
     // Ignora status@broadcast, canais (@newsletter) e listas de transmissão.
     if (!isGroup && !/@(s\.whatsapp\.net|lid)$/.test(groupJid)) return null;
     const activePrefix = isGroup ? getGroupPrefix(groupJid) ?? prefix : prefix;
 
     // Ignora histórico antigo entregue na reconexão.
-    if (toSeconds(msg.messageTimestamp) < startedAt - 10) return null;
+    const msgTimestamp = toSeconds(msg.messageTimestamp);
+    if (msgTimestamp < startedAt - 10) return null;
 
     const text = extractText(msg);
     if (!text) return null;
@@ -526,7 +531,7 @@ export async function connectToWhatsApp({
         : null,
       quotedText: extractText({ message: contextInfo?.quotedMessage }),
       text,
-      sentAt: toSeconds(msg.messageTimestamp) * 1_000,
+      sentAt: msgTimestamp * 1_000,
       receivedAt,
       key: msg.key,
       msg,
@@ -567,6 +572,15 @@ export async function connectToWhatsApp({
     sock = currentSock;
 
     currentSock.ev.on('creds.update', saveCreds);
+    if (bridge) {
+      currentSock.ws.on('CB:ack,class:message', ({ attrs }) => bridge.handleAck(attrs));
+      currentSock.ev.on('messages.reaction', (reactions) => {
+        if (sock !== currentSock) return;
+        for (const item of reactions) {
+          bridge.handleReaction(currentSock, item).catch((e) => log.error(`erro na reação: ${errMsg(e)}`));
+        }
+      });
+    }
 
     currentSock.ev.on('connection.update', async ({ connection, lastDisconnect, qr, receivedPendingNotifications }) => {
       if (sock !== currentSock) return;
@@ -630,6 +644,7 @@ export async function connectToWhatsApp({
       if (type !== 'notify' && type !== 'append') return;
       for (const msg of messages) {
         try {
+          if (bridge && await bridge.handleMessage(currentSock, msg)) continue;
           if (type === 'append' && msg.key?.fromMe) continue; // eco dos próprios envios
           const ctx = buildContext(msg);
           if (ctx) await onMessage(ctx, type);
@@ -650,7 +665,8 @@ export async function connectToWhatsApp({
         groupJid,
         `👋 Olá, pessoal! Eu sou o *Pisholau*, um bot de minigames para o grupo.\n\n` +
           `Meus comandos começam com *${activePrefix}*.\n` +
-          `Os jogos cooperativos e individuais já vêm liberados por padrão. Admins podem usar *${activePrefix}jogos off*, *${activePrefix}coop off* ou *${activePrefix}ia off* para desativá-los neste grupo.\n\n` +
+          `Os jogos já vêm liberados por padrão. Admins podem usar *${activePrefix}jogos off* ou *${activePrefix}ia off* para desativar recursos específicos, ou *${activePrefix}bot off* / *${activePrefix}bot on* para desligar e ligar o bot no grupo.\n\n` +
+          `✨ Cada mensagem pode render XP. Admins podem desativar isso a qualquer momento com *${activePrefix}xp off*.\n\n` +
           `Mande *${activePrefix}ajuda* (ou *${activePrefix}menu*) para ver os jogos disponíveis. 🎮`,
       );
     }
@@ -698,10 +714,13 @@ export async function connectToWhatsApp({
 
   return {
     async getActiveGroups() {
-      const groups = await getSock().groupFetchAllParticipating();
+      const groups = await sock.groupFetchAllParticipating();
       return Object.keys(groups);
     },
     sendText: transport.sendText,
+    sendImage: transport.sendImage,
+    getSock,
+    sentMessages,
     stop() {
       stopped = true;
       resolveConnectionWaiters(false);

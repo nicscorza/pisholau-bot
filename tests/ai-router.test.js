@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createRouter } from '../src/core/router.js';
+import { AI_RECOVERY_PHRASES, createRouter } from '../src/core/router.js';
 import { GameManager } from '../src/core/gameManager.js';
 import { createDatabase } from '../src/db/database.js';
 
@@ -54,7 +54,10 @@ test('router envia menção/reply com contexto citado sem bloquear e ignora coma
     });
     await new Promise(setImmediate);
     assert.equal(requestBody.contents[0].parts[0].text, 'Mensagem citada: Como você está?\nMensagem atual: E você?');
-    assert.deepEqual(sent, [{ text: 'tudo certo', quoted: quotedMessage }]);
+    assert.deepEqual(sent, [{
+      text: 'tudo certo — manda !ajuda pra ver os comandos e jogos',
+      quoted: quotedMessage,
+    }]);
 
     await router.handle({ ...baseContext, text: '!ajuda', isBotMentioned: true, senderJid: SENDER_2 });
     assert.equal(fetchCalls, 1);
@@ -254,7 +257,10 @@ test('PV aciona a IA sem menção e apresenta o bot só no primeiro atendimento'
     await router.handle({ ...context, text: 'oi' });
     await introductionSent;
     assert.equal(fetchCalls, 1);
-    assert.equal(sent[0], 'oi, sou o pisholau, um bot de minigames no whatsapp');
+    assert.equal(
+      sent[0],
+      'oi, sou o pisholau, um bot de minigames no whatsapp — manda !ajuda pra ver os comandos e jogos',
+    );
     assert.equal(sent[1], 'posso ajudar');
     assert.doesNotMatch(sent.join(' '), /forca, gartic, termo, adivinhe a bandeira e show do milhão/);
 
@@ -420,10 +426,12 @@ test('router recupera somente as cinco menções recentes e limpa toda a fila', 
         .map(({ text }) => Number(text.match(/resposta (\d+)/)?.[1])),
       [7, 6, 5, 4, 3],
     );
-    assert.equal(
-      sent.filter(({ text }) => text.startsWith('mal aí, tinha caído aqui mas já voltei!')).length,
-      5,
-    );
+    const recoveryLines = sent
+      .map(({ text }) => text)
+      .filter((text) => AI_RECOVERY_PHRASES.includes(text));
+    assert.equal(recoveryLines.length, 5);
+    assert.ok(recoveryLines.every((line, index) => index === 0 || line !== recoveryLines[index - 1]));
+    assert.equal(sent.some(({ text }) => text.includes('mal aí, tinha caído aqui mas já voltei!')), false);
     assert.deepEqual(JSON.parse(await readFile(queuePath, 'utf8')), []);
   } finally {
     gameManager.endAll();

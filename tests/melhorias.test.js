@@ -1,106 +1,146 @@
+// node --test tests/melhorias.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { createGroupMetadataCache, createSentMessageStore, createWhatsAppTransport } from '../src/core/connection.js';
-import { GameManager } from '../src/core/gameManager.js';
-import { createDatabase } from '../src/db/database.js';
-import { forcaGame } from '../src/games/forca.js';
-import { milhaoGame } from '../src/games/milhao.js';
-import { termoGame } from '../src/games/termo.js';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createRouter } from '../src/core/router.js';
 
-const require = createRequire(import.meta.url);
-const termoValidas = require('../data/termo-validas.json');
-const termoRespostas = require('../data/termo-respostas.json');
-const termoRespostasSet = new Set(termoRespostas);
+const GROUP = '1@g.us';
+const LOGS = '999@g.us';
+const USER = '5511999990000@s.whatsapp.net';
+const OWNER = '5511888880000@s.whatsapp.net';
+let n = 0;
+let aiText = 'que que manda';
+let lastSystemPrompt = '';
+process.env.GROQ_API_KEY = 'teste';
+globalThis.fetch = async (_url, options) => {
+  lastSystemPrompt = JSON.parse(options.body).messages[0].content;
+  return { ok: true, json: async () => ({ choices: [{ message: { content: aiText } }] }) };
+};
 
-const GROUP = 'g@g.us';
-const PLAYER = 'p@s.whatsapp.net';
+const games = [
+  ['forca', 'Forca'], ['termo', 'Termo'], ['milhao', 'Show do Milhão'],
+  ['gartic', 'Gartic'], ['bandeira', 'Adivinhe a Bandeira'],
+].map(([type, name]) => ({
+  type, name, startCommands: [type], commands: [], mode: 'coop', description: name,
+}));
 
-test('mensagens enviadas ficam num cache limitado e usam o cache de metadados', async () => {
-  const store = createSentMessageStore(2);
-  let id = 0;
-  const options = [];
-  const transport = createWhatsAppTransport(() => ({
-    async sendMessage(_jid, content, opts) {
-      options.push(opts);
-      return { key: { id: String(++id) }, message: content };
-    },
-  }), () => true, store);
-  for (const text of ['a', 'b', 'c']) await transport.sendText(GROUP, text);
-  assert.equal(store.get('1'), undefined);
-  assert.equal(store.get('3').text, 'c');
-  assert.ok(options.every((o) => o.useCachedGroupMetadata));
-});
-
-test('cache de metadados reaproveita a busca e respeita a invalidação', async () => {
-  let fetches = 0;
-  const cache = createGroupMetadataCache(async () => ++fetches);
-  assert.deepEqual(await Promise.all([cache.get(GROUP, 1000), cache.get(GROUP, 1000)]), [1, 1]);
-  cache.invalidate(GROUP);
-  assert.equal(await cache.get(GROUP, 1000), 2);
-});
-
-function match(type, send) {
-  const manager = new GameManager();
-  const session = manager.create(GROUP, type);
-  session.ownerId = PLAYER;
-  const db = createDatabase(':memory:');
-  const ctx = {
-    groupJid: GROUP,
-    senderJid: PLAYER,
-    senderName: 'P',
-    db,
-    transport: { sendText: send, sendImage: send },
+async function setup({ dir, prefix = '!' } = {}) {
+  dir ??= await mkdtemp(path.join(os.tmpdir(), 'zg-'));
+  const sent = [];
+  const transport = {
+    sendText: async (jid, text) => { sent.push({ jid, text }); return true; },
+    sendTextAndGetKey: async (jid, text) => { sent.push({ jid, text }); return { id: `log-${++n}` }; },
+    react: async () => true,
   };
-  return { ctx, session, db };
+  const db = {
+    getGroupPrefix: () => prefix,
+    getGroupSettings: () => ({ bot_enabled: 1, ai_enabled: 1, xp_enabled: 0, coop_enabled: 1, allow_individual: 1 }),
+    setUserName() {},
+    recordGroupMessage: () => ({ previousXp: 0, totalXp: 0 }),
+    getProfile: () => ({ user_name: 'Ana' }),
+    getGroupActivity: () => [],
+    getGlobalRanking: () => [],
+    isOwner: (id) => id === OWNER,
+  };
+  const router = createRouter({
+    games, db, prefix, cooldownMs: 0, logGroupId: LOGS,
+    gameManager: { get: () => undefined, has: () => false },
+    pendingAiMentionsPath: path.join(dir, 'pending.json'),
+    autoResponsesPath: path.join(dir, 'auto.json'),
+  });
+  const msg = (text, extra = {}) => ({
+    transport, groupJid: GROUP, senderJid: USER, senderName: 'Ana', text,
+    isGroup: true, key: { id: `m${++n}` }, ...extra,
+  });
+  // A IA responde em segundo plano; cada usuário tem cooldown de 2s.
+  const send = async (text, extra) => {
+    const ctx = msg(text, extra);
+    await router.handle(ctx);
+    await new Promise((r) => setTimeout(r, 1_200));
+    return ctx;
+  };
+  let user = 0;
+  const mention = (text, extra = {}) => send(text, {
+    isBotMentioned: true, senderJid: `55119000${++user}${n}@s.whatsapp.net`, ...extra,
+  });
+  return { dir, sent, transport, router, send, mention };
 }
 
-test('Milhão: falha no envio da pergunta encerra sem iniciar o tempo', async () => {
-  let calls = 0;
-  const { ctx, session, db } = match('milhao', async () => ++calls !== 2);
-  await assert.rejects(milhaoGame.start(ctx, session), /pergunta/);
-  assert.equal(session.ended, true);
-  assert.equal(session.timers.size, 0);
-  db.close();
+test('ranking geral separado por categorias', async () => {
+  const { sent, send } = await setup();
+  await send('!ranking geral');
+  const text = sent.at(-1).text;
+  for (const part of ['Forca* — vitórias', 'Termo* — vitórias', 'Milhão* — vitórias', 'Gartic* — acertos', 'Bandeira* — acertos']) {
+    assert.ok(text.includes(part), part);
+  }
 });
 
-test('Termo: tentativa não enviada é devolvida', async () => {
-  let fail = false;
-  let last = '';
-  const { ctx, session, db } = match('termo', async (_jid, text) => {
-    last = text;
-    return !fail;
-  });
-  await termoGame.start(ctx, session);
-  const guess = termoValidas.find((word) => !termoRespostasSet.has(word));
-  fail = true;
-  await termoGame.onMessage({ ...ctx, text: guess }, session);
-  fail = false;
-  await termoGame.onMessage({ ...ctx, text: guess }, session);
-  assert.match(last, /restantes: 5\/6/);
-  session.end();
-  db.close();
+test('mensagem respondida não é respondida de novo após reinício', async () => {
+  const first = await setup();
+  const ctx = await first.mention('oi');
+  assert.ok(first.sent.length > 0);
+  await writeFile(path.join(first.dir, 'pending.json'), JSON.stringify([
+    { jid: GROUP, sender: USER, text: 'oi', messageKey: ctx.key, timestamp: Date.now() },
+  ]));
+  const second = await setup({ dir: first.dir });
+  await second.router.reprocessPendingAiMentions(second.transport);
+  await second.router.handle({ ...ctx, transport: second.transport });
+  assert.equal(second.sent.length, 0);
+  assert.deepEqual(JSON.parse(await readFile(path.join(first.dir, 'pending.json'))), []);
 });
 
-test('Forca: letras durante o upload são enfileiradas e palavra errada não reinicia o tempo', async () => {
-  let release = null;
-  let hold = false;
-  const { ctx, session, db } = match('forca', async () => {
-    if (hold) await new Promise((resolve) => { release = resolve; hold = false; });
-    return true;
-  });
-  await forcaGame.start(ctx, session);
-  const timer = session.state.timeoutTimer;
-  await forcaGame.onMessage({ ...ctx, text: 'qwqwqwqw' }, session);
-  assert.equal(session.state.timeoutTimer, timer);
+test('item velho sai da fila sem frase de recuperação', async () => {
+  const { dir, sent, router, transport } = await setup();
+  await writeFile(path.join(dir, 'pending.json'), JSON.stringify([
+    { jid: GROUP, sender: USER, text: 'oi', messageKey: { id: 'velha' }, timestamp: Date.now() - 3_600_000 },
+  ]));
+  await router.reprocessPendingAiMentions(transport);
+  assert.equal(sent.length, 0);
+  assert.deepEqual(JSON.parse(await readFile(path.join(dir, 'pending.json'))), []);
+});
 
-  const wrong = [...'abcdefghijklmnopqrstuvwxyz'].filter((l) => !session.state.normalizedWord.includes(l));
-  hold = true;
-  const plays = [wrong[0], wrong[1]].map((text) => forcaGame.onMessage({ ...ctx, text }, session));
-  while (!release) await new Promise((resolve) => setImmediate(resolve));
-  release();
-  await Promise.all(plays);
-  assert.equal(session.state.wrongLetters.size, 2);
-  session.end();
-  db.close();
+test('!ajuda só na primeira vez ou quando perguntam, inclusive após reinício', async () => {
+  const first = await setup();
+  await first.mention('oi');
+  assert.match(first.sent.map((m) => m.text).join('\n'), /!ajuda/);
+  const second = await setup({ dir: first.dir });
+  await second.mention('e aí');
+  assert.doesNotMatch(second.sent.map((m) => m.text).join('\n'), /ajuda/);
+  await second.mention('quais comandos você tem?');
+  assert.match(second.sent.map((m) => m.text).join('\n'), /!ajuda/);
+});
+
+test('prompt com prefixo e comandos; comando sobrevive à limpeza', async () => {
+  for (const prefix of ['!', '.', '*']) {
+    const { sent, mention } = await setup({ prefix });
+    aiText = `manda ${prefix}gartic aí!`;
+    await mention('quero jogar gartic');
+    assert.ok(lastSystemPrompt.includes(`o prefixo dos comandos neste chat é "${prefix}"`));
+    for (const cmd of ['gartic', 'loja', 'perfil', 'ranking', 'bug', 'sugestao']) {
+      assert.ok(lastSystemPrompt.includes(prefix + cmd), prefix + cmd);
+    }
+    assert.ok(sent[0].text.includes(`${prefix}gartic`), sent[0].text);
+  }
+  const { sent, mention } = await setup();
+  aiText = 'bora';
+  await mention('bora jogar forca');
+  assert.ok(sent.some((m) => m.text.includes('!forca')));
+});
+
+test('!bug -> logs -> !responder no privado, mesmo após reinício', async () => {
+  const first = await setup();
+  await first.send('!bug o gartic travou');
+  const log = first.sent.find((m) => m.jid === LOGS);
+  assert.match(log.text, /Bug[\s\S]*o gartic travou/);
+  const id = Object.keys(JSON.parse(await readFile(path.join(first.dir, 'feedbacks.json'))))[0];
+  assert.ok(id);
+  const second = await setup({ dir: first.dir });
+  await second.send('!responder corrigido', { groupJid: LOGS, senderJid: USER, quotedKey: { id } });
+  assert.ok(!second.sent.some((m) => m.jid === USER));
+  await second.send('!responder corrigido', { groupJid: LOGS, senderJid: OWNER, quotedKey: { id } });
+  assert.match(second.sent.find((m) => m.jid === USER).text, /corrigido/);
+  await second.send('!sugestão');
+  assert.match(second.sent.at(-1).text, /sugestao <descrição>/);
 });

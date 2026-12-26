@@ -42,7 +42,7 @@ export class GameSession {
       this.turnSeq++;
     }
     this.sentStartedAt = null;
-    this.turn = { ms, onExpire, warnings, timers: [] };
+    this.turn = { ms, onExpire, warnings, timers: [], endsAt: Date.now() + ms };
     if (!this.manager.online) {
       this.needsResume = true; // sem conexão o relógio não corre
       return;
@@ -62,6 +62,10 @@ export class GameSession {
 
   /** Conexão caiu: congela o prazo até o jogo reenviar o estado. */
   suspend() {
+    // Guarda o que faltava no momento exato da queda (não conta o tempo offline).
+    if (this.turn?.endsAt != null && this.turn.remainingMs == null) {
+      this.turn.remainingMs = Math.max(0, this.turn.endsAt - Date.now());
+    }
     this.#disarm();
     this.needsResume = true;
   }

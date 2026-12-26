@@ -4,7 +4,7 @@
 //                na ordem em que foram enviadas e só então reenvia o que ficou aberto.
 import { log, errMsg } from './logger.js';
 
-const NOTICE = '⚠️ A conexão caiu rapidamente e já voltou! Retomando a rodada com o tempo renovado.';
+const NOTICE = '⚠️ A conexão caiu rapidamente e já voltou! Retomando a rodada.';
 const SYNC_TIMEOUT_MS = 15_000; // se o servidor não avisar que terminou de entregar
 const QUIET_MS = 2_000; // silêncio que indica que o atraso acabou de chegar
 const QUIET_MAX_MS = 15_000;
@@ -12,17 +12,30 @@ const WATCH_INTERVAL_MS = 10_000;
 const CLOCK_SKEW_MS = 3_000;
 const MAX_SEEN_IDS = 2_000;
 const MAX_RESUME_FAILURES = 3;
+const ADDRESSED_WINDOW_MS = 60_000; // menção/reply recente antes da queda também conta
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createResilience({ games, gameManager, handle, getPrefix, quietMs = QUIET_MS }) {
   const byType = new Map(games.map((g) => [g.type, g]));
   const seen = new Set();
+  const lastAddressedAt = new Map();
+  const notifiedGroups = new Set();
   let backlog = [];
   let recovering = false;
   let synced = false;
   let lastReceivedAt = 0;
+  let dropStartedAt = 0;
   let watchTimer = null;
+
+  function rememberAddressed(ctx) {
+    if (!ctx.isBotMentioned && !ctx.isReplyToBot) return;
+    lastAddressedAt.delete(ctx.groupJid);
+    lastAddressedAt.set(ctx.groupJid, Date.now());
+    if (lastAddressedAt.size > 5_000) {
+      lastAddressedAt.delete(lastAddressedAt.keys().next().value);
+    }
+  }
 
   function isDuplicate(ctx) {
     if (!ctx.key?.id) return false;
@@ -58,6 +71,7 @@ export function createResilience({ games, gameManager, handle, getPrefix, quietM
   async function receive(ctx, type = 'notify') {
     if (isDuplicate(ctx)) return;
     lastReceivedAt = Date.now();
+    rememberAddressed(ctx);
     const session = gameManager.get(ctx.groupJid, ctx.senderJid);
     if (!session) return type === 'notify' ? handle(ctx) : undefined;
     if (recovering || !gameManager.online) {
@@ -100,11 +114,30 @@ export function createResilience({ games, gameManager, handle, getPrefix, quietM
     while (Date.now() - Math.max(lastReceivedAt, syncedAt) < quietMs && Date.now() - syncedAt < QUIET_MAX_MS) await sleep(100);
     if (aborted()) return;
 
+    // Avisa no máximo uma vez por grupo, e só onde alguém tinha marcado/respondido o bot.
     const interrupted = gameManager.sessions().filter((s) => s.needsResume);
-    await Promise.all(interrupted.map((session) => {
+    const noticeGroups = new Map();
+    for (const session of interrupted) {
+      const { groupJid } = session;
+      if (noticeGroups.has(groupJid) || notifiedGroups.has(groupJid)) continue;
+      const addressed =
+        session.ctx?.isBotMentioned ||
+        session.ctx?.isReplyToBot ||
+        (lastAddressedAt.get(groupJid) ?? 0) >= dropStartedAt - ADDRESSED_WINDOW_MS;
+      if (!addressed) continue;
+      noticeGroups.set(groupJid, session);
+    }
+    await Promise.all([...noticeGroups].map(async ([groupJid, session]) => {
+      if (notifiedGroups.has(groupJid)) return;
+      notifiedGroups.add(groupJid);
       session.resumeFailures = 0;
-      return session.ctx?.transport.sendText(session.groupJid, NOTICE);
+      try {
+        await session.ctx?.transport?.sendText?.(groupJid, NOTICE);
+      } catch (e) {
+        log.warn(`[${groupJid}] não foi possível avisar da reconexão: ${errMsg(e)}`);
+      }
     }));
+    for (const session of interrupted) session.resumeFailures = 0;
 
     // Cada chat em paralelo (um grupo não atrasa o outro); dentro do chat, na ordem de envio.
     const seqAtStart = new Map(gameManager.sessions().map((s) => [s, s.turnSeq]));
@@ -131,6 +164,10 @@ export function createResilience({ games, gameManager, handle, getPrefix, quietM
   }
 
   function disconnected() {
+    if (gameManager.online) {
+      dropStartedAt = Date.now();
+      notifiedGroups.clear();
+    }
     synced = false;
     recovering = false;
     gameManager.pauseAll();

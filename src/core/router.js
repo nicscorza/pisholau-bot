@@ -11,29 +11,58 @@ import {
   formatMention,
   formatRanking,
   formatRecord,
-  getLevelProgress,
+  formatXpRanking,
   getLevelTitle,
   jidToNumber,
   plural,
 } from './utils.js';
-import { CARD_THEMES, generateProfileCard } from '../utils/profileCard.js';
+import { CARD_THEMES, generateLevelUpCard, generateProfileCard } from '../utils/profileCard.js';
 import { shopItems } from '../data/shopItems.js';
-import { OWNER_JID } from '../config.js';
+import { getXpProgress } from '../utils/xpProgress.js';
+import { OWNER_JID, OWNER_NAME } from '../config.js';
 import { hasVipAccess } from '../db/database.js';
 import { createSticker, renameSticker } from '../utils/sticker.js';
 import { generateReply } from '../services/ai.js';
 import { createAutoResponder } from '../services/autoResponses.js';
 import {
+  claimGreeting,
   claimPrivateIntroduction,
+  completeGreeting,
+  configureGreetingStore,
   completePrivateIntroduction,
   getRecentChatMessages,
-  rememberChatMessage,
+  releaseGreeting,
   releasePrivateIntroduction,
+  rememberChatMessage,
 } from '../services/aiContext.js';
+import { createJsonStore } from '../services/jsonStore.js';
+import {
+  createFeedbackStore,
+  FEEDBACK_LABELS,
+  formatFeedbackAnswer,
+  formatFeedbackLog,
+  MAX_FEEDBACK_LENGTH,
+} from '../services/feedbacks.js';
+
+export const AI_RECOVERY_PHRASES = Object.freeze([
+  'mal aí, caí rapidinho aqui mas já voltei',
+  'opa, a conexão deu uma oscilada aqui, mas já voltei',
+  'relaxa, só tirei um cochilo rapidinho e voltei',
+  'foi mal, caí por um instante mas já tô de volta',
+  'eita, deu uma caída rápida aqui, mas já voltei',
+  'calma que eu só dei uma piscada e já voltei',
+  'desculpa a queda rápida, mas já tô aqui de novo',
+]);
 
 const senderIds = (ctx) => [ctx.senderJid, ...(ctx.senderAltJids ?? [])];
 const bioGraphemeSegmenter = new Intl.Segmenter('pt-BR', { granularity: 'grapheme' });
-const isOwner = (ctx) => Boolean(OWNER_JID) && senderIds(ctx).includes(OWNER_JID);
+export function mentionsBotName(text) {
+  const normalized = String(text ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return /(?<![a-z0-9_])(?:pisholau|bot)(?![a-z0-9_])/i.test(normalized);
+}
 const isVip = (ctx, db) => senderIds(ctx).some((id) => hasVipAccess(db, id));
 const normalizeThemeName = (value) => String(value ?? '')
   .normalize('NFD')
@@ -70,9 +99,61 @@ const PENDING_AI_MENTIONS_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../data/pending-ai-mentions.json',
 );
-const PENDING_AI_MENTION_MAX_AGE_MS = 30 * 60 * 1_000;
+const PENDING_AI_MENTION_MAX_AGE_MS = 5 * 60 * 1_000;
 const MAX_RECOVERED_AI_MENTIONS = 5;
 const AI_REPLY_LINE_DELAY_MS = 500;
+export const MESSAGE_XP_COOLDOWN_MS = 7_000;
+export const MESSAGE_XP_AMOUNT = 1;
+const XP_OFF_REMINDER_EVERY = 3;
+const ANSWERED_AI_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
+const RANKING_CATEGORIES = [
+  ['forca', 'vitórias'],
+  ['termo', 'vitórias'],
+  ['milhao', 'vitórias'],
+  ['gartic', 'acertos'],
+  ['bandeira', 'acertos'],
+];
+
+const normalizeForAffinity = (value) =>
+  String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+/** Perguntas diretas sobre o funcionamento/comandos do bot. */
+export function asksHowBotWorks(text) {
+  return /\b(como (?:voce |vc |ce |o bot |isso |ele )?funciona|(?:quais|que|cade os?) (?:sao )?(?:os )?(?:seus )?(?:comandos?|jogos)|(?:o que|oq) (?:voce|vc|ce|o bot|ele) (?:faz|sabe fazer)|(?:o que|oq) (?:da pra|posso) (?:jogar|fazer)|como (?:que )?(?:se )?(?:joga|jogo|usa|uso)|lista de comandos)\b/
+    .test(normalizeForAffinity(text));
+}
+
+/** Pergunta que pede uma pessoa do grupo: 'sorteio' | 'positive' | 'other' | null. */
+export function detectPeopleQuestion(text) {
+  const t = String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/\b(?:sorteia|sorteie|sortear|sorteio)\b/.test(t)) return 'sorteio';
+  const affinity = detectAffinityQuestion(text);
+  const aboutPeople = affinity
+    || /\bquem\b.{0,30}\b(?:mais|menos|melhor|pior)\b/.test(t)
+    || /\bquem (?:do grupo|daqui|aqui|da galera)\b/.test(t)
+    || /\b(?:escolhe|escolha|marca|elogia|elogie|zoa|zoe|desafia|desafie|xinga)\b.{0,20}\b(?:alguem|uma pessoa|um membro|algum membro|um de nos)\b/.test(t);
+  if (!aboutPeople) return null;
+  if (affinity === 'love') return 'positive';
+  const negative = affinity === 'hate' || /\b(?:menos|pior|chato|feio|burro|zoa|zoe|xinga|ruim|corno)\b/.test(t);
+  const positive = /\b(?:elogia|elogie|melhor|legal|inteligente|lindo|linda|bonito|bonita|gato|gata|brabo|foda|gente boa|engracado|esperto|craque|humilde)\b/.test(t);
+  return positive && !negative ? 'positive' : 'other';
+}
+
+/** Detecta perguntas do tipo "quem você mais ama/odeia no grupo?". */
+export function detectAffinityQuestion(text) {
+  const normalized = normalizeForAffinity(text);
+  if (!/\bquem\b/.test(normalized)) return null;
+  if (/\b(odeia|odeio|detesta|detesto|desgosta|desgosto|menos gosta|menos curte|mais chato|inimig|zoaria|zoa mais|mais zoa)\b/.test(normalized)) {
+    return 'hate';
+  }
+  if (/\b(ama|amo|gosta mais|mais gosta|curte mais|mais curte|prefere|favorit[oa])\b/.test(normalized)) {
+    return 'love';
+  }
+  return null;
+}
 
 export function createRouter({
   games,
@@ -82,8 +163,27 @@ export function createRouter({
   cooldownMs = 2000,
   pendingAiMentionsPath = PENDING_AI_MENTIONS_PATH,
   autoResponsesPath,
+  xpCooldownMs = MESSAGE_XP_COOLDOWN_MS,
+  logGroupId = null,
 }) {
+  // Os demais arquivos de estado ficam ao lado da fila da IA (data/).
+  const dataDir = path.dirname(pendingAiMentionsPath);
+  configureGreetingStore(path.join(dataDir, 'help-greeted.json'));
+  const feedbacks = createFeedbackStore(path.join(dataDir, 'feedbacks.json'));
+  const answeredStore = createJsonStore(path.join(dataDir, 'ai-answered.json'), []);
+  const levelUpCounts = new Map();
   const autoResponder = createAutoResponder({ configPath: autoResponsesPath });
+  const messageXpCooldownMs = Number.isFinite(Number(xpCooldownMs))
+    ? Math.max(0, Number(xpCooldownMs))
+    : MESSAGE_XP_COOLDOWN_MS;
+  const isOwner = (ctx) => senderIds(ctx).some((id) => {
+    if (typeof db.isOwner === 'function') return db.isOwner(id);
+    const configuredOwner = process.env.OWNER_JID?.trim() || OWNER_JID;
+    return Boolean(configuredOwner) && id === configuredOwner;
+  });
+  const currentOwnerName = () => process.env.OWNER_NAME?.trim() || OWNER_NAME;
+  const isBotAddressed = (ctx) =>
+    Boolean(ctx.isBotMentioned || ctx.isReplyToBot || ctx.isBotNameTriggered);
   const byType = new Map(games.map((g) => [g.type, g]));
   const normalizeGameKey = (value) =>
     String(value ?? '')
@@ -131,25 +231,333 @@ export function createRouter({
   }
 
   const say = (ctx, text) => ctx.transport.sendText(ctx.groupJid, text);
-  async function sendAiReply(ctx, message) {
-    const lines = message.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 3);
+  async function sendAiReply(ctx, message, { memberMentions = [], commandHint = null } = {}) {
+    const lines = message.split('\n').map((line) => line.trim()).filter(Boolean)
+      .slice(0, commandHint ? 2 : 3);
+    if (commandHint) lines.push(commandHint);
     for (const [index, line] of lines.entries()) {
       if (index > 0) {
         await new Promise((resolve) => setTimeout(resolve, AI_REPLY_LINE_DELAY_MS));
       }
-      const sent = await ctx.transport.sendText(
-        ctx.groupJid,
-        line,
-        [],
-        index === 0 ? ctx.msg : null,
-      );
-      if (!sent) return false;
+      const lineMentions = [...new Set([
+        ...(index === 0 && ctx.isGroup && ctx.senderJid ? [ctx.senderJid] : []),
+        ...memberMentions
+          .filter((jid) => new RegExp(`@${jidToNumber(jid)}(?!\\d)`).test(line)),
+      ])];
+      let sent;
+      try {
+        sent = await ctx.transport.sendText(
+          ctx.groupJid,
+          line,
+          lineMentions,
+          index === 0 ? ctx.msg ?? null : null,
+        );
+      } catch (error) {
+        if (index === 0) throw error;
+        log.warn(`[${ctx.groupJid}] resposta da IA enviada só em parte: ${errMsg(error)}`);
+        return true;
+      }
+      if (!sent) return index > 0;
+      // Grava já na primeira linha: uma queda no meio não pode gerar resposta repetida.
+      if (index === 0) await markAiMessageCompleted(ctx.groupJid, ctx.key);
     }
     return true;
+  }
+
+  const messageXpCooldown = new Map();
+  const isOwnerId = (id) => {
+    if (!id) return false;
+    if (typeof db.isOwner === 'function') return db.isOwner(id);
+    const configuredOwner = process.env.OWNER_JID?.trim() || OWNER_JID;
+    return Boolean(configuredOwner) && id === configuredOwner;
+  };
+  const resolveCanonicalId = (id) =>
+    (typeof db.resolveUserId === 'function' ? db.resolveUserId(id) : id) ?? id;
+  const displayNameFor = (ctx, userId) => {
+    let savedName = null;
+    try {
+      savedName = db.getProfile(ctx.groupJid, userId)?.user_name ?? null;
+    } catch {
+      savedName = null;
+    }
+    const pushName = ctx.senderName?.trim();
+    const isRawLidName = (value) => userId?.endsWith('@lid') && value === jidToNumber(userId);
+    return [pushName, savedName].find((value) => value && !isRawLidName(value))
+      || jidToNumber(userId)
+      || 'Jogador';
+  };
+
+  /** Busca nome do grupo e membros (metadados + atividade recente) para contextualizar a IA. */
+  async function resolveGroupContext(ctx) {
+    if (!ctx.isGroup) return null;
+    let metadata = ctx.groupMetadata ?? null;
+    if (!metadata && typeof ctx.transport?.getGroupMetadata === 'function') {
+      try {
+        metadata = await ctx.transport.getGroupMetadata(ctx.groupJid);
+      } catch (error) {
+        log.warn(`[${ctx.groupJid}] metadados do grupo indisponíveis para a IA: ${errMsg(error)}`);
+      }
+    }
+    const groupName = String(ctx.groupName ?? metadata?.subject ?? '').trim() || null;
+    let activityRows = [];
+    try {
+      activityRows = typeof db.getGroupActivity === 'function'
+        ? db.getGroupActivity(ctx.groupJid, 100)
+        : [];
+    } catch (error) {
+      log.warn(`[${ctx.groupJid}] falha ao carregar atividade do grupo: ${errMsg(error)}`);
+    }
+    const activityByKey = new Map();
+    for (const row of activityRows) {
+      if (!row?.user_id) continue;
+      activityByKey.set(resolveCanonicalId(row.user_id), row);
+    }
+    const membersByKey = new Map();
+    const activityFor = (ids) => {
+      for (const id of ids) {
+        const row = activityByKey.get(resolveCanonicalId(id));
+        if (row) return row;
+      }
+      return null;
+    };
+    const addMember = (rawIds, rawName, flags = {}) => {
+      const ids = [...new Set((rawIds ?? [])
+        .filter((id) => typeof id === 'string' && id.trim())
+        .map((id) => id.trim()))];
+      if (!ids.length) return null;
+      const key = resolveCanonicalId(ids.find((id) => id.endsWith('@s.whatsapp.net')) ?? ids[0]);
+      const existing = membersByKey.get(key);
+      const activity = flags.activity ?? activityFor(ids);
+      const cleanName = String(rawName ?? '').trim();
+      let fallbackName = cleanName;
+      if (!fallbackName) {
+        try {
+          fallbackName = db.getProfile(ctx.groupJid, ids[0])?.user_name ?? '';
+        } catch {
+          fallbackName = '';
+        }
+      }
+      const name = fallbackName || jidToNumber(ids[0]) || 'Membro';
+      const ownerFlag = Boolean(
+        flags.isOwner
+        || ids.some(isOwnerId)
+        || existing?.isOwner,
+      );
+      if (existing) {
+        existing.ids = [...new Set([...existing.ids, ...ids])];
+        existing.isOwner = existing.isOwner || ownerFlag;
+        if ((!existing.name || existing.name === jidToNumber(existing.jid)) && name) {
+          existing.name = name;
+        }
+        if (activity) {
+          existing.activityScore = Math.max(
+            existing.activityScore,
+            (Number(activity.messages) || 0) * 100 + (Number(activity.xp) || 0),
+          );
+          existing.messages = Math.max(existing.messages, Number(activity.messages) || 0);
+        }
+        return existing;
+      }
+      const member = {
+        jid: ids[0],
+        ids,
+        name,
+        isOwner: ownerFlag,
+        activityScore: activity
+          ? (Number(activity.messages) || 0) * 100 + (Number(activity.xp) || 0)
+          : 0,
+        messages: Number(activity?.messages) || 0,
+      };
+      membersByKey.set(key, member);
+      return member;
+    };
+
+    const participants = Array.isArray(ctx.groupMembers)
+      ? ctx.groupMembers
+      : (Array.isArray(metadata?.participants) ? metadata.participants : []);
+    for (const participant of participants) {
+      if (typeof participant === 'string') {
+        const added = addMember([participant]);
+        if (added) added.current = true;
+        continue;
+      }
+      if (!participant || typeof participant !== 'object') continue;
+      const added = addMember(
+        [
+          participant.id,
+          participant.jid,
+          participant.phoneNumber,
+          participant.lid,
+          participant.userJid,
+          participant.user_id,
+        ],
+        participant.notify
+          ?? participant.name
+          ?? participant.vname
+          ?? participant.verifiedName
+          ?? participant.user_name
+          ?? participant.nome,
+        { isOwner: Boolean(participant.isOwner) },
+      );
+      if (added) added.current = true;
+    }
+    for (const row of activityRows) {
+      if (row?.user_id) addMember([row.user_id], row.user_name, { activity: row });
+    }
+    if (ctx.senderJid) {
+      addMember(
+        [ctx.senderJid, ...(ctx.senderAltJids ?? [])],
+        ctx.senderName?.trim() || null,
+        { isOwner: isOwnerId(ctx.senderJid) },
+      );
+    }
+    const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
+    const notBot = [...membersByKey.values()].filter((member) => !member.ids.some((id) => botIds.has(id)));
+    // Quem só está no histórico do banco pode já ter saído do grupo.
+    const current = notBot.filter((member) => member.current);
+    return { groupName, members: current.length ? current : notBot };
+  }
+
+  /** Positiva favorece o criador; sorteio é aleatório de verdade (feito aqui, não pela IA). */
+  function choosePerson(members, kind) {
+    if (kind === 'positive') {
+      const owner = members.find((member) => member.isOwner);
+      if (owner) return owner;
+    }
+    const others = kind === 'other' ? members.filter((member) => !member.isOwner) : members;
+    const pool = others.length ? others : members;
+    return pool[Math.floor(Math.random() * pool.length)] ?? null;
+  }
+
+  async function awardGroupMessageXp(ctx) {
+    if (!ctx.isGroup || ctx.fromMe || !ctx.senderJid) return null;
+    const now = Date.now();
+    const settings = ctx.groupSettings ?? db.getGroupSettings(ctx.groupJid);
+    const enabled = Boolean(settings?.xp_enabled ?? 1);
+    const cooldownKey = `${ctx.groupJid}|${ctx.senderJid}`;
+    const lastAt = messageXpCooldown.get(cooldownKey);
+    const canEarn = enabled
+      && (lastAt === undefined || now - lastAt >= messageXpCooldownMs);
+    const name = displayNameFor(ctx, ctx.senderJid);
+    let result;
+    try {
+      result = db.recordGroupMessage(
+        ctx.groupJid,
+        ctx.senderJid,
+        name,
+        canEarn ? MESSAGE_XP_AMOUNT : 0,
+        now,
+      );
+    } catch (error) {
+      log.error(`[${ctx.groupJid}] falha ao registrar XP de mensagem: ${errMsg(error)}`);
+      return null;
+    }
+    if (!canEarn) return null;
+    messageXpCooldown.set(cooldownKey, now);
+    if (messageXpCooldown.size > 5_000) {
+      for (const [key, timestamp] of messageXpCooldown) {
+        if (now - timestamp > 60_000) messageXpCooldown.delete(key);
+      }
+    }
+    return { ...result, userId: ctx.senderJid, name };
+  }
+
+  async function sendLevelUpCard(ctx, result) {
+    if (!result) return;
+    const previousLevel = getXpProgress(result.previousXp).level;
+    const newLevel = getXpProgress(result.totalXp).level;
+    if (newLevel <= previousLevel) return;
+    const profile = db.getProfile(ctx.groupJid, result.userId);
+    const level = getXpProgress(profile.xp);
+    const name = displayNameFor(ctx, result.userId);
+    let avatarBufferOrUrl = DEFAULT_AVATAR;
+    try {
+      const pictureUrl = await ctx.transport.getProfilePictureUrl?.(result.userId);
+      if (pictureUrl) avatarBufferOrUrl = pictureUrl;
+    } catch (error) {
+      log.warn(`[${ctx.groupJid}] foto indisponível no level up; usando avatar padrão (${errMsg(error)}).`);
+    }
+    let caption = `🎉 @${jidToNumber(result.userId)} subiu para o *nível ${level.level}*!`;
+    const levelUps = (levelUpCounts.get(ctx.groupJid) ?? 0) + 1;
+    levelUpCounts.set(ctx.groupJid, levelUps);
+    if (levelUps % XP_OFF_REMINDER_EVERY === 0) {
+      caption += `\n\n💡 Admins podem desativar o XP com *${ctx.prefix}xp off*`;
+    }
+    try {
+      const card = await generateLevelUpCard({
+        name,
+        avatarBufferOrUrl,
+        level: level.level,
+        xp: profile.xp,
+        xpPercent: level.percent,
+        xpToNextLevel: level.goal - level.xp,
+        backgroundId: profile.equipped_bg,
+        frameId: profile.equipped_frame,
+        themeId: hasThemeAccess(ctx, db, profile.equipped_theme, result.userId)
+          ? profile.equipped_theme
+          : DEFAULT_THEME_ID,
+      });
+      if (typeof ctx.transport.sendImage === 'function') {
+        await ctx.transport.sendImage(ctx.groupJid, card, caption, [result.userId]);
+      } else {
+        await ctx.transport.sendText(ctx.groupJid, caption, [result.userId]);
+      }
+    } catch (error) {
+      log.warn(`[${ctx.groupJid}] falha ao gerar card de level up; enviando texto (${errMsg(error)}).`);
+      try {
+        await say(ctx, caption);
+      } catch {
+        // sem transporte disponível
+      }
+    }
   }
   let pendingAiMentions = null;
   let pendingAiMentionsLoad = null;
   let pendingAiMentionsWrite = Promise.resolve();
+  let reprocessingAiMentions = null;
+  const MAX_COMPLETED_AI_MESSAGES = 5_000;
+  const completedAiMessages = new Map(
+    answeredStore.data.filter((entry) =>
+      Array.isArray(entry) && Date.now() - entry[1] < ANSWERED_AI_MAX_AGE_MS),
+  );
+  const processingAiMessages = new Set();
+  let lastRecoveryPhraseIndex = -1;
+  const aiMessageKey = (groupJid, key) =>
+    key?.id ? `${groupJid}|${key.id}` : null;
+  const isAiCompleted = (groupJid, key) => completedAiMessages.has(aiMessageKey(groupJid, key));
+  const isStale = (sentAt) => Boolean(sentAt) && Date.now() - sentAt > PENDING_AI_MENTION_MAX_AGE_MS;
+  async function removePendingAiMention(match) {
+    await loadPendingAiMentions();
+    const remaining = pendingAiMentions.filter((item) => !match(item));
+    if (remaining.length === pendingAiMentions.length) return;
+    pendingAiMentions = remaining;
+    await persistPendingAiMentions();
+  }
+  async function markAiMessageCompleted(groupJid, key) {
+    const id = aiMessageKey(groupJid, key);
+    if (!id || completedAiMessages.has(id)) return;
+    completedAiMessages.set(id, Date.now());
+    if (completedAiMessages.size > MAX_COMPLETED_AI_MESSAGES) {
+      completedAiMessages.delete(completedAiMessages.keys().next().value);
+    }
+    answeredStore.set([...completedAiMessages]);
+    answeredStore.save();
+    try {
+      await removePendingAiMention((item) => aiMessageKey(item.jid, item.messageKey) === id);
+    } catch (error) {
+      log.warn(`[${groupJid}] falha ao limpar a fila da IA: ${errMsg(error)}`);
+    }
+  }
+  const pickRecoveryPhrase = () => {
+    if (AI_RECOVERY_PHRASES.length === 1) return AI_RECOVERY_PHRASES[0];
+    let index = Math.floor(Math.random() * AI_RECOVERY_PHRASES.length);
+    if (index === lastRecoveryPhraseIndex) {
+      index = (index + 1 + Math.floor(Math.random() * (AI_RECOVERY_PHRASES.length - 1)))
+        % AI_RECOVERY_PHRASES.length;
+    }
+    lastRecoveryPhraseIndex = index;
+    return AI_RECOVERY_PHRASES[index];
+  };
   async function loadPendingAiMentions() {
     if (pendingAiMentions) return pendingAiMentions;
     pendingAiMentionsLoad ??= (async () => {
@@ -190,6 +598,9 @@ export function createRouter({
     await write;
   }
   async function enqueueAiMention(ctx, text) {
+    if (ctx.fromMe || (ctx.isGroup && !isBotAddressed(ctx))) return;
+    const messageKey = aiMessageKey(ctx.groupJid, ctx.key);
+    if (messageKey && completedAiMessages.has(messageKey)) return;
     await loadPendingAiMentions();
     const queue = pendingAiMentions;
     const id = ctx.key?.id;
@@ -201,6 +612,8 @@ export function createRouter({
       sender: ctx.senderJid,
       text,
       timestamp: Date.now(),
+      sentAt: ctx.sentAt ?? null,
+      addressed: true,
     });
     await persistPendingAiMentions();
   }
@@ -212,6 +625,119 @@ export function createRouter({
     const reacted = await ctx.transport.react(ctx.groupJid, ctx.key, '🤐');
     if (!reacted) log.warn(`[${ctx.groupJid}] não foi possível enviar a reação de falha da IA.`);
   }
+  async function groupDisplayName(ctx, groupId) {
+    if (!groupId) return 'Grupo desconhecido';
+    try {
+      if (typeof ctx.transport?.getGroupMetadata === 'function') {
+        const metadata = await ctx.transport.getGroupMetadata(groupId);
+        const subject = String(metadata?.subject ?? '').trim();
+        if (subject) return subject;
+      }
+    } catch (error) {
+      log.warn(`[${groupId}] metadados do grupo indisponíveis: ${errMsg(error)}`);
+    }
+    return groupId;
+  }
+
+  async function buildRankingMessage(ctx, requestedGame, scope) {
+    const normalized = normalizeGameKey(requestedGame);
+    const isGeneral = scope === 'general';
+    if (normalized === 'xp') {
+      const rows = isGeneral
+        ? db.getXpRankingGlobal(10)
+        : db.getXpRanking(ctx.groupJid, 10);
+      return formatXpRanking(
+        rows,
+        isGeneral ? '🏆 *Ranking geral de XP (todos os grupos)*' : '🏆 *Ranking de XP do grupo*',
+      );
+    }
+    if (!requestedGame) {
+      if (isGeneral) {
+        const categories = RANKING_CATEGORIES
+          .filter(([type]) => byType.has(type))
+          .map(([type, unit]) => {
+            const game = byType.get(type);
+            const rows = db.getGlobalRanking(type, 10);
+            const title = `🎮 *${game.name}* — ${unit}`;
+            return rows.length
+              ? formatRanking(rows, title, game.rankingLabels)
+              : `${title}\nAinda sem registros.`;
+          });
+        return `🏆 *Ranking geral (todos os grupos)*\n\n${categories.join('\n\n')}`;
+      }
+      const sections = games
+        .map((game) => {
+          const rows = db.getRanking(ctx.groupJid, game.type, 10);
+          return rows.length
+            ? formatRanking(rows, `🏆 *${game.name}*`, game.rankingLabels)
+            : null;
+        })
+        .filter(Boolean);
+      return sections.length ? sections.join('\n\n') : '🏆 Ainda não há registros de vitórias nos jogos.';
+    }
+    const game = gameKeys.get(normalized);
+    if (!game) {
+      const options = games.map((g) => `• ${g.type} — ${g.name}`).join('\n');
+      return `🤔 Não reconheço esse jogo. Opções válidas:\n${options}`;
+    }
+    const rows = isGeneral
+      ? db.getGlobalRanking(game.type, 10)
+      : db.getRanking(ctx.groupJid, game.type, 10);
+    let message = formatRanking(
+      rows,
+      isGeneral
+        ? `🏆 *Ranking geral de ${game.name} (todos os grupos)*`
+        : `🏆 *Ranking de ${game.name}*`,
+      game.rankingLabels,
+    );
+    if (game.type === 'gartic') {
+      message += `\n\n${await formatGarticRecordHighlight(ctx)}`;
+    }
+    return message;
+  }
+
+  async function formatGarticRecordHighlight(ctx) {
+    const best = db.getBestRecordGroup?.('gartic');
+    if (!best || !(Number(best.best_rounds) > 0)) {
+      return '🎖️ *Maior recorde do Gartic entre grupos:* ainda sem recorde.';
+    }
+    const currentRecord = db.getRecord(ctx.groupJid, 'gartic');
+    const groupLabel = await groupDisplayName(ctx, best.group_id);
+    const suffix = best.group_id === ctx.groupJid ? ' (este grupo)' : '';
+    const rounds = `${best.best_rounds} ${best.best_rounds === 1 ? 'rodada' : 'rodadas'}`;
+    let line = `🎖️ *Maior recorde do Gartic entre grupos:* ${groupLabel}${suffix} — ${rounds}`;
+    if (Number(currentRecord.best_rounds) > 0) {
+      line += `\n🎯 Recorde deste grupo: ${currentRecord.best_rounds} ${currentRecord.best_rounds === 1 ? 'rodada' : 'rodadas'}`;
+    }
+    return line;
+  }
+
+  /** Gerado a partir do próprio !ajuda, para nunca divergir dos comandos reais. */
+  function botKnowledge(activePrefix) {
+    const starts = games
+      .map((game) => `${game.name}: ${game.startCommands.map((c) => activePrefix + c).join(' ou ')}`)
+      .join('\n');
+    // Marcador no lugar do prefixo: "*" ou "_" sumiriam junto com o markdown.
+    const help = helpText('\u0002', false)
+      .replace(/[*_`]/g, '')
+      .replace(/\p{Extended_Pictographic}\uFE0F?/gu, '')
+      .replace(/^[ \t]+|[ \t]+$/gm, '')
+      .replace(/\n{2,}/g, '\n')
+      .replace(/<([^<>\n]+)>/g, '[$1]')
+      .replaceAll('\u0002', activePrefix);
+    return `para começar cada jogo:\n${starts}\n${help}`;
+  }
+  /** Comando exato quando a pessoa diz que quer jogar algo. */
+  function playCommandFor(text, activePrefix) {
+    const normalized = normalizeForAffinity(text);
+    if (/\bnao (?:quero|vou|bora)\b/.test(normalized)) return null;
+    const wanted = normalized.match(/\b(?:quero|queria|bora|vamos|vamo|partiu|simbora)\b(?: \S+){0,2}? (?:jogar |jogo de |um |uma )*(.+)/);
+    if (!wanted) return null;
+    const target = normalizeGameKey(wanted[1]);
+    const match = [...gameKeys].find(([key]) => target.startsWith(key));
+    return match ? `${activePrefix}${match[1].startCommands[0]}` : null;
+  }
+
   async function handleAiFailure(ctx, text, queueOnFailure) {
     if (queueOnFailure) {
       try {
@@ -227,74 +753,172 @@ export function createRouter({
     history,
     { queueOnFailure = true, skipCooldown = false, recovering = false } = {},
   ) {
-    if (ctx.isGroup && !db.getGroupSettings(ctx.groupJid).ai_enabled) return;
-    const text = ctx.quotedText
-      ? `Mensagem citada: ${ctx.quotedText}\nMensagem atual: ${ctx.text}`
-      : ctx.text;
-    if (ctx.transport.isConnected?.() === false) {
-      await handleAiFailure(ctx, text, queueOnFailure);
-      return;
+    const messageKey = aiMessageKey(ctx.groupJid, ctx.key);
+    if (messageKey && (completedAiMessages.has(messageKey) || processingAiMessages.has(messageKey))) {
+      return false;
     }
-    const reply = await generateReply({
-      text,
-      userId: ctx.senderJid,
-      chatId: ctx.groupJid,
-      sender: ctx.senderName?.trim() || jidToNumber(ctx.senderJid),
-      prefix: ctx.prefix,
-      history,
-      skipCooldown,
-    });
-    if (!reply) {
-      await handleAiFailure(ctx, text, queueOnFailure);
-      return;
+    if (isStale(ctx.sentAt)) return false;
+    if (ctx.isGroup) {
+      const gs = db.getGroupSettings(ctx.groupJid);
+      if (!gs.bot_enabled || !gs.ai_enabled) return false;
     }
-    const message = recovering
-      ? `mal aí, tinha caído aqui mas já voltei!\n\n${reply}`
-      : reply;
-    const sent = await sendAiReply(ctx, message);
-    if (!sent) {
-      await handleAiFailure(ctx, text, queueOnFailure);
+    if (messageKey) processingAiMessages.add(messageKey);
+    const greetingKey = ctx.isGroup ? `group:${ctx.groupJid}` : null;
+    const firstTime = greetingKey ? claimGreeting(greetingKey) : false;
+    const releaseGreetingOnFailure = () => {
+      if (firstTime) releaseGreeting(greetingKey);
+    };
+    let cooledDown = false;
+    try {
+      const text = ctx.quotedText
+        ? `Mensagem citada: ${ctx.quotedText}\nMensagem atual: ${ctx.text}`
+        : ctx.text;
+      if (ctx.transport.isConnected?.() === false) {
+        releaseGreetingOnFailure();
+        await handleAiFailure(ctx, text, queueOnFailure);
+        return false;
+      }
+      let groupContext = null;
+      if (ctx.isGroup) {
+        try {
+          groupContext = await resolveGroupContext(ctx);
+        } catch (error) {
+          log.warn(`[${ctx.groupJid}] falha ao montar contexto do grupo para a IA: ${errMsg(error)}`);
+        }
+      }
+      const members = groupContext?.members ?? [];
+      const botIds = new Set(ctx.transport.getBotIds?.() ?? []);
+      // Se a pessoa já marcou alguém, não sorteamos outra por cima.
+      const namedSomeone = (ctx.mentionedJids ?? []).some((jid) => !botIds.has(jid));
+      const kind = namedSomeone ? null : detectPeopleQuestion(ctx.text);
+      const chosenMember = kind ? choosePerson(members, kind) : null;
+      const reply = await generateReply({
+        text,
+        userId: ctx.senderJid,
+        chatId: ctx.groupJid,
+        sender: ctx.senderName?.trim() || jidToNumber(ctx.senderJid),
+        prefix: ctx.prefix,
+        botKnowledge: botKnowledge(ctx.prefix),
+        onCooldown: () => { cooledDown = true; },
+        history,
+        skipCooldown,
+        isOwner: isOwner(ctx),
+        ownerName: currentOwnerName(),
+        groupName: groupContext?.groupName ?? ctx.groupName ?? null,
+        groupMembers: members,
+        chosenMember,
+      });
+      if (!reply) {
+        releaseGreetingOnFailure();
+        // Ignorada de propósito pelo cooldown: não é pendência para recuperar depois.
+        // Falha só do modelo, com a conexão de pé, não é "queda": reage e não enfileira.
+        const dropped = ctx.transport.isConnected?.() === false;
+        if (!cooledDown) await handleAiFailure(ctx, text, queueOnFailure && dropped);
+        return false;
+      }
+      let answer = reply;
+      if (chosenMember) {
+        const tag = `@${jidToNumber(chosenMember.jid)}`;
+        // A escolha é do código: troca outro membro marcado pela IA e nunca deixa a frase sem ninguém.
+        for (const member of members) {
+          const other = `@${jidToNumber(member.jid)}`;
+          if (other !== tag) answer = answer.replace(new RegExp(`${other}(?!\\d)`, 'g'), tag);
+        }
+        if (!answer.includes(tag)) answer = `${answer} ${tag}`;
+      }
+      const helpCommand = `${ctx.prefix}ajuda`;
+      let message = (firstTime || asksHowBotWorks(ctx.text)) && !answer.includes(helpCommand)
+        ? `${answer} — manda ${helpCommand} pra ver os comandos e jogos`
+        : answer;
+      const playCommand = playCommandFor(ctx.text, ctx.prefix);
+      if (recovering) message = `${pickRecoveryPhrase()}\n\n${message}`;
+      const sent = await sendAiReply(ctx, message, {
+        memberMentions: members.map((member) => member.jid),
+        commandHint: playCommand && !answer.includes(playCommand) ? `manda ${playCommand} pra começar` : null,
+      });
+      if (!sent) {
+        releaseGreetingOnFailure();
+        await handleAiFailure(ctx, text, queueOnFailure);
+        return false;
+      }
+      if (firstTime) completeGreeting(greetingKey);
+      await markAiMessageCompleted(ctx.groupJid, ctx.key);
+      return true;
+    } catch (error) {
+      releaseGreetingOnFailure();
+      throw error;
+    } finally {
+      if (messageKey) processingAiMessages.delete(messageKey);
     }
   }
   async function reprocessPendingAiMentions(transport) {
-    const queue = await loadPendingAiMentions();
-    const now = Date.now();
-    const recent = queue
-      .filter((item) => {
-        const age = now - item.timestamp;
-        return age >= 0 && age <= PENDING_AI_MENTION_MAX_AGE_MS;
-      })
-      .sort((a, b) => b.timestamp - a.timestamp)
-      .slice(0, MAX_RECOVERED_AI_MENTIONS);
+    if (reprocessingAiMentions) return reprocessingAiMentions;
+    reprocessingAiMentions = (async () => {
+      const queue = await loadPendingAiMentions();
+      const now = Date.now();
+      const recent = queue
+        .filter((item) => {
+          const age = now - (item.sentAt ?? item.timestamp);
+          return item.addressed === true
+            && age >= -60_000 && age <= PENDING_AI_MENTION_MAX_AGE_MS
+            && !isAiCompleted(item.jid, item.messageKey);
+        })
+        .sort((a, b) => b.timestamp - a.timestamp)
+        // Só a mais recente de cada grupo, para não responder várias de uma vez.
+        .filter((item, index, list) => list.findIndex((other) => other.jid === item.jid) === index)
+        .slice(0, MAX_RECOVERED_AI_MENTIONS);
 
-    pendingAiMentions = [];
-    await persistPendingAiMentions();
+      // Descarta velhas/já respondidas; cada item restante só sai depois da tentativa.
+      pendingAiMentions = [...recent];
+      await persistPendingAiMentions();
 
-    for (const item of recent) {
-      if (!db.getGroupSettings(item.jid).ai_enabled) continue;
-      const ctx = {
-        transport,
-        groupJid: item.jid,
-        senderJid: item.sender,
-        senderName: jidToNumber(item.sender),
-        text: item.text,
-        key: item.messageKey,
-        isGroup: true,
-        isBotMentioned: true,
-        prefix: db.getGroupPrefix(item.jid) ?? prefix,
-      };
-      try {
-        await respondToBotInteraction(
-          ctx,
-          getRecentChatMessages(item.jid),
-          { queueOnFailure: false, skipCooldown: true, recovering: true },
-        );
-      } catch (error) {
-        log.error(`[${item.jid}] falha ao recuperar menção pendente: ${errMsg(error)}`);
+      const recoveryNotifiedGroups = new Set();
+      for (const item of recent) {
+        const gs = db.getGroupSettings(item.jid);
+        if (isAiCompleted(item.jid, item.messageKey)
+          || (item.isBotMentioned === false && !item.isReplyToBot)
+          || !gs.bot_enabled || !gs.ai_enabled) {
+          await removePendingAiMention((other) => other === item);
+          continue;
+        }
+        const ctx = {
+          transport,
+          groupJid: item.jid,
+          senderJid: item.sender,
+          senderName: jidToNumber(item.sender),
+          text: item.text,
+          key: item.messageKey,
+          isGroup: true,
+          isBotMentioned: item.isBotMentioned !== false,
+          isReplyToBot: Boolean(item.isReplyToBot),
+          prefix: db.getGroupPrefix(item.jid) ?? prefix,
+        };
+        const recovering = !recoveryNotifiedGroups.has(item.jid);
+        try {
+          const sent = await respondToBotInteraction(
+            ctx,
+            getRecentChatMessages(item.jid),
+            { queueOnFailure: false, skipCooldown: true, recovering },
+          );
+          if (sent && recovering) recoveryNotifiedGroups.add(item.jid);
+        } catch (error) {
+          log.error(`[${item.jid}] falha ao recuperar menção pendente: ${errMsg(error)}`);
+        }
+        await removePendingAiMention((other) => other === item);
       }
-    }
+    })().finally(() => {
+      reprocessingAiMentions = null;
+    });
+    return reprocessingAiMentions;
   }
   async function respondToPrivateMessage(ctx, history, isFirstInteraction) {
+    const messageKey = aiMessageKey(ctx.groupJid, ctx.key);
+    if (messageKey && (completedAiMessages.has(messageKey) || processingAiMessages.has(messageKey))) {
+      return;
+    }
+    if (isStale(ctx.sentAt)) return;
+    if (messageKey) processingAiMessages.add(messageKey);
+    let cooledDown = false;
     try {
       const reply = await generateReply({
         text: ctx.text,
@@ -302,18 +926,31 @@ export function createRouter({
         chatId: ctx.groupJid,
         sender: ctx.senderName?.trim() || jidToNumber(ctx.senderJid),
         prefix: ctx.prefix,
+        botKnowledge: botKnowledge(ctx.prefix),
+        onCooldown: () => { cooledDown = true; },
         history,
+        isOwner: isOwner(ctx),
+        ownerName: currentOwnerName(),
       });
       if (!reply) {
         if (isFirstInteraction) releasePrivateIntroduction(ctx.senderJid);
-        await reactToFailedAiMessage(ctx);
+        if (!cooledDown) await reactToFailedAiMessage(ctx);
         return;
       }
-      const introduction =
-        'oi, sou o pisholau, um bot de minigames no whatsapp';
-      const message = isFirstInteraction ? `${introduction}\n\n${reply}` : reply;
+      const helpCommand = `${ctx.prefix}ajuda`;
+      let message = reply;
+      if (isFirstInteraction) {
+        message = `oi, sou o pisholau, um bot de minigames no whatsapp — ` +
+          `manda ${helpCommand} pra ver os comandos e jogos\n\n${reply}`;
+      } else if (asksHowBotWorks(ctx.text) && !reply.includes(helpCommand)) {
+        message = `${reply} — manda ${helpCommand} pra ver os comandos e jogos`;
+      }
+      const playCommand = playCommandFor(ctx.text, ctx.prefix);
 
-      const sent = await sendAiReply(ctx, message);
+      const sent = await sendAiReply(ctx, message, {
+        commandHint: playCommand && !reply.includes(playCommand) ? `manda ${playCommand} pra começar` : null,
+      });
+      if (sent) await markAiMessageCompleted(ctx.groupJid, ctx.key);
       if (isFirstInteraction) {
         if (sent) completePrivateIntroduction(ctx.senderJid);
         else releasePrivateIntroduction(ctx.senderJid);
@@ -321,6 +958,8 @@ export function createRouter({
     } catch (error) {
       if (isFirstInteraction) releasePrivateIntroduction(ctx.senderJid);
       throw error;
+    } finally {
+      if (messageKey) processingAiMessages.delete(messageKey);
     }
   }
   function stickerMemberName(ctx) {
@@ -406,6 +1045,7 @@ export function createRouter({
     `• ${prefix}jogos on/off — libera ou desativa todos os jogos\n` +
     `• ${prefix}individuais on/off — permite ou bloqueia novos jogos individuais (Termo e Show do Milhão)\n` +
     `• ${prefix}coop on/admin/off — libera, restringe a admins ou desativa Forca, Gartic e Bandeiras\n` +
+    `• ${prefix}xp on/off — ativa ou desativa o XP por mensagem no grupo\n` +
     `• ${prefix}ia on/off — ativa ou desativa as respostas da IA no grupo`;
 
   /** 98765 -> "1d 3h 26min 5s"; unidades zeradas são omitidas (mínimo "0s"). */
@@ -428,10 +1068,132 @@ export function createRouter({
     const now = Date.now();
     if (now - (lastMentionAt.get(ctx.groupJid) ?? 0) < mentionCooldownMs) return;
     lastMentionAt.set(ctx.groupJid, now);
-    await say(
+    const greetingKey = ctx.isGroup ? `group:${ctx.groupJid}` : null;
+    const firstTime = greetingKey ? claimGreeting(greetingKey) : false;
+    try {
+      await say(
+        ctx,
+        firstTime
+          ? `oi, sou o pisholau, o bot de minigames do grupo\n` +
+            `manda ${ctx.prefix}ajuda pra ver os comandos e jogos`
+          : 'fala, tô aqui',
+      );
+      if (firstTime) completeGreeting(greetingKey);
+      await markAiMessageCompleted(ctx.groupJid, ctx.key);
+    } catch (error) {
+      if (firstTime) releaseGreeting(greetingKey);
+      throw error;
+    }
+  }
+
+  function helpText(p, forOwner) {
+    const ownerSection = forOwner
+        ? `\n\n👑 *Dono do Bot*\n` +
+          `• ${p}darvip @pessoa — concede VIP\n` +
+          `• ${p}remvip @pessoa — remove VIP\n` +
+          `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
+          `• ${p}responder <texto> — responde um bug/sugestão (no grupo de logs)`
+        : '';
+      return (
+        `📖 *Ajuda do Pisholau*\n\n` +
+          `*🎮 Jogos*\n` +
+          `_Cooperativos:_\n` +
+          `• ${p}gartic — acertem desenhos até o tempo acabar\n` +
+          `• ${p}forca — descubram a palavra juntos, letra por letra\n` +
+          `• ${p}bandeira (${p}bandeiras/${p}flag/${p}flags) — acertem bandeiras\n` +
+          `_Individuais:_\n` +
+          `• ${p}termo — descubra a palavra de 5 letras em 6 tentativas\n` +
+          `• ${p}showdomilhao (${p}show/${p}milhao) — 16 perguntas até R$ 1 milhão\n` +
+          `_Partida:_\n` +
+          `• ${p}dica — pede uma dica · ${p}pular — pula a rodada\n` +
+          `• ${p}parar — encerra a partida · ${p}jogos — lista detalhada\n\n` +
+          `*🖼️ Figurinhas*\n` +
+          `• ${p}fig [modo] (${p}s/${p}sticker) — cria figurinha (\`crop\` padrão)\n` +
+          `• ${p}figsom [modo] — figurinha de vídeo com som (até 10s)\n` +
+          `• [modo]: \`inteiro\`, \`esticar\` ou \`crop\`\n` +
+          `• ${p}renomear / ${p}rename — muda \`Pacote | Autor\` da figurinha\n\n` +
+          `*💰 Economia & Loja*\n` +
+          `• ${p}daily / ${p}diario — resgata moedas diárias\n` +
+          `• ${p}money / ${p}dinheiro — consulta seu saldo\n` +
+          `• ${p}pagar @pessoa <valor> — transfere moedas\n` +
+          `• ${p}loja — lista os itens à venda\n` +
+          `• ${p}comprar <id> — compra um item da loja\n` +
+          `• ${p}ver <tema> — pré-visualiza um tema do perfil\n` +
+          `• ${p}inventario / ${p}mochila — suas fichas de dica e pulo\n\n` +
+          `*👤 Perfil & Ranking*\n` +
+          `• ${p}perfil [@pessoa] — mostra seu card e estatísticas\n` +
+          `• ${p}bio <texto|limpar> — define ou apaga sua bio\n` +
+          `• ${p}temas — lista temas, preços e temas desbloqueados\n` +
+          `• ${p}tema <id> — equipa um tema grátis ou comprado\n` +
+          `• ${p}equipar <id|default> — reequipa um background salvo anteriormente\n` +
+          `• ${p}ranking [jogo] — ranking do grupo (geral ou por jogo)\n` +
+          `• ${p}ranking geral / ${p}ranking <jogo> geral — ranking entre todos os grupos\n` +
+          `• ${p}ranking xp [geral] — ranking de XP por mensagens\n` +
+          `• ${p}recorde [jogo] — recordes de Gartic e Bandeira\n` +
+          `• ${p}vip — vê benefícios VIP\n` +
+          `• ${p}bgcustom — define background personalizado (VIP)\n\n` +
+          `*🛡️ Moderação / Admin*\n` +
+          `• ${p}advertir @pessoa [motivo] — adiciona advertência; 3/3 remove se o bot for admin\n` +
+          `• ${p}limparadv / ${p}removeradv @pessoa — zera advertências\n` +
+          `• ${p}ban @pessoa — remove do grupo\n` +
+          `• ${p}fechar / ${p}abrir — restringe mensagens a admins ou libera para todos\n` +
+          `• ${p}adm / ${p}rebaixar @pessoa — promove ou remove o cargo de admin\n` +
+          `• ${p}apagar — apaga a mensagem respondida para todos\n` +
+          `• ${p}todos [mensagem] / ${p}marcar — menciona todos os membros\n` +
+          `• ${p}regras / ${p}setregras <texto> — consulta ou define as regras\n` +
+          `• ${p}config — mostra as configurações atuais\n` +
+          `• ${p}prefixo <novo> — altera o prefixo do bot\n` +
+          `• ${p}jogos on/off — libera/desativa todos os jogos\n` +
+          `• ${p}individuais on/off — liga/desliga jogos individuais (Termo e Show do Milhão)\n` +
+          `• ${p}coop on/admin/off — libera, restringe a admins ou desativa Forca, Gartic e Bandeiras\n` +
+          `• ${p}xp on/off — liga/desliga o XP por mensagem neste grupo\n` +
+          `• ${p}ia on/off — liga/desliga a IA neste grupo\n` +
+          `• ${p}bot on/off (${p}ativar/${p}desativar) — liga ou desliga o bot neste grupo\n\n` +
+          `*🐞 Fale com o criador*\n` +
+          `• ${p}bug <descrição> — relata um problema\n` +
+          `• ${p}sugestao (${p}sugestão) <descrição> — sugere uma melhoria\n\n` +
+          `*ℹ️ Sistema*\n` +
+          `• ${p}ajuda / ${p}help / ${p}menu — mostra esta mensagem\n` +
+          `• ${p}ping — verifica se o bot está online\n` +
+          `• ${p}id — mostra IDs do chat e do usuário` +
+          ownerSection
+      );
+  }
+
+  async function sendFeedback(ctx, type, rawText) {
+    const text = String(rawText ?? '').trim();
+    const command = `${ctx.prefix}${type}`;
+    if (!text) return say(ctx, `✍️ Escreva junto do comando: *${command} <descrição>*`);
+    if (text.length > MAX_FEEDBACK_LENGTH) {
+      return say(ctx, `⚠️ Texto muito longo. Use até ${MAX_FEEDBACK_LENGTH} caracteres.`);
+    }
+    const unavailable = '⚠️ Não consegui enviar agora. Tente de novo mais tarde.';
+    if (!logGroupId) return say(ctx, unavailable);
+    const userJid = senderIds(ctx).find((id) => id?.endsWith('@s.whatsapp.net')) ?? ctx.senderJid;
+    const feedback = {
+      type,
+      userJid,
+      name: displayNameFor(ctx, ctx.senderJid),
+      number: jidToNumber(userJid),
+      groupName: ctx.isGroup ? await groupDisplayName(ctx, ctx.groupJid) : 'Privado',
+      chatJid: ctx.groupJid,
+      messageId: ctx.key?.id ?? null,
+      text,
+      at: Date.now(),
+    };
+    let key = null;
+    try {
+      key = await ctx.transport.sendTextAndGetKey(logGroupId, formatFeedbackLog(feedback), [userJid]);
+    } catch (error) {
+      log.error(`falha ao enviar ${type} ao grupo de logs: ${errMsg(error)}`);
+    }
+    if (!key?.id) return say(ctx, unavailable);
+    feedbacks.add(key.id, feedback);
+    return say(
       ctx,
-      `oi, sou o pisholau, o bot de minigames do grupo\n` +
-        `manda ${ctx.prefix}ajuda pra ver os comandos e jogos`,
+      `✅ *${FEEDBACK_LABELS[type]} enviado${type === 'sugestao' ? 'a' : ''}!*\n` +
+        `Sua mensagem chegou ao criador do bot. Obrigado por ajudar a melhorar o Pisholau 💚\n` +
+        `Se precisar, ele responde no seu privado.`,
     );
   }
 
@@ -480,33 +1242,44 @@ export function createRouter({
       );
     },
     async ranking(ctx, args = []) {
-      const requestedGame = args.join(' ').trim();
-      if (!requestedGame) {
-        const sections = games
-          .map((game) => {
-            const rows = db.getRanking(ctx.groupJid, game.type, 10);
-            return rows.length
-              ? formatRanking(rows, `🏆 *${game.name}*`, game.rankingLabels)
-              : null;
-          })
-          .filter(Boolean);
-        await say(ctx, sections.length ? sections.join('\n\n') : '🏆 Ainda não há registros de vitórias nos jogos.');
-        return;
+      const raw = args.map((arg) => arg.trim()).filter(Boolean);
+      let scope = 'group';
+      const lastNormalized = raw.length ? normalizeForAffinity(raw.at(-1)) : '';
+      if (['geral', 'global', 'todos', 'all'].includes(lastNormalized)) {
+        scope = 'general';
+        raw.pop();
+      } else if (['grupo', 'local'].includes(lastNormalized)) {
+        raw.pop();
       }
-
-      const game = gameKeys.get(normalizeGameKey(requestedGame));
-      if (!game) {
-        const options = games.map((g) => `• ${g.type} — ${g.name}`).join('\n');
-        await say(ctx, `🤔 Não reconheço esse jogo. Opções válidas:\n${options}`);
-        return;
+      const requestedGame = raw.join(' ').trim();
+      const message = await buildRankingMessage(ctx, requestedGame, scope);
+      await say(ctx, message);
+    },
+    async xp(ctx, args = []) {
+      const value = args[0]?.toLowerCase();
+      if (value === undefined) {
+        const settings = ctx.groupSettings ?? db.getGroupSettings(ctx.groupJid);
+        const status = ctx.isGroup
+          ? `XP por mensagem neste grupo: *${settings?.xp_enabled ? 'ativado' : 'desativado'}*`
+          : 'XP por mensagem é contado apenas em grupos.';
+        return say(
+          ctx,
+          `✨ *Sistema de XP por mensagem*\n${status}\n` +
+            `Use *${ctx.prefix}xp on* ou *${ctx.prefix}xp off* para configurar (admins).\n` +
+            `Rankings: *${ctx.prefix}ranking xp* (grupo) e *${ctx.prefix}ranking xp geral*.`,
+        );
       }
+      if (!ctx.isGroup) return say(ctx, '🔒 Esta configuração só pode ser alterada em um grupo.');
+      if (!(await isAdmin(ctx))) return say(ctx, '🔒 Apenas administradores do grupo podem alterar as configurações.');
+      if (!['on', 'off'].includes(value)) {
+        return say(ctx, `Use *${ctx.prefix}xp on* ou *${ctx.prefix}xp off*.`);
+      }
+      db.setGroupSettings(ctx.groupJid, { xp_enabled: value === 'on' ? 1 : 0 }, ctx.prefix);
       await say(
         ctx,
-        formatRanking(
-          db.getRanking(ctx.groupJid, game.type, 10),
-          `🏆 *Ranking de ${game.name}*`,
-          game.rankingLabels,
-        ),
+        value === 'on'
+          ? '✅ XP por mensagem ativado neste grupo (1 XP por mensagem a cada 7s).'
+          : '🚫 XP por mensagem desativado neste grupo.',
       );
     },
     async perfil(ctx) {
@@ -516,7 +1289,7 @@ export function createRouter({
       const senderName = userId === ctx.senderJid ? ctx.senderName?.trim() : null;
       const isRawLidName = (value) => userId.endsWith('@lid') && value === jidToNumber(userId);
       const name = [savedName, senderName].find((value) => value && !isRawLidName(value)) || 'Jogador';
-      const level = getLevelProgress(profile.xp);
+      const level = getXpProgress(profile.xp);
       const gameStats = [
         ['Forca', profile.wins.forca, 'vitórias'],
         ['Termo', profile.wins.termo, 'vitórias'],
@@ -528,7 +1301,7 @@ export function createRouter({
         `*${name}*`,
         '',
         `✨ *Nível ${level.level} — ${getLevelTitle(level.level)}*`,
-        `${level.progressBar} ${level.progressPercent}% • ${level.currentLevelXp}/${level.nextLevelXp} XP`,
+        `${level.bar} ${level.percent}% • ${level.label} XP`,
         '',
         `🪙 Moedas: ${profile.coins}`,
         `🏆 Total de vitórias: ${profile.totalWins}`,
@@ -566,7 +1339,7 @@ export function createRouter({
           level: level.level,
           title: getLevelTitle(level.level),
           xp: profile.xp,
-          xpPercent: level.progressPercent,
+          xpPercent: level.percent,
           coins: profile.coins,
           wins: profile.totalWins,
           bio: profile.bio,
@@ -859,7 +1632,7 @@ export function createRouter({
       }
 
       const profile = db.getProfile(ctx.groupJid, ctx.senderJid);
-      const level = getLevelProgress(profile.xp);
+      const level = getXpProgress(profile.xp);
       let avatarBufferOrUrl = DEFAULT_AVATAR;
       try {
         const pictureUrl = await ctx.transport.getProfilePictureUrl?.(ctx.senderJid);
@@ -873,7 +1646,7 @@ export function createRouter({
         level: level.level,
         title: getLevelTitle(level.level),
         xp: profile.xp,
-        xpPercent: level.progressPercent,
+        xpPercent: level.percent,
         coins: profile.coins,
         wins: profile.totalWins,
         bio: profile.bio,
@@ -1077,7 +1850,9 @@ export function createRouter({
           `🔤 Prefixo: *${ctx.prefix}*\n` +
           `👤 Jogos individuais (Termo e Show do Milhão): ${settings.allow_individual ? '✅ liberados' : '🚫 desativados'}\n` +
           `🤝 Jogos cooperativos (Forca, Gartic e Bandeiras): ${coopMode === 'on' ? '✅ liberados para todos' : coopMode === 'admin' ? '👑 só admins' : '🚫 desativados'}\n` +
-          `🤖 IA: *${settings.ai_enabled ? 'ligada' : 'desligada'}*`,
+          `✨ XP por mensagem: *${settings.xp_enabled ? 'ativado' : 'desativado'}*\n` +
+          `🤖 IA: *${settings.ai_enabled ? 'ligada' : 'desligada'}*\n` +
+          `⚡ Bot: *${settings.bot_enabled ? 'ativado' : 'desativado'}*`,
       );
     },
     async individuais(ctx, args = []) {
@@ -1127,6 +1902,29 @@ export function createRouter({
       }
       db.setGroupSettings(ctx.groupJid, { ai_enabled: value === 'on' ? 1 : 0 }, ctx.prefix);
       await say(ctx, `✅ IA ${value === 'on' ? 'ativada' : 'desativada'} neste grupo.`);
+    },
+    async bot(ctx, args = []) {
+      if (!ctx.isGroup) return say(ctx, '🔒 Esta configuração só pode ser alterada em um grupo.');
+      if (!(await canModerate(ctx))) {
+        return say(ctx, '🔒 Apenas administradores do grupo ou o dono podem alterar as configurações.');
+      }
+      const value = args[0]?.toLowerCase();
+      if (!['on', 'off'].includes(value)) {
+        return say(ctx, `Use *${ctx.prefix}bot on* ou *${ctx.prefix}bot off*.`);
+      }
+      db.setGroupSettings(ctx.groupJid, { bot_enabled: value === 'on' ? 1 : 0 }, ctx.prefix);
+      await say(
+        ctx,
+        value === 'on'
+          ? '✅ Bot ativado neste grupo.'
+          : `🚫 Bot desativado neste grupo. Use *${ctx.prefix}bot on* ou *${ctx.prefix}ativar* para religar.`,
+      );
+    },
+    async ativar(ctx) {
+      return globalCommands.bot(ctx, ['on']);
+    },
+    async desativar(ctx) {
+      return globalCommands.bot(ctx, ['off']);
     },
     async advertir(ctx, args = []) {
       if (!(await requireModerationPermission(ctx))) return;
@@ -1253,72 +2051,33 @@ export function createRouter({
       db.setGroupRules(ctx.groupJid, rules);
       return say(ctx, '✅ Regras do grupo atualizadas.');
     },
+    async bug(ctx, _args = [], rawText = '') {
+      return sendFeedback(ctx, 'bug', rawText);
+    },
+    async sugestao(ctx, _args = [], rawText = '') {
+      return sendFeedback(ctx, 'sugestao', rawText);
+    },
+    async responder(ctx, _args = [], rawText = '') {
+      if (!(ctx.fromMe || isOwner(ctx))) {
+        return say(ctx, `🔒 Só o dono do bot usa ${ctx.prefix}responder. Para falar com ele: ${ctx.prefix}bug ou ${ctx.prefix}sugestao.`);
+      }
+      const howTo = `↩️ No grupo de logs, responda (quote) a um aviso de bug/sugestão com *${ctx.prefix}responder <mensagem>*.`;
+      const quotedId = ctx.quotedKey?.id;
+      const feedback = ctx.groupJid === logGroupId && quotedId ? feedbacks.get(quotedId) : null;
+      const answer = rawText.trim();
+      if (!feedback || !answer) return say(ctx, howTo);
+      let sent = false;
+      try {
+        sent = await ctx.transport.sendText(feedback.userJid, formatFeedbackAnswer(feedback, answer));
+      } catch (error) {
+        log.error(`falha ao enviar resposta de feedback: ${errMsg(error)}`);
+      }
+      if (!sent) return say(ctx, '⚠️ Não consegui enviar a resposta no privado. Tente novamente.');
+      feedbacks.markReplied(quotedId);
+      return say(ctx, `✅ Resposta enviada no privado de ${feedback.name}.`);
+    },
     async ajuda(ctx) {
-      const p = ctx.prefix;
-      const ownerSection = isOwner(ctx)
-        ? `\n\n👑 *Dono do Bot*\n` +
-          `• ${p}darvip @pessoa — concede VIP\n` +
-          `• ${p}remvip @pessoa — remove VIP\n` +
-          `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP`
-        : '';
-      await say(
-        ctx,
-        `📖 *Ajuda do Pisholau*\n\n` +
-          `*🎮 Jogos*\n` +
-          `_Cooperativos:_\n` +
-          `• ${p}forca — descubram a palavra juntos, letra por letra\n` +
-          `• ${p}gartic — acertem desenhos até o tempo acabar\n` +
-          `• ${p}bandeira (${p}bandeiras/${p}flag/${p}flags) — acertem bandeiras\n` +
-          `_Individuais:_\n` +
-          `• ${p}termo — descubra a palavra de 5 letras em 6 tentativas\n` +
-          `• ${p}showdomilhao (${p}show/${p}milhao) — 16 perguntas até R$ 1 milhão\n` +
-          `_Partida:_\n` +
-          `• ${p}dica — pede uma dica · ${p}pular — pula a rodada\n` +
-          `• ${p}parar — encerra a partida · ${p}jogos — lista detalhada\n\n` +
-          `*🖼️ Figurinhas*\n` +
-          `• ${p}fig [modo] (${p}s/${p}sticker) — cria figurinha (\`crop\` padrão)\n` +
-          `• ${p}figsom [modo] — figurinha de vídeo com som (até 10s)\n` +
-          `• [modo]: \`inteiro\`, \`esticar\` ou \`crop\`\n` +
-          `• ${p}renomear / ${p}rename — muda \`Pacote | Autor\` da figurinha\n\n` +
-          `*💰 Economia & Loja*\n` +
-          `• ${p}daily / ${p}diario — resgata moedas diárias\n` +
-          `• ${p}money / ${p}dinheiro — consulta seu saldo\n` +
-          `• ${p}pagar @pessoa <valor> — transfere moedas\n` +
-          `• ${p}loja — lista os itens à venda\n` +
-          `• ${p}comprar <id> — compra um item da loja\n` +
-          `• ${p}ver <tema> — pré-visualiza um tema do perfil\n` +
-          `• ${p}inventario / ${p}mochila — suas fichas de dica e pulo\n\n` +
-          `*👤 Perfil & Ranking*\n` +
-          `• ${p}perfil [@pessoa] — mostra seu card e estatísticas\n` +
-          `• ${p}bio <texto|limpar> — define ou apaga sua bio\n` +
-          `• ${p}temas — lista temas, preços e temas desbloqueados\n` +
-          `• ${p}tema <id> — equipa um tema grátis ou comprado\n` +
-          `• ${p}equipar <id|default> — reequipa um background salvo anteriormente\n` +
-          `• ${p}ranking [jogo] — ranking geral ou por jogo\n` +
-          `• ${p}recorde [jogo] — recordes de Gartic e Bandeira\n` +
-          `• ${p}vip — vê benefícios VIP\n` +
-          `• ${p}bgcustom — define background personalizado (VIP)\n\n` +
-          `*🛡️ Moderação / Admin*\n` +
-          `• ${p}advertir @pessoa [motivo] — adiciona advertência; 3/3 remove se o bot for admin\n` +
-          `• ${p}limparadv / ${p}removeradv @pessoa — zera advertências\n` +
-          `• ${p}ban @pessoa — remove do grupo\n` +
-          `• ${p}fechar / ${p}abrir — restringe mensagens a admins ou libera para todos\n` +
-          `• ${p}adm / ${p}rebaixar @pessoa — promove ou remove o cargo de admin\n` +
-          `• ${p}apagar — apaga a mensagem respondida para todos\n` +
-          `• ${p}todos [mensagem] / ${p}marcar — menciona todos os membros\n` +
-          `• ${p}regras / ${p}setregras <texto> — consulta ou define as regras\n` +
-          `• ${p}config — mostra as configurações atuais\n` +
-          `• ${p}prefixo <novo> — altera o prefixo do bot\n` +
-          `• ${p}jogos on/off — libera/desativa todos os jogos\n` +
-          `• ${p}individuais on/off — liga/desliga jogos individuais (Termo e Show do Milhão)\n` +
-          `• ${p}coop on/admin/off — libera, restringe a admins ou desativa Forca, Gartic e Bandeiras\n` +
-          `• ${p}ia on/off — liga/desliga a IA neste grupo\n\n` +
-          `*ℹ️ Sistema*\n` +
-          `• ${p}ajuda / ${p}help / ${p}menu — mostra esta mensagem\n` +
-          `• ${p}ping — verifica se o bot está online\n` +
-          `• ${p}id — mostra IDs do chat e do usuário` +
-          ownerSection,
-      );
+      await say(ctx, helpText(ctx.prefix, isOwner(ctx)));
     },
     async ping(ctx) {
       const startedAt = performance.now();
@@ -1350,6 +2109,7 @@ export function createRouter({
   globalCommands.s = globalCommands.fig;
   globalCommands.sticker = globalCommands.fig;
   globalCommands.rename = globalCommands.renomear;
+  globalCommands['sugestão'] = globalCommands.sugestao;
 
   async function handleCommand(ctx, text) {
     const commandText = text.slice(ctx.prefix.length).trim();
@@ -1401,7 +2161,7 @@ export function createRouter({
     if (rateLimited(ctx)) return;
 
     if (global) {
-      const rawArgs = ['bio', 'setregras'].includes(cmd)
+      const rawArgs = ['bio', 'setregras', 'bug', 'sugestao', 'sugestão', 'responder'].includes(cmd)
         ? commandText.slice(raw.length).trim()
         : undefined;
       return global(ctx, args, rawArgs);
@@ -1501,8 +2261,10 @@ export function createRouter({
             allow_individual: 1,
             coop_admin_only: 0,
             coop_enabled: 1,
+            xp_enabled: 1,
             games_enabled: 1,
             ai_enabled: 1,
+            bot_enabled: 1,
           };
       const ctx = { ...rawCtx, db, gameManager, prefix: activePrefix, groupSettings, startedAt };
       const pushName = typeof ctx.senderName === 'string' ? ctx.senderName.trim() : '';
@@ -1512,18 +2274,42 @@ export function createRouter({
       const text = (ctx.text ?? '').trim();
       if (!text) return;
 
+      if (ctx.isGroup && !ctx.groupSettings.bot_enabled) {
+        if (!text.startsWith(activePrefix)) return;
+        const [rawCmd = '', firstArg = ''] = text.slice(activePrefix.length).trim().split(/\s+/);
+        const cmd = rawCmd.toLowerCase();
+        const isReactivate = cmd === 'ativar' || (cmd === 'bot' && firstArg.toLowerCase() === 'on');
+        if (!isReactivate) return;
+      }
+
       if (text.startsWith(activePrefix)) {
         commandName = text.split(/\s+/)[0];
         return await handleCommand(ctx, text);
       }
 
+      const explicitBotAddress = Boolean(ctx.isBotMentioned || ctx.isReplyToBot);
+      const botNameTriggered =
+        ctx.isGroup && !ctx.fromMe && !explicitBotAddress && mentionsBotName(text);
+      ctx.isBotNameTriggered = botNameTriggered;
+      const addressedToBot = !ctx.fromMe && (explicitBotAddress || botNameTriggered);
       const history = ctx.isGroup
-        ? (ctx.isBotMentioned || ctx.isReplyToBot ? getRecentChatMessages(ctx.groupJid) : [])
+        ? (addressedToBot ? getRecentChatMessages(ctx.groupJid) : [])
         : getRecentChatMessages(ctx.groupJid);
       const sender = ctx.fromMe
         ? 'Pisholau'
         : ctx.senderName?.trim() || jidToNumber(ctx.senderJid);
       rememberChatMessage(ctx.groupJid, sender, text);
+
+      if (ctx.isGroup && !ctx.fromMe) {
+        const xpResult = await awardGroupMessageXp(ctx);
+        if (xpResult) {
+          try {
+            await sendLevelUpCard(ctx, xpResult);
+          } catch (error) {
+            log.warn(`[${ctx.groupJid}] falha ao enviar card de level up: ${errMsg(error)}`);
+          }
+        }
+      }
 
       // Mensagem comum: se há partida ativa, é um possível palpite.
       const gameWasActive = ctx.isGroup && gameManager.has(ctx.groupJid);
@@ -1535,7 +2321,7 @@ export function createRouter({
       if (ctx.isGroup && !ctx.fromMe && !gameWasActive) {
         const reply = await autoResponder.getReply(ctx.groupJid, text);
         if (reply) {
-          await ctx.transport.sendText(ctx.groupJid, reply);
+          await ctx.transport.sendText(ctx.groupJid, reply, [ctx.senderJid], ctx.msg ?? null);
           return;
         }
       }
@@ -1544,13 +2330,20 @@ export function createRouter({
         ctx.isGroup &&
         ctx.groupSettings.ai_enabled &&
         !session &&
-        (ctx.isBotMentioned || ctx.isReplyToBot)
+        addressedToBot &&
+        (!botNameTriggered || !gameWasActive)
       ) {
-        void respondToBotInteraction(ctx, history).catch((e) => {
+        if (aiMessageKey(ctx.groupJid, ctx.key) &&
+          completedAiMessages.has(aiMessageKey(ctx.groupJid, ctx.key))) return;
+        const reason = ctx.isBotMentioned ? 'menção' : ctx.isReplyToBot ? 'reply' : 'palavra-gatilho';
+        log.info(`[${ctx.groupJid}] IA acionada por ${reason}`);
+        void respondToBotInteraction(ctx, history, { skipCooldown: botNameTriggered }).catch((e) => {
           log.error(`[${ctx.groupJid}] falha ao responder menção: ${errMsg(e)}`);
         });
         return;
       }
+
+      if (ctx.fromMe) return;
 
       if (!ctx.isGroup && !session) {
         const isFirstInteraction = claimPrivateIntroduction(ctx.senderJid);
