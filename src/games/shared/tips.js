@@ -3,8 +3,8 @@ import { log, errMsg } from '../../core/logger.js';
 
 const require = createRequire(import.meta.url);
 const TIP_MESSAGES = require('../../../data/mensagensDicas.json');
-const GROUP_ROUND_INTERVAL = 30;
-const SOLO_GAME_INTERVAL = 5;
+export const GROUP_ROUND_INTERVAL = 12;
+export const SOLO_GAME_INTERVAL = 3;
 
 const countedSoloSessions = new WeakSet();
 

@@ -34,21 +34,21 @@ test('dicas contam rodadas e jogos individuais por grupo e rodam em ciclo persis
   let ctx = tipContext(db, sent);
 
   try {
-    for (let i = 0; i < 15; i++) await recordGroupRound(ctx);
+    for (let i = 0; i < 6; i++) await recordGroupRound(ctx);
     assert.equal(sent.length, 0);
 
     db.close();
     db = createDatabase(dbPath);
     ctx = tipContext(db, sent);
-    for (let i = 15; i < 30; i++) await recordGroupRound(ctx);
+    for (let i = 6; i < 12; i++) await recordGroupRound(ctx);
     assert.equal(sent.length, 1);
     assert.ok(sent[0].includes('!'));
 
-    for (let i = 0; i < 30; i++) await recordGroupRound(ctx);
+    for (let i = 0; i < 12; i++) await recordGroupRound(ctx);
     assert.equal(sent.length, 2);
     assert.ok(sent[1].includes('!'));
 
-    for (let i = 0; i < 4; i++) await recordSoloGame(ctx, {});
+    for (let i = 0; i < 2; i++) await recordSoloGame(ctx, {});
     assert.equal(sent.length, 2);
     const finishedSession = {};
     await recordSoloGame(ctx, finishedSession);
@@ -56,11 +56,11 @@ test('dicas contam rodadas e jogos individuais por grupo e rodam em ciclo persis
     assert.equal(sent.length, 3);
     assert.ok(sent[2].includes('!'));
 
-    for (let i = 0; i < 5; i++) await recordSoloGame(ctx, {});
+    for (let i = 0; i < 3; i++) await recordSoloGame(ctx, {});
     assert.equal(sent.length, 4);
     assert.ok(sent[3].includes('!'));
 
-    for (let i = 0; i < 30; i++) await recordGroupRound(ctx);
+    for (let i = 0; i < 12; i++) await recordGroupRound(ctx);
     assert.equal(sent.length, 5);
     assert.ok(sent[4].includes('!'));
   } finally {

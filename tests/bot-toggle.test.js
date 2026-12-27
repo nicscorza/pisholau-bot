@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { OWNER_JID } from '../src/config.js';
 import { createRouter } from '../src/core/router.js';
 import { GameManager } from '../src/core/gameManager.js';
 import { createDatabase } from '../src/db/database.js';
@@ -10,6 +11,7 @@ import { createDatabase } from '../src/db/database.js';
 const GROUP_A = 'bot-toggle-a@g.us';
 const GROUP_B = 'bot-toggle-b@g.us';
 const ADMIN = 'admin@s.whatsapp.net';
+const OWNER = OWNER_JID;
 const MEMBER = 'member@s.whatsapp.net';
 
 function createHarness(dbPath = ':memory:') {
@@ -65,17 +67,21 @@ function createHarness(dbPath = ':memory:') {
   };
 }
 
-test('bot off/on e aliases desativar/ativar exigem admin e ignoram mensagens quando desligado', async () => {
+test('bot off/on e aliases desativar/ativar exigem dono e ignoram mensagens quando desligado', async () => {
   const t = createHarness();
 
   await t.send('!bot off', { senderJid: MEMBER });
-  assert.match(t.sent.at(-1).text, /Apenas administradores/);
+  assert.match(t.sent.at(-1).text, /Apenas o dono do bot/);
+  assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 1);
+
+  await t.send('!bot off', { senderJid: ADMIN });
+  assert.match(t.sent.at(-1).text, /Apenas o dono do bot/);
   assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 1);
 
   await t.send('!fake', { senderJid: ADMIN });
   assert.equal(t.sent.at(-1).text, 'fake iniciado');
 
-  await t.send('!bot off', { senderJid: ADMIN });
+  await t.send('!bot off', { senderJid: OWNER });
   assert.match(t.sent.at(-1).text, /Bot desativado/);
   assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 0);
 
@@ -95,19 +101,23 @@ test('bot off/on e aliases desativar/ativar exigem admin e ignoram mensagens qua
 
   // Apenas !bot on / !ativar passam pelo filtro quando desligado.
   await t.send('!ativar', { senderJid: MEMBER });
-  assert.match(t.sent.at(-1).text, /Apenas administradores/);
+  assert.match(t.sent.at(-1).text, /Apenas o dono do bot/);
   assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 0);
 
   await t.send('!ativar', { senderJid: ADMIN });
+  assert.match(t.sent.at(-1).text, /Apenas o dono do bot/);
+  assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 0);
+
+  await t.send('!ativar', { senderJid: OWNER });
   assert.match(t.sent.at(-1).text, /Bot ativado/);
   assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 1);
 
-  await t.send('!ajuda', { senderJid: MEMBER });
+  await t.send('!ajuda dono', { senderJid: OWNER });
   assert.match(t.sent.at(-1).text, /bot on\/off.*ativar.*desativar/);
 
-  await t.send('!desativar', { senderJid: ADMIN });
+  await t.send('!desativar', { senderJid: OWNER });
   assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 0);
-  await t.send('!bot on', { senderJid: ADMIN });
+  await t.send('!bot on', { senderJid: OWNER });
   assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 1);
 
   t.db.close();
@@ -118,7 +128,7 @@ test('bot_enabled persiste no banco SQLite entre reinicializacoes', async () => 
   const dbPath = path.join(dir, 'bot.db');
   try {
     const t1 = createHarness(dbPath);
-    await t1.send('!desativar', { senderJid: ADMIN });
+    await t1.send('!desativar', { senderJid: OWNER });
     assert.equal(t1.db.getGroupSettings(GROUP_A).bot_enabled, 0);
     t1.db.close();
 
@@ -127,7 +137,7 @@ test('bot_enabled persiste no banco SQLite entre reinicializacoes', async () => 
     await t2.send('!ajuda', { senderJid: ADMIN });
     assert.equal(t2.sent.length, 0);
 
-    await t2.send('!bot on', { senderJid: ADMIN });
+    await t2.send('!bot on', { senderJid: OWNER });
     assert.equal(t2.db.getGroupSettings(GROUP_A).bot_enabled, 1);
     assert.match(t2.sent.at(-1).text, /Bot ativado/);
     t2.db.close();

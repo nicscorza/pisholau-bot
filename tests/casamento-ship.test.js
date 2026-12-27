@@ -93,8 +93,8 @@ test('banco de dados impede casamento múltiplo e gerencia casamento/divórcio g
     assert.equal(db.areMarried(ALICE, BOB), true);
     assert.equal(db.areMarried(BOB, ALICE), true);
     assert.equal(db.getProfile(GROUP_B, ALICE).married_to, BOB);
-    assert.equal(db.getProfile(GROUP_B, ALICE).coins, 1000);
-    assert.equal(db.getProfile(GROUP_B, BOB).coins, 1000);
+    assert.equal(db.getProfile(GROUP_B, ALICE).coins, 1700);
+    assert.equal(db.getProfile(GROUP_B, BOB).coins, 1700);
 
     // Impede segundo casamento
     const r2 = db.marryUsers(ALICE, CAROL, MARRIAGE_COST);
@@ -102,18 +102,18 @@ test('banco de dados impede casamento múltiplo e gerencia casamento/divórcio g
     assert.equal(r2.reason, 'already_married');
 
     // Divórcio sem saldo suficiente falha
-    db.transferCoins(GROUP_A, ALICE, CAROL, 900);
+    db.transferCoins(GROUP_A, ALICE, CAROL, 1600);
     const dFail = db.divorceUser(ALICE, DIVORCE_COST);
     assert.equal(dFail.ok, false);
     assert.equal(dFail.reason, 'insufficient_funds');
     assert.equal(db.areMarried(ALICE, BOB), true);
 
-    // Bob tem 1000 moedas e divorcia
+    // Bob tem 1700 moedas e divorcia (-150)
     const dOk = db.divorceUser(BOB, DIVORCE_COST);
     assert.equal(dOk.ok, true);
     assert.equal(dOk.partner_jid, ALICE);
     assert.equal(db.areMarried(ALICE, BOB), false);
-    assert.equal(db.getProfile(GROUP_B, BOB).coins, 500);
+    assert.equal(db.getProfile(GROUP_B, BOB).coins, 1550);
   } finally {
     db.close();
   }
@@ -126,21 +126,21 @@ test('!casar recusa o próprio bot citando OWNER_NAME e valida saldo de ambos', 
     assert.match(t.sent.at(-1).text, /fiel ao meu dono/i);
     assert.match(t.sent.at(-1).text, /Nícolas/);
 
-    t.db.addRewards(GROUP_A, ALICE, { coins: 1200, xp: 0 });
-    t.db.addRewards(GROUP_A, BOB, { coins: 400, xp: 0 });
+    t.db.addRewards(GROUP_A, ALICE, { coins: 500, xp: 0 });
+    t.db.addRewards(GROUP_A, BOB, { coins: 100, xp: 0 });
     await t.handle('!casar @bob', { mentionedJids: [BOB] });
     assert.match(t.sent.at(-1).text, /Saldo insuficiente/);
-    assert.match(t.sent.at(-1).text, /400/);
+    assert.match(t.sent.at(-1).text, /100/);
   } finally {
     await t.cleanup();
   }
 });
 
-test('!casar aceito via !aceitar e via reação desconta 1000 de cada e gera arte festiva', async () => {
+test('!casar aceito via !aceitar e via reação desconta 300 de cada e gera arte festiva', async () => {
   const t = await createHarness();
   try {
-    t.db.addRewards(GROUP_A, ALICE, { coins: 1500, xp: 0 });
-    t.db.addRewards(GROUP_A, BOB, { coins: 1500, xp: 0 });
+    t.db.addRewards(GROUP_A, ALICE, { coins: 500, xp: 0 });
+    t.db.addRewards(GROUP_A, BOB, { coins: 500, xp: 0 });
     t.db.setUserName(ALICE, 'Alice');
     t.db.setUserName(BOB, 'Bob');
 
@@ -153,8 +153,8 @@ test('!casar aceito via !aceitar e via reação desconta 1000 de cada e gera art
       mentionedJids: [ALICE],
     });
     assert.equal(t.db.areMarried(ALICE, BOB), true);
-    assert.equal(t.db.getProfile(GROUP_A, ALICE).coins, 500);
-    assert.equal(t.db.getProfile(GROUP_A, BOB).coins, 500);
+    assert.equal(t.db.getProfile(GROUP_A, ALICE).coins, 200);
+    assert.equal(t.db.getProfile(GROUP_A, BOB).coins, 200);
     const celebration = t.sent.at(-1);
     assert.equal(celebration.type, 'image');
     assert.match(celebration.caption, /CASAMENTO REALIZADO!/);
@@ -162,7 +162,7 @@ test('!casar aceito via !aceitar e via reação desconta 1000 de cada e gera art
     // Divórcio via comando
     await t.handle('!divorcio', { senderJid: ALICE });
     assert.equal(t.db.areMarried(ALICE, BOB), false);
-    assert.equal(t.db.getProfile(GROUP_A, ALICE).coins, 0);
+    assert.equal(t.db.getProfile(GROUP_A, ALICE).coins, 50);
     assert.match(t.sent.at(-1).text, /DIVÓRCIO REALIZADO!/);
 
     // Segundo teste: aceitar por reação 👍

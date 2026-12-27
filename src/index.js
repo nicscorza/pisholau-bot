@@ -8,7 +8,6 @@ import { connectToWhatsApp } from './core/connection.js';
 import { games } from './games/index.js';
 import { createPiscaBridge } from './core/bridge.js';
 import { createResilience } from './core/resilience.js';
-import { createDailyPhraseScheduler } from './services/dailyPhrases.js';
 import { createScheduledMessageScheduler } from './services/scheduledMessages.js';
 
 process.on('unhandledRejection', (err) => {
@@ -53,22 +52,21 @@ connection = await connectToWhatsApp({
   onConnectionOpen: router.reprocessPendingAiMentions,
   onSynced: resilience.synced,
   onIdentity: db.linkIdentity,
+  onBotIdentity: (botJids) => {
+    const primaryBotJid = botJids.find((jid) => jid?.endsWith('@s.whatsapp.net')) ?? botJids[0];
+    if (primaryBotJid) {
+      const result = db.ensureOwnerBotMarriage(primaryBotJid);
+      if (result.ok && !result.alreadyMarried) {
+        log.info(`Casamento oficial registrado entre dono (${config.ownerJid}) e bot (${primaryBotJid}).`);
+      }
+    }
+  },
   bridge: piscaBridge,
 });
 piscaBridge.start(connection);
 
-const getEnabledGroups = async () => (await connection.getActiveGroups())
-  .filter((jid) => db.getGroupSettings(jid).bot_enabled);
-
-const dailyPhrases = createDailyPhraseScheduler({
-  getActiveGroups: getEnabledGroups,
-  sendText: connection.sendText,
-  time: config.dailyPhraseTime,
-  timeZone: config.dailyPhraseTimeZone,
-  shouldSendToGroup: (jid) => Boolean(db.getGroupSettings(jid).bot_enabled),
-});
-dailyPhrases.start();
-
+// Frases diárias automáticas desativadas por preferência do dono.
+// Use o !aviso (manual ou agendado) ou as mensagens programadas quando quiser.
 const scheduledMessages = createScheduledMessageScheduler({
   getActiveGroups: connection.getActiveGroups,
   sendText: connection.sendText,
@@ -83,7 +81,6 @@ function shutdown(signal) {
   log.info(`${signal} recebido, encerrando...`);
   resilience.stop();
   piscaBridge.stop();
-  dailyPhrases.stop();
   scheduledMessages.stop();
   gameManager.endAll(); // cancela todos os timers
   connection.stop();

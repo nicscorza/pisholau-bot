@@ -410,7 +410,7 @@ export function createDatabase(dbPath) {
       married_at: row.married_at,
     };
   }
-  const marryUsers = db.transaction((userA, userB, cost = 1000, nowMs = Date.now()) => {
+  const marryUsers = db.transaction((userA, userB, cost = 300, nowMs = Date.now()) => {
     if (!userA || !userB || userA === userB) {
       return { ok: false, reason: 'invalid_pair' };
     }
@@ -433,9 +433,17 @@ export function createDatabase(dbPath) {
     insertMarriageStmt.run(first, second, marriedAt);
     return { ok: true, user_a: first, user_b: second, married_at: marriedAt, cost };
   });
-  const divorceUser = db.transaction((userJid, cost = 500) => {
+  let knownBotJids = new Set();
+  const isProtectedBotMarriage = (marriage) => {
+    if (!marriage) return false;
+    return knownBotJids.has(marriage.user_a) || knownBotJids.has(marriage.user_b);
+  };
+  const divorceUser = db.transaction((userJid, cost = 150) => {
     const marriage = getMarriage(userJid);
     if (!marriage) return { ok: false, reason: 'not_married' };
+    if (isProtectedBotMarriage(marriage)) {
+      return { ok: false, reason: 'cannot_divorce_bot', partner_jid: marriage.partner_jid };
+    }
     const balance = getCoinsStmt.get(userJid)?.coins ?? 0;
     if (balance < cost) {
       return { ok: false, reason: 'insufficient_funds', balance, cost };
@@ -443,6 +451,35 @@ export function createDatabase(dbPath) {
     debitCoinsStmt.run(cost, userJid);
     deleteMarriageStmt.run(marriage.user_a, marriage.user_b);
     return { ok: true, partner_jid: marriage.partner_jid, cost };
+  });
+  const ensureOwnerBotMarriageTx = db.transaction((rawBotJid, rawOwnerJid = null) => {
+    const configuredOwner = (rawOwnerJid || process.env.OWNER_JID?.trim() || OWNER_JID || '').trim();
+    const botJid = identity.resolve((rawBotJid || process.env.BOT_JID?.trim() || '').trim());
+    const ownerJid = identity.resolve(configuredOwner);
+    if (!botJid || !ownerJid || botJid === ownerJid) {
+      return { ok: false, reason: 'missing_jids' };
+    }
+    knownBotJids.add(botJid);
+    if (rawBotJid) knownBotJids.add(rawBotJid.trim());
+
+    const existingOwner = getMarriage(ownerJid);
+    if (existingOwner && existingOwner.partner_jid === botJid) {
+      upsertProfile.run({ userId: botJid, userName: 'Pisholau' });
+      return { ok: true, alreadyMarried: true, user_a: existingOwner.user_a, user_b: existingOwner.user_b };
+    }
+    if (existingOwner) {
+      deleteMarriageStmt.run(existingOwner.user_a, existingOwner.user_b);
+    }
+    const existingBot = getMarriage(botJid);
+    if (existingBot) {
+      deleteMarriageStmt.run(existingBot.user_a, existingBot.user_b);
+    }
+    upsertProfile.run({ userId: botJid, userName: 'Pisholau' });
+    upsertProfile.run({ userId: ownerJid, userName: process.env.OWNER_NAME?.trim() || null });
+    const [first, second] = ownerJid < botJid ? [ownerJid, botJid] : [botJid, ownerJid];
+    const marriedAt = new Date().toISOString();
+    insertMarriageStmt.run(first, second, marriedAt);
+    return { ok: true, alreadyMarried: false, user_a: first, user_b: second, married_at: marriedAt };
   });
   const listUserItemsStmt = db.prepare(`
     SELECT item_id, purchased_at
@@ -635,6 +672,32 @@ export function createDatabase(dbPath) {
     ORDER BY xp DESC, user_name ASC
     LIMIT ?
   `);
+  const groupCoinsRanking = db.prepare(`
+    SELECT
+      p.user_jid AS user_id,
+      COALESCE(p.user_name, g.user_name) AS user_name,
+      p.coins AS coins
+    FROM user_profiles p
+    INNER JOIN (
+      SELECT user_id, MAX(user_name) AS user_name
+      FROM (
+        SELECT user_id, user_name FROM group_message_xp WHERE group_id = ?
+        UNION
+        SELECT user_id, user_name FROM game_wins WHERE group_id = ?
+      )
+      GROUP BY user_id
+    ) g ON g.user_id = p.user_jid
+    WHERE p.coins > 0
+    ORDER BY p.coins DESC, user_name ASC
+    LIMIT ?
+  `);
+  const globalCoinsRanking = db.prepare(`
+    SELECT user_jid AS user_id, user_name, coins
+    FROM user_profiles
+    WHERE coins > 0
+    ORDER BY coins DESC, user_name ASC
+    LIMIT ?
+  `);
   const groupActivity = db.prepare(`
     SELECT
       user_id,
@@ -784,6 +847,9 @@ export function createDatabase(dbPath) {
     if (identity.resolve(jid) === identity.resolve(configuredOwner)) return true;
     return Boolean(ownerLinkStmt.get(jid, configuredOwner, configuredOwner, jid));
   }
+  if (process.env.BOT_JID?.trim()) {
+    ensureOwnerBotMarriageTx(process.env.BOT_JID.trim());
+  }
 
   const api = {
     linkIdentity: identity.link,
@@ -928,7 +994,7 @@ export function createDatabase(dbPath) {
       const marriage = getMarriage(userA);
       return Boolean(marriage && marriage.partner_jid === userB);
     },
-    marryUsers(userA, userB, cost = 1000, nowMs = Date.now()) {
+    marryUsers(userA, userB, cost = 300, nowMs = Date.now()) {
       if (!Number.isSafeInteger(cost) || cost < 0) {
         throw new RangeError('o custo do casamento deve ser um inteiro não negativo');
       }
@@ -937,11 +1003,18 @@ export function createDatabase(dbPath) {
       }
       return marryUsers(userA, userB, cost, nowMs);
     },
-    divorceUser(userJid, cost = 500) {
+    divorceUser(userJid, cost = 150) {
       if (!Number.isSafeInteger(cost) || cost < 0) {
         throw new RangeError('o custo do divórcio deve ser um inteiro não negativo');
       }
       return divorceUser(userJid, cost);
+    },
+    ensureOwnerBotMarriage(botJid, ownerJid = null) {
+      return ensureOwnerBotMarriageTx(botJid, ownerJid);
+    },
+    isBotJid(jid) {
+      if (!jid) return false;
+      return knownBotJids.has(jid) || knownBotJids.has(identity.resolve(jid));
     },
     getBio(_groupId, userId) {
       return getUserProfileStmt.get(userId)?.bio ?? '';
@@ -995,6 +1068,12 @@ export function createDatabase(dbPath) {
     },
     getGlobalXpRanking(limit = 10) {
       return globalXpRanking.all(limit);
+    },
+    getCoinsRanking(groupId, limit = 10) {
+      return groupCoinsRanking.all(groupId, groupId, limit);
+    },
+    getCoinsRankingGlobal(limit = 10) {
+      return globalCoinsRanking.all(limit);
     },
     getGroupActivity(groupId, limit = 50) {
       return groupActivity.all(groupId, limit);

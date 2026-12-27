@@ -127,7 +127,7 @@ Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. N
 - No grupo, a IA também responde quando alguém escreve `pisholau` ou `bot` como palavra inteira (sem diferenciar maiúsculas/minúsculas), usando o contexto recente da conversa. Comandos com prefixo e partidas ativas não são interrompidos por esse gatilho.
 - A IA sempre sabe que o criador do Pisholau é o `OWNER_NAME` configurado no `.env`, e reconhece de forma natural quando quem está falando é o dono. Ela só puxa sardinha ou defende o dono quando o assunto fizer sentido no contexto, sem forçar o tema nem marcar o dono sem necessidade.
 - Nos jogos individuais (como Show do Milhão e Termo), se outra pessoa tentar responder enquanto a partida é de outro jogador, o bot não processa nem revela a resposta: a própria IA responde de forma bem-humorada mencionando o intruso e o jogador dono da partida, com cooldown de 8 segundos por intruso para evitar flood.
-- `data/frases-diarias.json` contém uma lista de frases; todo dia, no horário fixo de `DAILY_PHRASE_TIME` (fuso `America/Sao_Paulo` por padrão), o bot envia uma frase em cada grupo ativo. As frases são sorteadas por grupo sem repetir até esgotar a lista; então o ciclo daquele grupo recomeça. O estado por grupo fica em `data/frases-diarias-state.json`.
+- O envio automático de frases diárias está desativado. Para comunicados nos grupos, use o `!aviso` (manual ou agendado) ou as mensagens programadas.
 - `data/auto-respostas.json` contém regras com `gatilhos`, `respostas` e `cooldownMinutos`. As respostas são acionadas por trechos de texto sem diferenciar maiúsculas/minúsculas e não são enviadas durante partidas ativas.
 
 ### Mensagens programadas (broadcast)
@@ -187,8 +187,6 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | `PREFIX` | Prefixo dos comandos. | `!` |
 | `OWNER_JID` | JID do dono do bot (PN ou LID); controla comandos exclusivos do dono e tem acesso VIP. | *(vazio)* |
 | `OWNER_NAME` | Nome do criador/dono do bot, usado nas respostas da IA. | `Nícolas` |
-| `DAILY_PHRASE_TIME` | Horário fixo diário das frases nos grupos (`HH:MM`). | `09:00` |
-| `DAILY_PHRASE_TIMEZONE` | Fuso horário usado pelo horário das frases diárias. | `America/Sao_Paulo` |
 | `DB_PATH` | Caminho do banco de dados SQLite. | `data/pisholau.db` |
 | `AUTH_DIR` | Pasta local onde o Baileys guarda a sessão do WhatsApp. | `auth_info` |
 | `BAILEYS_LOG_LEVEL` | Nível de log do Baileys: `silent`, `error`, `warn`, `info` ou `debug`. | `silent` |

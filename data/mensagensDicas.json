@@ -4,7 +4,15 @@
     "💰 Juntou moedas jogando? Veja temas de perfil na {prefix}loja e compre um com {prefix}comprar <id>.",
     "🎒 Com as moedas dos jogos, compre fichas com {prefix}comprar dica ou {prefix}comprar pulo — elas valem para Gartic e Bandeiras!",
     "🎨 Confira temas de perfil com {prefix}temas, veja a prévia com {prefix}ver <tema> e equipe um tema comprado com {prefix}tema <id>.",
-    "🔕 Admins podem desativar novos jogos individuais com {prefix}individuais off e restringir cooperativos com {prefix}coop admin; {prefix}jogos off também bloqueia todos os jogos."
+    "🔕 Admins podem desativar novos jogos individuais com {prefix}individuais off e restringir cooperativos com {prefix}coop admin; {prefix}jogos off também bloqueia todos os jogos.",
+    "🖼️ Transforme fotos, vídeos ou GIFs em figurinhas com {prefix}fig ou com som usando {prefix}figsom — também funciona direto com link!",
+    "📥 Quer baixar um vídeo da internet? Use {prefix}baixar <link> (ou {prefix}fig <link> / {prefix}figsom <link> para virar figurinha).",
+    "🎵 Baixe músicas ou playlists inteiras em MP3 usando {prefix}mp3 <link ou nome da música>!",
+    "🌤️ Quer saber o tempo agora? Mande {prefix}clima <cidade> e receba a temperatura e previsão na hora.",
+    "🎲 Precisa decidir algo? Use {prefix}sorteioitem pizza, lanche, sushi, {prefix}sorteio numero 1 100 ou {prefix}sorteio pessoa mais legal do grupo; também tem {prefix}moeda e {prefix}dado 20.",
+    "💍 Já conhece o sistema social? Use {prefix}casar @pessoa (300 moedas de cada; +10% XP juntos!) e teste a compatibilidade com {prefix}ship @pessoa.",
+    "🤑 Quer saber quem manda na economia? Consulte {prefix}ranking ricos ou {prefix}ranking ricos geral!",
+    "🤖 Sabia que dá para conversar comigo? É só falar \"bot\", \"pisholau\", me marcar ou responder uma mensagem minha!"
   ],
   "gartic": [
     "🎨 No Gartic, digite sua resposta no chat; use {prefix}dica para revelar letras ou {prefix}pular para avançar o desenho.",

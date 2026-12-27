@@ -248,6 +248,53 @@ export function createWhatsAppTransport(
         await send(jid, { sticker, ...(sound ? { sound } : {}) });
       }, isConnected, waitForConnection);
     },
+    async sendVideo(jid, video, caption = '', options = {}) {
+      return sendWithRetry('falha ao enviar vídeo', async () => {
+        const buffer = Buffer.isBuffer(video) ? video : await readFile(video);
+        const message = {
+          video: buffer,
+          mimetype: options.mimetype || 'video/mp4',
+          ...(caption ? { caption } : {}),
+          ...(options.gifPlayback ? { gifPlayback: true } : {}),
+          ...(options.mentions?.length ? { mentions: options.mentions } : {}),
+        };
+        await send(jid, message, options.quoted ? { quoted: options.quoted } : {});
+      }, isConnected, waitForConnection);
+    },
+    async sendAudio(jid, audio, options = {}) {
+      return sendWithRetry('falha ao enviar áudio', async () => {
+        const buffer = Buffer.isBuffer(audio) ? audio : await readFile(audio);
+        const message = {
+          audio: buffer,
+          mimetype: options.mimetype || 'audio/mpeg',
+          ptt: Boolean(options.ptt),
+        };
+        await send(jid, message, options.quoted ? { quoted: options.quoted } : {});
+      }, isConnected, waitForConnection);
+    },
+    async sendDocument(jid, document, options = {}) {
+      return sendWithRetry('falha ao enviar documento', async () => {
+        const buffer = Buffer.isBuffer(document) ? document : await readFile(document);
+        const message = {
+          document: buffer,
+          mimetype: options.mimetype || 'application/octet-stream',
+          fileName: options.fileName || 'arquivo',
+          ...(options.caption ? { caption: options.caption } : {}),
+        };
+        await send(jid, message, options.quoted ? { quoted: options.quoted } : {});
+      }, isConnected, waitForConnection);
+    },
+    async sendPoll(jid, { name, values, selectableCount = 1 }) {
+      return sendWithRetry('falha ao enviar enquete', async () => {
+        await send(jid, {
+          poll: {
+            name,
+            values,
+            selectableCount,
+          },
+        });
+      }, isConnected, waitForConnection);
+    },
     async downloadImage(message) {
       const content = normalizeMessageContent(message?.message);
       const quoted = content?.extendedTextMessage?.contextInfo?.quotedMessage;
@@ -295,6 +342,7 @@ export async function connectToWhatsApp({
   onReconnect = () => {},
   onConnectionOpen = async () => {},
   onSynced = () => {},
+  onBotIdentity = () => {},
   bridge = null,
 }) {
   let sock = null;
@@ -650,6 +698,11 @@ export async function connectToWhatsApp({
           reconnectTimer = null;
         }
         log.info(`Conectado ao WhatsApp como ${jidNormalizedUser(sock.user.id)}`);
+        try {
+          onBotIdentity([...botIds()]);
+        } catch (e) {
+          log.warn(`falha ao registrar identidade do bot: ${errMsg(e)}`);
+        }
         if (announceGroupId && !announcedOnline) {
           announcedOnline = true;
           await transport.sendText(
@@ -764,6 +817,11 @@ export async function connectToWhatsApp({
     },
     sendText: transport.sendText,
     sendImage: transport.sendImage,
+    sendVideo: transport.sendVideo,
+    sendAudio: transport.sendAudio,
+    sendDocument: transport.sendDocument,
+    sendPoll: transport.sendPoll,
+    getBotIds: transport.getBotIds,
     getSock,
     sentMessages,
     stop() {

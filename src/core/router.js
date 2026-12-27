@@ -27,7 +27,34 @@ import { shopItems } from '../data/shopItems.js';
 import { getXpProgress } from '../utils/xpProgress.js';
 import { OWNER_JID, OWNER_NAME } from '../config.js';
 import { hasVipAccess } from '../db/database.js';
-import { createSticker, renameSticker } from '../utils/sticker.js';
+import {
+  createSticker,
+  createStickerFromImageBuffer,
+  createStickerFromVideoBuffer,
+  isSupportedStickerFit,
+  renameSticker,
+} from '../utils/sticker.js';
+import {
+  fetchWeather,
+  flipCoin,
+  formatWeatherMessage,
+  parseAndDrawLottery,
+  parsePollInput,
+  rollDice,
+} from '../utils/utilities.js';
+import {
+  cleanupTempDir,
+  createDownloadTempDir,
+  downloadAudioMp3,
+  downloadImageFromUrl,
+  downloadPlaylistZip,
+  downloadVideo,
+  extractUrl,
+  isPlaylistUrl,
+  MAX_PLAYLIST_ITEMS,
+  resolveStickerMediaFromUrl,
+  UNZIP_INSTRUCTIONS,
+} from '../utils/mediaDownloader.js';
 import { generateReply } from '../services/ai.js';
 import { createAutoResponder } from '../services/autoResponses.js';
 import {
@@ -112,9 +139,85 @@ export const MESSAGE_XP_COOLDOWN_MS = 7_000;
 export const MESSAGE_XP_AMOUNT = 1;
 export const AVISO_GROUP_DELAY_MS = 2_500;
 export const AVISO_CONFIRM_TIMEOUT_MS = 60_000;
-export const MARRIAGE_COST = 1000;
-export const DIVORCE_COST = 500;
+export const MARRIAGE_COST = 300;
+export const DIVORCE_COST = 150;
 export const MARRIAGE_TIMEOUT_MS = 60_000;
+
+export function parseAvisoArgs(rawInput, nowMs = Date.now()) {
+  let text = String(rawInput ?? '').trim();
+  let simulate = false;
+  let hereOnly = false;
+  let title = 'AVISO';
+  let scheduledAt = null;
+  let scheduleError = null;
+
+  // --titulo "TEXTO" | --titulo='TEXTO' | --titulo TEXTO
+  text = text.replace(
+    /(^|\s)--titulo(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))(?=\s|$)/i,
+    (_m, leading, dq, sq, bare) => {
+      const value = (dq ?? sq ?? bare ?? '').trim();
+      if (value) title = value;
+      return leading;
+    },
+  );
+
+  // --simular / --dry / --aqui
+  text = text.replace(/(^|\s)--(simular|dry|aqui)(?=\s|$)/gi, (_m, leading, flag) => {
+    if (flag.toLowerCase() === 'aqui') hereOnly = true;
+    else simulate = true;
+    return leading;
+  });
+
+  // --em 30m | 2h | 1h30m | 45s
+  text = text.replace(/(^|\s)--em(?:=|\s+)(\S+)(?=\s|$)/i, (_m, leading, spec) => {
+    const match = String(spec).toLowerCase().match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+    if (!match || (!match[1] && !match[2] && !match[3])) {
+      scheduleError = 'Formato inválido para *--em*. Use exemplos como `--em 30m`, `--em 2h` ou `--em 1h30m`.';
+      return leading;
+    }
+    const ms =
+      (Number(match[1] || 0) * 3600 +
+        Number(match[2] || 0) * 60 +
+        Number(match[3] || 0)) * 1000;
+    if (ms <= 0 || ms > 7 * 24 * 60 * 60 * 1000) {
+      scheduleError = 'O tempo de *--em* deve estar entre 1s e 7 dias.';
+      return leading;
+    }
+    scheduledAt = nowMs + ms;
+    return leading;
+  });
+
+  // --hora HH:MM (próxima ocorrência no horário local)
+  text = text.replace(/(^|\s)--hora(?:=|\s+)(\S+)(?=\s|$)/i, (_m, leading, spec) => {
+    const match = String(spec).match(/^(\d{1,2}):(\d{2})$/);
+    if (!match) {
+      scheduleError = 'Formato inválido para *--hora*. Use `HH:MM`, ex.: `--hora 18:30`.';
+      return leading;
+    }
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+      scheduleError = 'Horário inválido para *--hora*. Use entre `00:00` e `23:59`.';
+      return leading;
+    }
+    const target = new Date(nowMs);
+    target.setHours(hours, minutes, 0, 0);
+    if (target.getTime() <= nowMs) {
+      target.setDate(target.getDate() + 1);
+    }
+    scheduledAt = target.getTime();
+    return leading;
+  });
+
+  return {
+    simulate,
+    hereOnly,
+    title,
+    scheduledAt,
+    scheduleError,
+    message: text.replace(/\s{2,}/g, ' ').trim(),
+  };
+}
 export const INTRUDER_REPLY_COOLDOWN_MS = 8_000;
 const MAX_VIP_PHOTO_INPUT_SIZE = 16 * 1024 * 1024;
 const XP_OFF_REMINDER_EVERY = 3;
@@ -168,6 +271,27 @@ export function detectAffinityQuestion(text) {
   return null;
 }
 
+/**
+ * Aceita link e modo de corte de !fig / !figsom em qualquer ordem:
+ * ex.: ['inteiro', 'https://...'] ou ['https://...', 'inteiro'].
+ */
+export function parseStickerCommandArgs(args = []) {
+  let url = null;
+  const rest = [];
+  for (const rawArg of args) {
+    const token = String(rawArg ?? '').trim();
+    if (!token) continue;
+    const foundUrl = extractUrl(token);
+    if (foundUrl && !url) {
+      url = foundUrl;
+    } else {
+      rest.push(token);
+    }
+  }
+  const fit = rest.find((token) => isSupportedStickerFit(token)) ?? rest[0];
+  return { url, fit };
+}
+
 export function createRouter({
   games,
   gameManager,
@@ -203,8 +327,10 @@ export function createRouter({
   const intruderCooldown = new Map();
   const pendingProposals = new Map();
   const pendingAvisoConfirmations = new Map();
+  const scheduledAvisoTimers = new Set();
   const coupleXpFraction = new Map();
   configureGreetingStore(path.join(dataDir, 'help-greeted.json'));
+  const scheduledAvisosStore = createJsonStore(path.join(dataDir, 'scheduled-avisos.json'), []);
   const feedbacks = createFeedbackStore(path.join(dataDir, 'feedbacks.json'));
   const answeredStore = createJsonStore(path.join(dataDir, 'ai-answered.json'), []);
   const levelUpCounts = new Map();
@@ -533,10 +659,14 @@ export function createRouter({
       const marriage = db.getMarriage(ctx.senderJid);
       if (marriage?.partner_jid) {
         const partnerCanonical = resolveCanonicalId(marriage.partner_jid);
-        const activity = typeof db.getGroupActivity === 'function'
-          ? db.getGroupActivity(ctx.groupJid, 100)
-          : [];
-        const partnerInGroup = activity.some(
+        const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
+        const partnerIsBot = botIds.has(marriage.partner_jid)
+          || botIds.has(partnerCanonical)
+          || Boolean(db.isBotJid?.(marriage.partner_jid));
+        const activity = partnerIsBot
+          ? []
+          : (typeof db.getGroupActivity === 'function' ? db.getGroupActivity(ctx.groupJid, 100) : []);
+        const partnerInGroup = partnerIsBot || activity.some(
           (row) => row?.user_id && resolveCanonicalId(row.user_id) === partnerCanonical,
         );
         if (partnerInGroup) {
@@ -743,6 +873,17 @@ export function createRouter({
     return groupId;
   }
 
+  function formatCoinsRanking(rows, title) {
+    if (!rows.length) return `${title}\nAinda sem registros de moedas.`;
+    const medals = ['🥇', '🥈', '🥉'];
+    const lines = rows.map((row, index) => {
+      const prefix = medals[index] ?? `${index + 1}.`;
+      const name = row.user_name || jidToNumber(row.user_id) || 'Jogador';
+      return `${prefix} ${name} — *${row.coins} ${row.coins === 1 ? 'moeda' : 'moedas'}*`;
+    });
+    return `${title}\n${lines.join('\n')}`;
+  }
+
   async function buildRankingMessage(ctx, requestedGame, scope) {
     const normalized = normalizeGameKey(requestedGame);
     const isGeneral = scope === 'general';
@@ -753,6 +894,15 @@ export function createRouter({
       return formatXpRanking(
         rows,
         isGeneral ? '🏆 *Ranking geral de XP (todos os grupos)*' : '🏆 *Ranking de XP do grupo*',
+      );
+    }
+    if (['ricos', 'rico', 'moedas', 'moeda', 'coins', 'dinheiro', 'money'].includes(normalized)) {
+      const rows = isGeneral
+        ? db.getCoinsRankingGlobal(10)
+        : db.getCoinsRanking(ctx.groupJid, 10);
+      return formatCoinsRanking(
+        rows,
+        isGeneral ? '🤑 *Ranking geral de mais ricos (todos os grupos)*' : '🤑 *Ranking de mais ricos do grupo*',
       );
     }
     if (!requestedGame) {
@@ -1190,85 +1340,217 @@ export function createRouter({
     }
   }
 
+  function helpCategoryText(p, category, forOwner) {
+    const key = String(category ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+    if (key === 'jogos') {
+      return (
+        `🎮 *Jogos do Pisholau*\n\n` +
+        `_Cooperativos:_\n` +
+        `• ${p}gartic — acertem desenhos até o tempo acabar\n` +
+        `• ${p}forca — descubram a palavra juntos, letra por letra\n` +
+        `• ${p}bandeira (${p}bandeiras/${p}flag/${p}flags) — acertem bandeiras\n\n` +
+        `_Individuais:_\n` +
+        `• ${p}termo — descubra a palavra de 5 letras em 6 tentativas\n` +
+        `• ${p}showdomilhao (${p}show/${p}milhao) — 16 perguntas até R$ 1 milhão\n\n` +
+        `_Durante a partida:_\n` +
+        `• ${p}dica — pede uma dica · ${p}pular — pula a rodada\n` +
+        `• ${p}parar — encerra a partida · ${p}recorde [jogo] — recordes\n` +
+        `• ${p}ranking [jogo] [geral] — rankings de vitórias\n\n` +
+        `↩️ Menu principal: *${p}ajuda*`
+      );
+    }
+
+    if (key === 'figurinhas' || key === 'stickers' || key === 'fig') {
+      return (
+        `🖼️ *Figurinhas*\n\n` +
+        `• ${p}fig [modo] (${p}s/${p}sticker) — cria figurinha de imagem, vídeo, GIF ou link\n` +
+        `• ${p}figsom [modo] — figurinha de vídeo com som (até 10s), mídia ou link\n\n` +
+        `*Direto por link:*\n` +
+        `• ${p}baixar <link> fig [modo] — cria figurinha sem som direto de link\n` +
+        `• ${p}baixar <link> figsom [modo] — cria figurinha com som direto de link\n\n` +
+        `*Modos de corte:* \`cortar\` (padrão), \`inteiro\` ou \`esticar\`\n` +
+        `*Formatos aceitos:* PNG, JPG, WEBP, MP4, WEBM, MOV e GIF\n\n` +
+        `• ${p}renomear / ${p}rename <Pacote | Autor> — muda metadados da figurinha\n\n` +
+        `↩️ Menu principal: *${p}ajuda*`
+      );
+    }
+
+    if (key === 'economia' || key === 'loja') {
+      return (
+        `💰 *Economia & Loja*\n\n` +
+        `• ${p}daily / ${p}diario — resgata moedas diárias\n` +
+        `• ${p}money / ${p}dinheiro / ${p}moedas — consulta seu saldo\n` +
+        `• ${p}pagar @pessoa <valor> — transfere moedas\n` +
+        `• ${p}ranking ricos [geral] — usuários com mais moedas\n` +
+        `• ${p}loja — lista os itens à venda\n` +
+        `• ${p}comprar <id> — compra um item ou ficha (dica/pulo)\n` +
+        `• ${p}ver <tema> — pré-visualiza um tema do perfil\n` +
+        `• ${p}inventario / ${p}mochila — suas fichas de dica e pulo\n\n` +
+        `↩️ Menu principal: *${p}ajuda*`
+      );
+    }
+
+    if (key === 'perfil' || key === 'social' || key === 'casamento') {
+      return (
+        `👤 *Perfil & Social*\n\n` +
+        `• ${p}perfil [@pessoa] — mostra seu card e estatísticas\n` +
+        `• ${p}casar @pessoa — pede em casamento (*${MARRIAGE_COST} moedas* de cada; +10% XP juntos)\n` +
+        `• ${p}aceitar [@pessoa] — aceita um pedido de casamento\n` +
+        `• ${p}divorcio — desfaz o casamento global (*${DIVORCE_COST} moedas*)\n` +
+        `• ${p}ship @pessoa [@pessoa2] — calcula compatibilidade e gera card\n` +
+        `• ${p}bio <texto|limpar> — define ou apaga sua bio\n` +
+        `• ${p}temas / ${p}tema <id> — lista ou equipa um tema de perfil\n` +
+        `• ${p}equipar <id|default> — reequipa um background salvo\n` +
+        `• ${p}ranking [jogo|xp|ricos] [geral] — rankings do grupo ou globais\n` +
+        `• ${p}vip — vê benefícios VIP · ${p}foto / ${p}bg — personalizados (VIP)\n\n` +
+        `↩️ Menu principal: *${p}ajuda*`
+      );
+    }
+
+    if (key === 'downloads' || key === 'download' || key === 'dl' || key === 'mp3') {
+      return (
+        `📥 *Downloads*\n\n` +
+        `*🎬 Vídeos e figurinhas por link:*\n` +
+        `• ${p}baixar <link> — baixa vídeo (YouTube, TikTok, Instagram, X, etc.)\n` +
+        `• ${p}baixar <link> fig [modo] — baixa vídeo e vira figurinha animada sem som (até 10s)\n` +
+        `• ${p}baixar <link> figsom [modo] — baixa vídeo e vira figurinha com som (até 10s)\n` +
+        `• ${p}fig <link> / ${p}figsom <link> — atalhos diretos para figurinha por link\n\n` +
+        `*🎵 Músicas e playlists:*\n` +
+        `• ${p}mp3 <link ou nome> — baixa música (YouTube, Spotify, etc.) e envia como áudio MP3\n` +
+        `• ${p}mp3 <link de playlist> — baixa até ${MAX_PLAYLIST_ITEMS} faixas (YouTube ou Spotify) em .zip com tutorial de extração\n\n` +
+        `↩️ Menu principal: *${p}ajuda*`
+      );
+    }
+
+    if (key === 'utilitarios' || key === 'utils' || key === 'util') {
+      return (
+        `🧰 *Utilitários*\n\n` +
+        `• ${p}clima <cidade> — temperatura e previsão atual\n\n` +
+        `*🎲 Sorteios:*\n` +
+        `• ${p}sorteio [motivo] — sorteia um membro aleatório do grupo\n` +
+        `• ${p}sorteio numero <min> <max> (ou <max>) — sorteia um número\n` +
+        `• ${p}sorteioitem <op1, op2, ...> — sorteia uma opção da lista\n\n` +
+        `*🗳️ Diversão:*\n` +
+        `• ${p}enquete <pergunta> | <op1> | <op2> ... — cria enquete nativa do WhatsApp\n` +
+        `• ${p}moeda / ${p}caraoucoroa — cara ou coroa rápido\n` +
+        `• ${p}dado [lados] — rola um dado (padrão: 6 lados)\n\n` +
+        `↩️ Menu principal: *${p}ajuda*`
+      );
+    }
+
+    if (key === 'admin' || key === 'moderacao') {
+      return (
+        `🛡️ *Moderação & Admin*\n\n` +
+        `• ${p}advertir @pessoa [motivo] — adiciona advertência (3/3 remove)\n` +
+        `• ${p}limparadv / ${p}removeradv @pessoa — zera advertências\n` +
+        `• ${p}ban @pessoa — remove do grupo\n` +
+        `• ${p}fechar / ${p}abrir — restringe mensagens a admins ou libera\n` +
+        `• ${p}adm / ${p}rebaixar @pessoa — promove ou rebaixa admin\n` +
+        `• ${p}apagar — apaga a mensagem respondida para todos\n` +
+        `• ${p}todos [mensagem] / ${p}marcar — menciona todos os membros\n` +
+        `• ${p}regras / ${p}setregras <texto> — consulta ou define as regras\n` +
+        `• ${p}config — mostra as configurações atuais do grupo\n` +
+        `• ${p}prefixo <novo> — altera o prefixo do bot no grupo\n` +
+        `• ${p}jogos on/off — libera/desativa todos os jogos\n` +
+        `• ${p}individuais on/off — liga/desliga jogos individuais\n` +
+        `• ${p}coop on/admin/off — libera, restringe ou desativa cooperativos\n` +
+        `• ${p}xp on/off — liga/desliga XP por mensagem\n` +
+        `• ${p}ia on/off — liga/desliga a IA neste grupo\n\n` +
+        `↩️ Menu principal: *${p}ajuda*`
+      );
+    }
+
+    if (key === 'sistema' || key === 'bot') {
+      return (
+        `ℹ️ *Sistema & Suporte*\n\n` +
+        `• ${p}ajuda / ${p}help / ${p}menu — mostra o menu principal\n` +
+        `• ${p}ping — verifica latência e tempo online\n` +
+        `• ${p}id — mostra IDs do chat e do usuário\n` +
+        `• ${p}bug <descrição> — relata um problema ao criador\n` +
+        `• ${p}sugestao (${p}sugestão) <descrição> — sugere uma melhoria\n\n` +
+        `↩️ Menu principal: *${p}ajuda*`
+      );
+    }
+
+    if (key === 'dono' || key === 'owner') {
+      if (!forOwner) return null;
+      return (
+        `👑 *Comandos do Dono*\n\n` +
+        `• ${p}bot on/off (${p}ativar/${p}desativar) — liga ou desliga o bot neste grupo\n` +
+        `• ${p}darvip @pessoa — concede VIP\n` +
+        `• ${p}remvip @pessoa — remove VIP\n` +
+        `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
+        `• ${p}aviso <texto> — envia anúncio aos grupos ativos\n` +
+        `  Flags: \`--titulo "TÍTULO"\`, \`--hora HH:MM\`, \`--em 30m/2h\`, \`--simular\`, \`--aqui\`\n` +
+        `• ${p}responder <texto> — responde bug/sugestão (no grupo de logs)\n\n` +
+        `↩️ Menu principal: *${p}ajuda*`
+      );
+    }
+
+    return null;
+  }
+
   function helpText(p, forOwner) {
     const ownerSection = forOwner
-        ? `\n\n👑 *Dono do Bot*\n` +
-          `• ${p}darvip @pessoa — concede VIP\n` +
-          `• ${p}remvip @pessoa — remove VIP\n` +
-          `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
-          `• ${p}aviso <texto> — envia um anúncio aos grupos ativos; use --simular/--dry para testar sem enviar ou --aqui para enviar só neste grupo\n` +
-          `• ${p}responder <texto> — responde um bug/sugestão (no grupo de logs)`
-        : '';
-      return (
-        `📖 *Ajuda do Pisholau*\n\n` +
-          `*🎮 Jogos*\n` +
-          `_Cooperativos:_\n` +
-          `• ${p}gartic — acertem desenhos até o tempo acabar\n` +
-          `• ${p}forca — descubram a palavra juntos, letra por letra\n` +
-          `• ${p}bandeira (${p}bandeiras/${p}flag/${p}flags) — acertem bandeiras\n` +
-          `_Individuais:_\n` +
-          `• ${p}termo — descubra a palavra de 5 letras em 6 tentativas\n` +
-          `• ${p}showdomilhao (${p}show/${p}milhao) — 16 perguntas até R$ 1 milhão\n` +
-          `_Partida:_\n` +
-          `• ${p}dica — pede uma dica · ${p}pular — pula a rodada\n` +
-          `• ${p}parar — encerra a partida · ${p}jogos — lista detalhada\n\n` +
-          `*🖼️ Figurinhas*\n` +
-          `• ${p}fig [modo] (${p}s/${p}sticker) — cria figurinha (padrão: cortar em quadrado)\n` +
-          `• ${p}figsom [modo] — figurinha de vídeo com som (até 10s)\n` +
-          `• [modo]: \`cortar\` (padrão, corta o centro), \`inteiro\` (mantém tudo) ou \`esticar\` (preenche o quadrado)\n` +
-          `• Formatos aceitos: imagens PNG, JPG ou WEBP; vídeos/GIF em MP4, WEBM ou MOV\n` +
-          `• ${p}renomear / ${p}rename — muda \`Pacote | Autor\` da figurinha\n\n` +
-          `*💰 Economia & Loja*\n` +
-          `• ${p}daily / ${p}diario — resgata moedas diárias\n` +
-          `• ${p}money / ${p}dinheiro — consulta seu saldo\n` +
-          `• ${p}pagar @pessoa <valor> — transfere moedas\n` +
-          `• ${p}loja — lista os itens à venda\n` +
-          `• ${p}comprar <id> — compra um item da loja\n` +
-          `• ${p}ver <tema> — pré-visualiza um tema do perfil\n` +
-          `• ${p}inventario / ${p}mochila — suas fichas de dica e pulo\n\n` +
-          `*👤 Perfil & Ranking*\n` +
-          `• ${p}perfil [@pessoa] — mostra seu card e estatísticas\n` +
-          `• ${p}casar @pessoa — pede em casamento (${MARRIAGE_COST} moedas de cada; +10% XP juntos)\n` +
-          `• ${p}aceitar [@pessoa] — aceita um pedido de casamento\n` +
-          `• ${p}divorcio — desfaz o casamento global (${DIVORCE_COST} moedas)\n` +
-          `• ${p}ship @pessoa [@pessoa2] — calcula compatibilidade e gera card\n` +
-          `• ${p}bio <texto|limpar> — define ou apaga sua bio\n` +
-          `• ${p}temas — lista temas, preços e temas desbloqueados\n` +
-          `• ${p}tema <id> — equipa um tema grátis ou comprado\n` +
-          `• ${p}equipar <id|default> — reequipa um background salvo anteriormente\n` +
-          `• ${p}ranking [jogo] — ranking do grupo (geral ou por jogo)\n` +
-          `• ${p}ranking geral / ${p}ranking <jogo> geral — ranking entre todos os grupos\n` +
-          `• ${p}ranking xp [geral] — ranking de XP por mensagens\n` +
-          `• ${p}recorde [jogo] — recordes de Gartic e Bandeira\n` +
-          `• ${p}vip — vê benefícios VIP\n` +
-          `• ${p}foto — atualiza sua foto de perfil personalizada (VIP)\n` +
-          `• ${p}bg — define background personalizado (VIP)\n\n` +
-          `*🛡️ Moderação / Admin*\n` +
-          `• ${p}advertir @pessoa [motivo] — adiciona advertência; 3/3 remove se o bot for admin\n` +
-          `• ${p}limparadv / ${p}removeradv @pessoa — zera advertências\n` +
-          `• ${p}ban @pessoa — remove do grupo\n` +
-          `• ${p}fechar / ${p}abrir — restringe mensagens a admins ou libera para todos\n` +
-          `• ${p}adm / ${p}rebaixar @pessoa — promove ou remove o cargo de admin\n` +
-          `• ${p}apagar — apaga a mensagem respondida para todos\n` +
-          `• ${p}todos [mensagem] / ${p}marcar — menciona todos os membros\n` +
-          `• ${p}regras / ${p}setregras <texto> — consulta ou define as regras\n` +
-          `• ${p}config — mostra as configurações atuais\n` +
-          `• ${p}prefixo <novo> — altera o prefixo do bot\n` +
-          `• ${p}jogos on/off — libera/desativa todos os jogos\n` +
-          `• ${p}individuais on/off — liga/desliga jogos individuais (Termo e Show do Milhão)\n` +
-          `• ${p}coop on/admin/off — libera, restringe a admins ou desativa Forca, Gartic e Bandeiras\n` +
-          `• ${p}xp on/off — liga/desliga o XP por mensagem neste grupo\n` +
-          `• ${p}ia on/off — liga/desliga a IA neste grupo\n` +
-          `• ${p}bot on/off (${p}ativar/${p}desativar) — liga ou desliga o bot neste grupo\n\n` +
-          `*🐞 Fale com o criador*\n` +
-          `• ${p}bug <descrição> — relata um problema\n` +
-          `• ${p}sugestao (${p}sugestão) <descrição> — sugere uma melhoria\n\n` +
-          `*ℹ️ Sistema*\n` +
-          `• ${p}ajuda / ${p}help / ${p}menu — mostra esta mensagem\n` +
-          `• ${p}ping — verifica se o bot está online\n` +
-          `• ${p}id — mostra IDs do chat e do usuário` +
-          ownerSection
-      );
+      ? `\n\n━━━━━━━━━━━━━━━━━━━━\n\n` +
+        `👑 *Dono* (${p}ajuda dono)\n\n` +
+        `• ${p}bot on/off · ${p}aviso · ${p}darvip · ${p}remvip · ${p}dar · ${p}responder`
+      : '';
+    return (
+      `📖 *Menu do Pisholau*\n\n` +
+      `📂 *Abra as categorias para ver todos os comandos:*\n` +
+      `• *${p}jogos* — jogos e comandos durante a partida\n` +
+      `• *${p}figurinhas* — figurinhas, modos de corte e renomear\n` +
+      `• *${p}economia* — moedas, loja, fichas e temas\n` +
+      `• *${p}social* — perfil, casamento, ship e temas\n` +
+      `• *${p}downloads* — baixar vídeos, figurinhas e MP3/playlists\n` +
+      `• *${p}utilitarios* — clima, sorteios, enquetes, moeda e dado\n` +
+      `• *${p}admin* — moderação e configurações do grupo\n` +
+      `• *${p}sistema* — ajuda, ping, ID e suporte\n\n` +
+      `💡 Também funciona *${p}ajuda <categoria>* (ex.: \`${p}ajuda downloads\`).\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `🤖 *Conversar com a IA:*\n` +
+      `Fale *"bot"*, *"pisholau"*, marque o bot ou responda uma mensagem dele.\n\n` +
+      `⚙️ *Configurações rápidas do grupo:*\n` +
+      `\`${p}xp on/off\` · \`${p}jogos on/off\` · \`${p}ia on/off\`\n` +
+      `\`${p}individuais on/off\` · \`${p}coop on/admin/off\`\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `🎮 *Jogos* (${p}jogos)\n\n` +
+      `• ${p}gartic — desenhos · ${p}forca — palavra em grupo · ${p}bandeira — bandeiras\n` +
+      `• ${p}termo — 5 letras (solo) · ${p}showdomilhao — quiz até R$ 1 mi\n` +
+      `• ${p}dica · ${p}pular · ${p}parar · ${p}ranking [jogo]\n\n` +
+      `🖼️ *Figurinhas* (${p}figurinhas)\n\n` +
+      `• ${p}fig [modo] [link] — figurinha de imagem, vídeo, GIF ou link\n` +
+      `• ${p}figsom [modo] [link] — figurinha animada com som (até 10s)\n` +
+      `• ${p}baixar <link> fig / figsom — figurinha direto por link\n` +
+      `• ${p}renomear <Pacote | Autor> — edita metadados\n\n` +
+      `💰 *Economia* (${p}economia)\n\n` +
+      `• ${p}daily — recompensa diária · ${p}moedas — seu saldo · ${p}pagar @pessoa <valor>\n` +
+      `• ${p}loja · ${p}comprar <id> · ${p}inventario · ${p}ranking ricos [geral]\n\n` +
+      `👤 *Social & Perfil* (${p}social)\n\n` +
+      `• ${p}perfil [@pessoa] — card e stats · ${p}bio <texto>\n` +
+      `• ${p}casar @pessoa · ${p}aceitar · ${p}divorcio · ${p}ship @pessoa\n` +
+      `• ${p}temas · ${p}vip — benefícios e personalização\n\n` +
+      `📥 *Downloads* (${p}downloads)\n\n` +
+      `• ${p}baixar <link> — baixa vídeo (YouTube, TikTok, IG, X)\n` +
+      `• ${p}mp3 <link/nome/playlist> — música MP3 ou playlist (até ${MAX_PLAYLIST_ITEMS} em .zip)\n\n` +
+      `🧰 *Utilitários* (${p}utilitarios)\n\n` +
+      `• ${p}clima <cidade> — previsão do tempo\n` +
+      `• ${p}sorteio [motivo] — sorteia membro · ${p}sorteioitem <opções> · ${p}sorteio numero <min> <max>\n` +
+      `• ${p}enquete <perg | op1 | op2> · ${p}moeda · ${p}dado [lados]\n\n` +
+      `🛡️ *Admin & Moderação* (${p}admin)\n\n` +
+      `• ${p}advertir · ${p}ban · ${p}fechar/${p}abrir · ${p}adm/${p}rebaixar · ${p}todos\n` +
+      `• ${p}regras · ${p}setregras · ${p}config · ${p}prefixo <novo>\n\n` +
+      `ℹ️ *Sistema* (${p}sistema)\n\n` +
+      `• ${p}ping · ${p}id · ${p}bug <texto> · ${p}sugestao <texto>` +
+      ownerSection +
+      `\n\n💡 _Dica: digite *${p}jogos*, *${p}figurinhas*, *${p}downloads*, *${p}utilitarios* (ou *${p}ajuda <categoria>*) para ver todos os comandos e exemplos._`
+    );
   }
 
   async function sendFeedback(ctx, type, rawText) {
@@ -1308,16 +1590,327 @@ export function createRouter({
     );
   }
 
+  async function handleStickerFromUrl(ctx, url, { fit, withSound = false } = {}) {
+    const prefix = ctx.prefix ?? '!';
+    if (!isSupportedStickerFit(fit)) {
+      await say(
+        ctx,
+        `❓ Modo de corte não reconhecido (*${fit}*). Use: \`cortar\` (padrão), \`inteiro\` ou \`esticar\`.`,
+      );
+      return;
+    }
+
+    let media;
+    try {
+      media = await resolveStickerMediaFromUrl(url);
+    } catch (error) {
+      log.error(`[${ctx.groupJid}] falha ao analisar link para figurinha: ${errMsg(error)}`);
+      await say(ctx, '😕 Não consegui analisar esse link para criar a figurinha. Verifique se ele é público e válido.');
+      return;
+    }
+
+    if (!media || media.kind === 'none') {
+      await say(
+        ctx,
+        media?.reason === 'no_media'
+          ? '😕 Esse tweet/post não tem imagem nem vídeo para virar figurinha (só texto).'
+          : '😕 Não encontrei imagem nem vídeo nesse link para criar a figurinha.',
+      );
+      return;
+    }
+
+    if (media.kind === 'image') {
+      if (withSound) {
+        await say(
+          ctx,
+          `🎞️ *${prefix}figsom* funciona apenas com vídeo (com som). Para imagens, use *${prefix}fig${fit ? ` ${fit}` : ''} <link>*.`,
+        );
+        return;
+      }
+      await say(ctx, '⏳ Baixando imagem...');
+      try {
+        const { buffer } = await downloadImageFromUrl(media.imageUrl ?? url);
+        await createStickerFromImageBuffer(ctx, buffer, {
+          memberName: stickerMemberName(ctx),
+          fit,
+        });
+      } catch (error) {
+        log.error(`[${ctx.groupJid}] falha ao baixar imagem para figurinha: ${errMsg(error)}`);
+        await say(
+          ctx,
+          `😕 Não consegui baixar essa imagem para criar a figurinha.\nVerifique se o link é público e tem até 16 MB.`,
+        );
+      }
+      return;
+    }
+
+    const videoUrl = media.videoUrl ?? url;
+    await say(ctx, '⏳ Baixando vídeo para criar sua figurinha...');
+    let tempDir;
+    try {
+      tempDir = await createDownloadTempDir('pisholau-fig-dl-');
+      const { buffer } = await downloadVideo(videoUrl, tempDir, { forSticker: true });
+      await createStickerFromVideoBuffer(ctx, buffer, {
+        memberName: stickerMemberName(ctx),
+        fit,
+        withSound,
+      });
+    } catch (error) {
+      log.error(`[${ctx.groupJid}] falha ao baixar vídeo para figurinha: ${errMsg(error)}`);
+      await say(ctx, `😕 Não consegui baixar esse vídeo para criar a figurinha.\nVerifique se o link é público e tem tamanho/duração compatível.`);
+    } finally {
+      await cleanupTempDir(tempDir);
+    }
+  }
+
   // ---- Comandos globais ----
   const globalCommands = {
     async fig(ctx, args = []) {
-      await createSticker(ctx, { memberName: stickerMemberName(ctx), fit: args[0] });
+      const { url, fit } = parseStickerCommandArgs(args);
+      if (url) {
+        await handleStickerFromUrl(ctx, url, { fit, withSound: false });
+        return;
+      }
+      await createSticker(ctx, { memberName: stickerMemberName(ctx), fit });
     },
     async renomear(ctx, args = []) {
       await renameSticker(ctx, args.join(' '), stickerMemberName(ctx));
     },
     async figsom(ctx, args = []) {
-      await createSticker(ctx, { videoOnly: true, fit: args[0] });
+      const { url, fit } = parseStickerCommandArgs(args);
+      if (url) {
+        await handleStickerFromUrl(ctx, url, { fit, withSound: true });
+        return;
+      }
+      await createSticker(ctx, { videoOnly: true, memberName: stickerMemberName(ctx), fit });
+    },
+    async dl(ctx, args = []) {
+      const url = extractUrl(args.join(' '));
+      if (!url) {
+        await say(
+          ctx,
+          `📥 Use:\n` +
+          `• *${ctx.prefix}baixar <link>* — baixa o vídeo\n` +
+          `• *${ctx.prefix}baixar <link> fig [modo]* — vira figurinha sem som (até 10s)\n` +
+          `• *${ctx.prefix}baixar <link> figsom [modo]* — vira figurinha com som (até 10s)`,
+        );
+        return;
+      }
+      const nonUrlArgs = args.filter((arg) => !extractUrl(arg));
+      const modeArg = nonUrlArgs.find((arg) => {
+        const lower = String(arg ?? '').toLowerCase();
+        return lower === 'fig' || lower === 'figsom';
+      })?.toLowerCase();
+      if (modeArg === 'fig' || modeArg === 'figsom') {
+        const fitArg = nonUrlArgs.find((arg) => String(arg ?? '').toLowerCase() !== modeArg);
+        await handleStickerFromUrl(ctx, url, { fit: fitArg, withSound: modeArg === 'figsom' });
+        return;
+      }
+      await say(ctx, '⏳ Baixando vídeo, aguarde um instante...');
+      let tempDir;
+      try {
+        tempDir = await createDownloadTempDir('pisholau-video-');
+        const { buffer, fileName } = await downloadVideo(url, tempDir);
+        if (typeof ctx.transport.sendVideo !== 'function') {
+          await say(ctx, '⚠️ Envio de vídeo indisponível neste transporte.');
+          return;
+        }
+        const sent = await ctx.transport.sendVideo(ctx.groupJid, buffer, '', { fileName });
+        if (!sent) await say(ctx, '😕 Não consegui enviar o vídeo. Tente novamente.');
+      } catch (error) {
+        log.error(`[${ctx.groupJid}] falha no !baixar: ${errMsg(error)}`);
+        await say(ctx, '😕 Não consegui baixar esse vídeo. Verifique se o link é válido, público e não ultrapassa 50 MB.');
+      } finally {
+        await cleanupTempDir(tempDir);
+      }
+    },
+    async mp3(ctx, args = [], rawText) {
+      const query = String(rawText ?? args.join(' ')).trim();
+      if (!query) {
+        await say(
+          ctx,
+          `🎵 Use:\n` +
+          `• *${ctx.prefix}mp3 <link ou nome da música>* — baixa e envia como áudio MP3\n` +
+          `• *${ctx.prefix}mp3 <link de playlist>* — baixa até ${MAX_PLAYLIST_ITEMS} faixas em *.zip*`,
+        );
+        return;
+      }
+      const url = extractUrl(query);
+      let tempDir;
+      try {
+        tempDir = await createDownloadTempDir('pisholau-mp3-');
+        if (url && isPlaylistUrl(url)) {
+          await say(ctx, `⏳ Baixando playlist (limite de ${MAX_PLAYLIST_ITEMS} músicas) e compactando em .zip... Isso pode levar alguns minutos.`);
+          const { buffer, fileName, trackCount, skippedCount = 0 } = await downloadPlaylistZip(url, tempDir);
+          if (typeof ctx.transport.sendDocument !== 'function') {
+            await say(ctx, '⚠️ Envio de documento indisponível neste transporte.');
+            return;
+          }
+          const trackLabel = `${trackCount} ${trackCount === 1 ? 'faixa baixada' : 'faixas baixadas'}`;
+          const skippedLabel = skippedCount > 0
+            ? `, ${skippedCount} ${skippedCount === 1 ? 'pulada' : 'puladas'} (privadas/removidas/indisponíveis)`
+            : '';
+          const sent = await ctx.transport.sendDocument(ctx.groupJid, buffer, {
+            mimetype: 'application/zip',
+            fileName,
+            caption: `🎵 Playlist pronta! (${trackLabel}${skippedLabel})`,
+          });
+          if (!sent) {
+            await say(ctx, '😕 Não consegui enviar o arquivo .zip da playlist.');
+            return;
+          }
+          await say(ctx, UNZIP_INSTRUCTIONS);
+          return;
+        }
+        await say(ctx, '⏳ Baixando e convertendo para MP3...');
+        const { buffer, title } = await downloadAudioMp3(url || query, tempDir);
+        if (typeof ctx.transport.sendAudio !== 'function') {
+          await say(ctx, '⚠️ Envio de áudio indisponível neste transporte.');
+          return;
+        }
+        const sent = await ctx.transport.sendAudio(ctx.groupJid, buffer, {
+          mimetype: 'audio/mpeg',
+          ptt: false,
+        });
+        if (!sent) await say(ctx, `😕 Não consegui enviar *${title}*.`);
+      } catch (error) {
+        const stderrNote = error?.stderr ? ` | stderr: ${String(error.stderr).slice(-1000)}` : '';
+        log.error(`[${ctx.groupJid}] falha no !mp3: ${errMsg(error)}${stderrNote}`);
+        let userMsg = '😕 Não consegui baixar esse áudio. Tente outro link ou termo de busca.';
+        if (error?.code === 'ZIP_TOO_LARGE') {
+          userMsg = `⚠️ ${error.message}\nTente dividir a playlist em partes menores.`;
+        } else if (error?.code === 'ETIMEDOUT') {
+          userMsg = '⏱️ O download excedeu o tempo limite. Se for uma playlist grande, tente com menos faixas.';
+        } else if (error?.code === 'NO_TRACKS') {
+          userMsg = '😕 Nenhuma faixa pôde ser baixada dessa playlist. Verifique se ela é pública e contém vídeos disponíveis.';
+        }
+        await say(ctx, userMsg);
+      } finally {
+        await cleanupTempDir(tempDir);
+      }
+    },
+    async clima(ctx, args = [], rawText) {
+      const city = String(rawText ?? args.join(' ')).trim();
+      if (!city) {
+        await say(ctx, `🌤️ Use: *${ctx.prefix}clima <cidade>* (ex.: \`${ctx.prefix}clima São Paulo\`).`);
+        return;
+      }
+      try {
+        const result = await fetchWeather(city);
+        if (!result.ok) {
+          if (result.error === 'empty_city') {
+            await say(ctx, `🌤️ Informe o nome da cidade. Ex.: \`${ctx.prefix}clima São Paulo\`.`);
+            return;
+          }
+          await say(ctx, `🤔 Não encontrei a cidade *${city}*. Confira o nome ou tente incluir o estado (ex.: \`${ctx.prefix}clima São Carlos, SP\`).`);
+          return;
+        }
+        await say(ctx, formatWeatherMessage(result));
+      } catch (error) {
+        const cause = error?.cause;
+        const causeDetails = Array.isArray(cause?.errors)
+          ? cause.errors.map((e) => `${e?.code ?? 'ERR'}:${e?.address ?? e?.message ?? e}`).join(', ')
+          : (cause?.code || cause?.message || '');
+        log.error(
+          `[${ctx.groupJid}] falha no !clima para "${city}": ${errMsg(error)}`
+          + (causeDetails ? ` (cause: ${causeDetails})` : ''),
+        );
+        console.error('[!clima] erro detalhado:', error);
+        await say(ctx, '😕 Não consegui consultar o clima agora. Tente novamente em instantes.');
+      }
+    },
+    async sorteio(ctx, args = [], rawText) {
+      const input = String(rawText ?? args.join(' ')).trim();
+      const sub = String(args[0] ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      const rest = input.slice(String(args[0] ?? '').length).trim();
+
+      if (sub === 'numero' || sub === 'num' || sub === 'n') {
+        const draw = parseAndDrawLottery(rest);
+        if (!draw.ok || draw.kind !== 'number') {
+          await say(
+            ctx,
+            `🎲 Use:\n` +
+            `• *${ctx.prefix}sorteio numero <min> <max>* (ex.: \`${ctx.prefix}sorteio numero 1 100\`)\n` +
+            `• *${ctx.prefix}sorteio numero <max>* (ex.: \`${ctx.prefix}sorteio numero 50\`)`,
+          );
+          return;
+        }
+        await say(ctx, `🎲 Número sorteado (entre *${draw.min}* e *${draw.max}*): *${draw.result}*`);
+        return;
+      }
+
+      if (sub === 'item' || sub === 'itens' || sub === 'opcao' || sub === 'opcoes') {
+        return globalCommands.sorteioitem(ctx, args.slice(1), rest);
+      }
+
+      if (!ctx.isGroup) {
+        await say(
+          ctx,
+          `🎲 O sorteio de membros só funciona em grupos!\n` +
+          `• *${ctx.prefix}sorteioitem <op1, op2, ...>* — sorteia uma opção\n` +
+          `• *${ctx.prefix}sorteio numero <min> <max>* — sorteia um número`,
+        );
+        return;
+      }
+
+      const reason = input.replace(/\s+/g, ' ').trim();
+      const groupCtx = await resolveGroupContext(ctx);
+      const members = groupCtx?.members ?? [];
+      const chosen = choosePerson(members, 'sorteio');
+      if (!chosen) {
+        await say(ctx, '⚠️ Não encontrei membros disponíveis para sortear.');
+        return;
+      }
+      const mentionJid = chosen.ids?.find((id) => id.endsWith('@s.whatsapp.net')) ?? chosen.jid;
+      const message = reason
+        ? `🎲 *Sorteio: ${reason}*\nA pessoa sorteada foi ${mentionText(mentionJid)}!`
+        : `🎲 A pessoa sorteada foi ${mentionText(mentionJid)}!`;
+      await ctx.transport.sendText(ctx.groupJid, message, [mentionJid]);
+    },
+    async sorteioitem(ctx, args = [], rawText) {
+      const input = String(rawText ?? args.join(' ')).trim();
+      const draw = parseAndDrawLottery(input);
+      if (!draw.ok || draw.kind !== 'item') {
+        await say(
+          ctx,
+          `🎲 Use:\n` +
+          `• *${ctx.prefix}sorteioitem pizza, lanche, sushi*\n` +
+          `• *${ctx.prefix}sorteioitem azul verde vermelho*`,
+        );
+        return;
+      }
+      await say(ctx, `🎲 Entre _${draw.options.join(', ')}_\nResultado: *${draw.result}*!`);
+    },
+    async enquete(ctx, args = [], rawText) {
+      const parsed = parsePollInput(rawText ?? args.join(' '));
+      if (!parsed.ok) {
+        const msg = parsed.error === 'too_many_options'
+          ? '⚠️ A enquete aceita no máximo *12 opções*.'
+          : `📊 Use: *${ctx.prefix}enquete Pergunta | Opção 1 | Opção 2 ...*`;
+        await say(ctx, msg);
+        return;
+      }
+      if (typeof ctx.transport.sendPoll !== 'function') {
+        await say(ctx, '⚠️ Enquetes nativas não estão disponíveis neste transporte.');
+        return;
+      }
+      const sent = await ctx.transport.sendPoll(ctx.groupJid, parsed);
+      if (!sent) await say(ctx, '😕 Não consegui criar a enquete. Tente novamente.');
+    },
+    async moeda(ctx) {
+      const side = flipCoin();
+      await say(ctx, `🪙 Resultado: *${side}*!`);
+    },
+    async dado(ctx, args = []) {
+      const rolled = rollDice(args[0]);
+      if (!rolled.ok) {
+        await say(ctx, `🎲 Use: *${ctx.prefix}dado [lados]* (entre 2 e 1000).`);
+        return;
+      }
+      await say(ctx, `🎲 Dado de *${rolled.sides}* lados: *${rolled.result}*!`);
     },
     async jogos(ctx, args = []) {
       const value = args[0]?.toLowerCase();
@@ -1596,10 +2189,25 @@ export function createRouter({
       await finalizeMarriageProposal(ctx, proposal);
     },
     async divorcio(ctx) {
+      const existing = db.getMarriage?.(ctx.senderJid);
+      if (existing) {
+        const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
+        const partnerIsBot = botIds.has(existing.partner_jid)
+          || botIds.has(resolveCanonicalId(existing.partner_jid))
+          || Boolean(db.isBotJid?.(existing.partner_jid));
+        if (partnerIsBot) {
+          await say(ctx, '💍 Nem pense nisso! Nosso casamento com o dono é eterno e inquebrável! ❤️');
+          return;
+        }
+      }
       const result = db.divorceUser(ctx.senderJid, DIVORCE_COST);
       if (!result.ok) {
         if (result.reason === 'not_married') {
           await say(ctx, '🤔 Você não está casado(a) no momento.');
+          return;
+        }
+        if (result.reason === 'cannot_divorce_bot') {
+          await say(ctx, '💍 Nem pense nisso! Nosso casamento com o dono é eterno e inquebrável! ❤️');
           return;
         }
         if (result.reason === 'insufficient_funds') {
@@ -1638,7 +2246,10 @@ export function createRouter({
       }
       const canonicalA = resolveCanonicalId(userA);
       const canonicalB = resolveCanonicalId(userB);
-      const married = Boolean(db.areMarried?.(userA, userB));
+      const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
+      const isBot = (jid) => botIds.has(jid) || botIds.has(resolveCanonicalId(jid)) || Boolean(db.isBotJid?.(jid));
+      const isOwnerAndBot = (isOwnerId(userA) && isBot(userB)) || (isOwnerId(userB) && isBot(userA));
+      const married = Boolean(db.areMarried?.(userA, userB)) || isBot(userA) && isOwnerId(userB) || isOwnerAndBot;
       const percent = calculateShipPercent(canonicalA, canonicalB, { married });
       const tier = getShipTier(percent);
       const profileA = db.getProfile(ctx.groupJid, userA);
@@ -2276,8 +2887,8 @@ export function createRouter({
     },
     async bot(ctx, args = []) {
       if (!ctx.isGroup) return say(ctx, '🔒 Esta configuração só pode ser alterada em um grupo.');
-      if (!(await canModerate(ctx))) {
-        return say(ctx, '🔒 Apenas administradores do grupo ou o dono podem alterar as configurações.');
+      if (!isOwner(ctx)) {
+        return say(ctx, '🔒 Apenas o dono do bot pode ligar ou desligar o bot neste grupo.');
       }
       const value = args[0]?.toLowerCase();
       if (!['on', 'off'].includes(value)) {
@@ -2452,26 +3063,30 @@ export function createRouter({
         await say(ctx, '🔒 Apenas o dono do bot pode enviar avisos.');
         return;
       }
-      const raw = String(rawText ?? args.join(' ')).trim();
-      let simulate = false;
-      let hereOnly = false;
-      const message = raw
-        .replace(/(^|\s)--(simular|dry|aqui)(?=\s|$)/gi, (_match, leading, flag) => {
-          if (flag.toLowerCase() === 'aqui') hereOnly = true;
-          else simulate = true;
-          return leading;
-        })
-        .trim();
+      const parsed = parseAvisoArgs(rawText ?? args.join(' '));
+      if (parsed.scheduleError) {
+        await say(ctx, `⚠️ ${parsed.scheduleError}`);
+        return;
+      }
+      const { simulate, hereOnly, title, scheduledAt, message } = parsed;
       if (!message) {
         await say(
           ctx,
           `📢 Use: *${ctx.prefix}aviso <mensagem>*\n` +
+          `• *--titulo "TÍTULO"* — define título customizado (padrão: \`AVISO\`)\n` +
+          `• *--hora HH:MM* ou *--em 30m/2h* — agenda o envio\n` +
           `• *--simular* ou *--dry* — lista os grupos que receberiam o aviso sem enviar nada\n` +
           `• *--aqui* — envia somente no grupo atual`,
         );
         return;
       }
-      const announcement = `📢 *AVISO*\n\n${message}`;
+      const announcement = `📢 *${title}*\n\n${message}`;
+      const formatScheduled = (ts) => new Date(ts).toLocaleString('pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+        month: '2-digit',
+      });
       const report = async (sentCount, failedCount) => {
         const groupLabel = sentCount === 1 ? 'grupo' : 'grupos';
         const failureNote = failedCount
@@ -2479,23 +3094,52 @@ export function createRouter({
           : '';
         await say(ctx, `✅ Aviso enviado para ${sentCount} ${groupLabel}.${failureNote}`);
       };
+      const sendToGroups = async (transport, groups, text, reportFn) => {
+        let sentCount = 0;
+        let failedCount = 0;
+        for (const [index, groupJid] of groups.entries()) {
+          if (index > 0 && announceDelayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, announceDelayMs));
+          }
+          try {
+            const sent = await transport.sendText(groupJid, text);
+            if (sent === false) failedCount++;
+            else sentCount++;
+          } catch (error) {
+            failedCount++;
+            log.error(`falha ao enviar aviso para ${groupJid}: ${errMsg(error)}`);
+          }
+        }
+        await reportFn(sentCount, failedCount);
+      };
+      const scheduleDelivery = (transport, groups, text, targetMs, reportFn) => {
+        const delayMs = Math.max(0, targetMs - Date.now());
+        const entry = { id: `aviso-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, groups, text, scheduledAt: targetMs };
+        scheduledAvisosStore.set([...scheduledAvisosStore.data, entry]);
+        scheduledAvisosStore.save();
+        const timer = setTimeout(() => {
+          scheduledAvisoTimers.delete(timer);
+          scheduledAvisosStore.set(scheduledAvisosStore.data.filter((item) => item.id !== entry.id));
+          scheduledAvisosStore.save();
+          void sendToGroups(transport, groups, text, reportFn).catch((error) => {
+            log.error(`falha ao enviar aviso agendado: ${errMsg(error)}`);
+          });
+        }, delayMs);
+        timer.unref?.();
+        scheduledAvisoTimers.add(timer);
+      };
 
       if (hereOnly && !simulate) {
         if (!ctx.groupJid) {
           await say(ctx, '⚠️ Não consegui identificar o grupo atual para enviar o aviso.');
           return;
         }
-        let sentCount = 0;
-        let failedCount = 0;
-        try {
-          const sent = await ctx.transport.sendText(ctx.groupJid, announcement);
-          if (sent === false) failedCount++;
-          else sentCount++;
-        } catch (error) {
-          failedCount++;
-          log.error(`falha ao enviar aviso para ${ctx.groupJid}: ${errMsg(error)}`);
+        if (scheduledAt) {
+          scheduleDelivery(ctx.transport, [ctx.groupJid], announcement, scheduledAt, report);
+          await say(ctx, `⏰ Aviso *"${title}"* agendado para *${formatScheduled(scheduledAt)}* neste grupo.`);
+          return;
         }
-        await report(sentCount, failedCount);
+        await sendToGroups(ctx.transport, [ctx.groupJid], announcement, report);
         return;
       }
 
@@ -2530,9 +3174,11 @@ export function createRouter({
       const groupLabel = groups.length === 1 ? 'grupo' : 'grupos';
       if (simulate) {
         const groupList = groups.map((groupJid, index) => `${index + 1}. ${groupJid}`).join('\n');
+        const scheduleNote = scheduledAt ? `\nAgendado para: *${formatScheduled(scheduledAt)}*` : '';
         await say(
           ctx,
           `🧪 *Simulação de aviso* — nenhuma mensagem foi enviada.\n\n` +
+          `Título: *${title}*${scheduleNote}\n` +
           `Mensagem:\n${message}\n\n` +
           `Grupos que receberiam (${groups.length}):\n${groupList}\n\n` +
           `Total: ${groups.length} ${groupLabel}.`,
@@ -2540,9 +3186,10 @@ export function createRouter({
         return;
       }
 
+      const scheduleLine = scheduledAt ? `\n⏰ Envio agendado para: *${formatScheduled(scheduledAt)}*\n` : '';
       const previewText =
         `⚠️ *Confirmação de aviso*\n\n` +
-        `Prévia da mensagem para *${groups.length} ${groupLabel}*:\n\n` +
+        `Prévia da mensagem para *${groups.length} ${groupLabel}*:${scheduleLine}\n\n` +
         `${announcement}\n\n` +
         `Reaja a esta mensagem com 👍 para *confirmar o envio* ou 👎 para *cancelar* (expira em ${Math.round(avisoConfirmLimitMs / 1000)}s).`;
       let previewKey = null;
@@ -2562,6 +3209,11 @@ export function createRouter({
         messageId: previewKey.id,
         groups,
         announcement,
+        title,
+        scheduledAt,
+        formatScheduled,
+        sendToGroups,
+        scheduleDelivery,
         report,
         transport: ctx.transport,
         timer: null,
@@ -2577,8 +3229,37 @@ export function createRouter({
       confirmation.timer.unref?.();
       pendingAvisoConfirmations.set(previewKey.id, confirmation);
     },
-    async ajuda(ctx) {
+    async ajuda(ctx, args = []) {
+      const category = args[0]?.trim();
+      if (category) {
+        const categoryMsg = helpCategoryText(ctx.prefix, category, isOwner(ctx));
+        if (categoryMsg) {
+          await say(ctx, categoryMsg);
+          return;
+        }
+      }
       await say(ctx, helpText(ctx.prefix, isOwner(ctx)));
+    },
+    async figurinhas(ctx) {
+      await say(ctx, helpCategoryText(ctx.prefix, 'figurinhas', isOwner(ctx)));
+    },
+    async economia(ctx) {
+      await say(ctx, helpCategoryText(ctx.prefix, 'economia', isOwner(ctx)));
+    },
+    async social(ctx) {
+      await say(ctx, helpCategoryText(ctx.prefix, 'social', isOwner(ctx)));
+    },
+    async downloads(ctx) {
+      await say(ctx, helpCategoryText(ctx.prefix, 'downloads', isOwner(ctx)));
+    },
+    async utilitarios(ctx) {
+      await say(ctx, helpCategoryText(ctx.prefix, 'utilitarios', isOwner(ctx)));
+    },
+    async admin(ctx) {
+      await say(ctx, helpCategoryText(ctx.prefix, 'admin', isOwner(ctx)));
+    },
+    async sistema(ctx) {
+      await say(ctx, helpCategoryText(ctx.prefix, 'sistema', isOwner(ctx)));
     },
     async ping(ctx) {
       const localStartedAt = performance.now();
@@ -2612,6 +3293,11 @@ export function createRouter({
   globalCommands.menu = globalCommands.ajuda;
   globalCommands.profile = globalCommands.perfil;
   globalCommands.dinheiro = globalCommands.money;
+  globalCommands.moedas = globalCommands.money;
+  globalCommands.baixar = globalCommands.dl;
+  globalCommands.caraoucoroa = globalCommands.moeda;
+  globalCommands.sorteioitens = globalCommands.sorteioitem;
+  globalCommands['utilitários'] = globalCommands.utilitarios;
   globalCommands.diario = globalCommands.daily;
   globalCommands.mochila = globalCommands.inventario;
   globalCommands.removeradv = globalCommands.limparadv;
@@ -2694,22 +3380,27 @@ export function createRouter({
       if (isThumbUp(emoji)) {
         clearTimeout(avisoConfirm.timer);
         pendingAvisoConfirmations.delete(messageId);
-        let sentCount = 0;
-        let failedCount = 0;
-        for (const [index, groupJid] of avisoConfirm.groups.entries()) {
-          if (index > 0 && announceDelayMs > 0) {
-            await new Promise((resolve) => setTimeout(resolve, announceDelayMs));
-          }
-          try {
-            const sent = await avisoConfirm.transport.sendText(groupJid, avisoConfirm.announcement);
-            if (sent === false) failedCount++;
-            else sentCount++;
-          } catch (error) {
-            failedCount++;
-            log.error(`falha ao enviar aviso para ${groupJid}: ${errMsg(error)}`);
-          }
+        if (avisoConfirm.scheduledAt && avisoConfirm.scheduledAt > Date.now()) {
+          avisoConfirm.scheduleDelivery(
+            avisoConfirm.transport,
+            avisoConfirm.groups,
+            avisoConfirm.announcement,
+            avisoConfirm.scheduledAt,
+            avisoConfirm.report,
+          );
+          const label = avisoConfirm.groups.length === 1 ? 'grupo' : 'grupos';
+          await avisoConfirm.transport.sendText(
+            avisoConfirm.groupJid,
+            `⏰ Aviso *"${avisoConfirm.title}"* agendado para *${avisoConfirm.formatScheduled(avisoConfirm.scheduledAt)}* (${avisoConfirm.groups.length} ${label}).`,
+          );
+        } else {
+          await avisoConfirm.sendToGroups(
+            avisoConfirm.transport,
+            avisoConfirm.groups,
+            avisoConfirm.announcement,
+            avisoConfirm.report,
+          );
         }
-        await avisoConfirm.report(sentCount, failedCount);
       } else if (isThumbDown(emoji)) {
         clearTimeout(avisoConfirm.timer);
         pendingAvisoConfirmations.delete(messageId);
@@ -2786,7 +3477,10 @@ export function createRouter({
     if (rateLimited(ctx)) return;
 
     if (global) {
-      const rawArgs = ['bio', 'setregras', 'bug', 'sugestao', 'sugestão', 'responder', 'aviso'].includes(cmd)
+      const rawArgs = [
+        'bio', 'setregras', 'bug', 'sugestao', 'sugestão', 'responder', 'aviso',
+        'clima', 'sorteio', 'sorteioitem', 'sorteioitens', 'enquete', 'mp3',
+      ].includes(cmd)
         ? commandText.slice(raw.length).trim()
         : undefined;
       return global(ctx, args, rawArgs);

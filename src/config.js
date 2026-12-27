@@ -16,6 +16,4 @@ export const config = {
   allowSelfCommands: process.env.ALLOW_SELF_COMMANDS === 'true',
   commandCooldownMs: Number(process.env.COMMAND_COOLDOWN_MS) || 2000,
   announceGroupId: process.env.ANNOUNCE_GROUP_ID?.trim() || '',
-  dailyPhraseTime: process.env.DAILY_PHRASE_TIME?.trim() || '09:00',
-  dailyPhraseTimeZone: process.env.DAILY_PHRASE_TIMEZONE?.trim() || 'America/Sao_Paulo',
 };

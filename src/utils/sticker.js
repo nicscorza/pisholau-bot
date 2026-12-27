@@ -47,7 +47,7 @@ const VIDEO_CONVERSION_MESSAGE =
 const IMAGE_CONVERSION_MESSAGE =
   'Ops! Essa imagem não pôde ser convertida, tente enviar em PNG, JPG ou WEBP.';
 
-function isSupportedStickerFit(fit) {
+export function isSupportedStickerFit(fit) {
   const value = String(fit ?? '').toLocaleLowerCase('pt-BR').trim();
   return !value || ['crop', 'cortar', 'esticar', 'fill', 'inteiro', 'pad'].includes(value);
 }
@@ -311,7 +311,7 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
             ? `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=increase:flags=lanczos,crop=${scale}:${scale},scale=512:512,setsar=1,format=rgba`
             : mode === 'stretch'
               ? `fps=${fps},scale=${scale}:${scale}:flags=lanczos,scale=512:512,setsar=1,format=rgba`
-              : `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
+              : `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,format=rgba,pad=${scale}:${scale}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,scale=512:512`,
           '-loop', '0',
           '-c:v', 'libwebp',
           '-lossless', '0',
@@ -524,6 +524,111 @@ export async function renameSticker(ctx, text, memberName = 'Jogador') {
       ? error.userMessage
       : '😕 Não consegui renomear a figurinha. Tente novamente.';
     await ctx.transport.sendText(ctx.groupJid, message);
+  } finally {
+    if (directory) await rm(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Converte um buffer de imagem já baixado (ex.: via !fig <link>) em figurinha estática.
+ */
+export async function createStickerFromImageBuffer(ctx, inputBuffer, {
+  memberName = 'Jogador',
+  fit,
+} = {}) {
+  const prefix = ctx.prefix ?? '!';
+  if (!isSupportedStickerFit(fit)) {
+    await ctx.transport.sendText(
+      ctx.groupJid,
+      `❓ Modo de corte não reconhecido. ${stickerFitHelp(prefix, false)}`,
+    );
+    return false;
+  }
+  let directory;
+  try {
+    directory = await mkdtemp(path.join(tmpdir(), 'pisholau-sticker-img-'));
+    const staticResult = await createStaticSticker(inputBuffer, fit);
+    const buffer = await injectStickerExif(
+      staticResult.buffer,
+      createStickerMetadata(memberName),
+      path.join(directory, 'sticker-with-metadata.webp'),
+    );
+    if (buffer.length > MAX_OUTPUT_SIZE) {
+      throw new StickerError('Figurinha excede o limite de saída.', '⚠️ A figurinha ficou grande demais para enviar.');
+    }
+    const sent = await ctx.transport.sendSticker(ctx.groupJid, buffer);
+    if (!sent) {
+      await ctx.transport.sendText(ctx.groupJid, '😕 Não consegui enviar a figurinha. Tente novamente.');
+      return false;
+    }
+    if (normalizeStickerFit(fit) === 'crop' && staticResult.wasCropped) {
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `💡 Se cortou algum detalhe, envie com ${prefix}fig inteiro para manter a imagem toda.`,
+      );
+    }
+    return true;
+  } catch (error) {
+    const causeDetail = error?.cause ? ` | causa: ${errMsg(error.cause)}` : '';
+    log.error(`[${ctx.groupJid}] falha ao criar figurinha de imagem por link: ${errMsg(error)}${causeDetail}`);
+    const message = error instanceof StickerError
+      ? error.userMessage
+      : `😕 ${IMAGE_CONVERSION_MESSAGE}`;
+    await ctx.transport.sendText(ctx.groupJid, message);
+    return false;
+  } finally {
+    if (directory) await rm(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Converte um buffer de vídeo já baixado (ex.: via !baixar ou !fig <link>) em figurinha animada.
+ */
+export async function createStickerFromVideoBuffer(ctx, inputBuffer, {
+  memberName = 'Jogador',
+  fit,
+  withSound = false,
+} = {}) {
+  const prefix = ctx.prefix ?? '!';
+  if (!isSupportedStickerFit(fit)) {
+    await ctx.transport.sendText(ctx.groupJid, stickerFitHelp(prefix, withSound));
+    return false;
+  }
+  let directory;
+  try {
+    directory = await mkdtemp(path.join(tmpdir(), 'pisholau-sticker-dl-'));
+    const result = await createAnimatedSticker(inputBuffer, directory, { withSound, fit });
+    result.buffer = await injectStickerExif(
+      result.buffer,
+      createStickerMetadata(memberName),
+      path.join(directory, 'sticker-with-metadata.webp'),
+    );
+    if (result.buffer.length > MAX_OUTPUT_SIZE) {
+      throw new StickerError('Figurinha excede o limite de saída.', '⚠️ A figurinha ficou grande demais para enviar.');
+    }
+    const sent = await ctx.transport.sendSticker(ctx.groupJid, result.buffer, result.sound);
+    if (!sent) {
+      await ctx.transport.sendText(ctx.groupJid, '😕 Não consegui enviar a figurinha. Tente novamente.');
+      return false;
+    }
+    const notices = [];
+    if (result.wasDurationReduced) {
+      notices.push(`✂️ Vídeo reduzido para ${result.durationUsed}s para caber no limite do WhatsApp.`);
+    } else if (result.wasTrimmed) {
+      notices.push(withSound
+        ? '✂️ A animação e o áudio usam os 10 primeiros segundos do vídeo.'
+        : '✂️ O vídeo tinha mais de 10s; usei apenas os 10 primeiros segundos.');
+    }
+    if (notices.length) await ctx.transport.sendText(ctx.groupJid, notices.join(' '));
+    return true;
+  } catch (error) {
+    const causeDetail = error?.cause ? ` | causa: ${errMsg(error.cause)}` : '';
+    log.error(`[${ctx.groupJid}] falha ao criar figurinha de link: ${errMsg(error)}${causeDetail}`);
+    const message = error instanceof StickerError
+      ? error.userMessage
+      : `😕 ${VIDEO_CONVERSION_MESSAGE}`;
+    await ctx.transport.sendText(ctx.groupJid, message);
+    return false;
   } finally {
     if (directory) await rm(directory, { recursive: true, force: true });
   }
