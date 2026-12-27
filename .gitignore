@@ -4,6 +4,7 @@ auth_info_dev/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/backups/
 data/pending-ai-mentions.json
 gartic_reports.json
 .env

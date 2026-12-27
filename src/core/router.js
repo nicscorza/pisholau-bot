@@ -55,6 +55,12 @@ import {
 } from '../utils/mediaDownloader.js';
 import { generateReply } from '../services/ai.js';
 import { createAutoResponder } from '../services/autoResponses.js';
+import { createCooldownLimiter } from '../utils/cooldown.js';
+import {
+  collectDiagnostics,
+  formatBytes,
+  formatDiagnosticsMessage,
+} from '../services/diagnostics.js';
 import {
   claimGreeting,
   claimPrivateIntroduction,
@@ -296,6 +302,12 @@ export function createRouter({
   db,
   prefix = '!',
   cooldownMs = 2000,
+  heavyCommandCooldownMs,
+  aiTriggerCooldownMs,
+  triggerBackup = null,
+  runDiagnostics = null,
+  dbPath = null,
+  onError = null,
   pendingAiMentionsPath = PENDING_AI_MENTIONS_PATH,
   autoResponsesPath,
   xpCooldownMs = MESSAGE_XP_COOLDOWN_MS,
@@ -307,6 +319,27 @@ export function createRouter({
   vipPhotosDir = null,
   intruderCooldownMs = INTRUDER_REPLY_COOLDOWN_MS,
 }) {
+  const resolveOptionalCooldown = (value, fallbackWhenEnabled) => {
+    if (value !== undefined && value !== null && value !== '') {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? Math.max(0, parsed) : fallbackWhenEnabled;
+    }
+    return cooldownMs > 0 ? fallbackWhenEnabled : 0;
+  };
+  const heavyCooldownMs = resolveOptionalCooldown(heavyCommandCooldownMs, 20_000);
+  const aiCooldownMs = resolveOptionalCooldown(aiTriggerCooldownMs, 5_000);
+  const heavyMediaCommands = new Set([
+    'dl', 'baixar', 'mp3', 'fig', 'figsom', 's', 'sticker', 'renomear', 'rename',
+  ]);
+  const reportError = (error, context = {}) => {
+    if (typeof onError !== 'function') return;
+    try {
+      const result = onError({ error, ...context });
+      if (result && typeof result.catch === 'function') result.catch(() => {});
+    } catch (notifyError) {
+      log.warn(`[erro] falha ao acionar aviso ao dono: ${errMsg(notifyError)}`);
+    }
+  };
   // Os demais arquivos de estado ficam ao lado da fila da IA (data/).
   const dataDir = path.dirname(pendingAiMentionsPath);
   const vipPhotoDirectory = vipPhotosDir || path.join(dataDir, 'perfil_vip');
@@ -433,6 +466,19 @@ export function createRouter({
   };
   const resolveCanonicalId = (id) =>
     (typeof db.resolveUserId === 'function' ? db.resolveUserId(id) : id) ?? id;
+  const heavyCooldown = createCooldownLimiter();
+  async function enforceHeavyCooldown(ctx, scope, cooldownLimitMs) {
+    if (!(cooldownLimitMs > 0)) return false;
+    if (isOwner(ctx)) return false; // dono fica isento
+    const userId = resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid;
+    const key = `${scope}|${userId}`;
+    const { limited, remainingMs } = heavyCooldown.hit(key, cooldownLimitMs);
+    if (!limited) return false;
+    const seconds = Math.max(1, Math.ceil(remainingMs / 1_000));
+    const action = scope === 'ai' ? 'falar com a IA' : 'usar esse comando';
+    await say(ctx, `⏳ Calma aí! Aguarde *${seconds}s* para ${action} de novo.`);
+    return true;
+  }
   const vipPhotoPath = (userId) =>
     path.join(vipPhotoDirectory, `custom-${String(userId).replace(/[^a-zA-Z0-9_-]/g, '_')}.png`);
   async function loadVipPhoto(userId, ctx = null) {
@@ -1484,7 +1530,9 @@ export function createRouter({
         `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
         `• ${p}aviso <texto> — envia anúncio aos grupos ativos\n` +
         `  Flags: \`--titulo "TÍTULO"\`, \`--hora HH:MM\`, \`--em 30m/2h\`, \`--simular\`, \`--aqui\`\n` +
-        `• ${p}responder <texto> — responde bug/sugestão (no grupo de logs)\n\n` +
+        `• ${p}responder <texto> — responde bug/sugestão (no grupo de logs)\n` +
+        `• ${p}backup — gera e envia um backup seguro do banco no seu PV\n` +
+        `• ${p}status (${p}saude) — mostra uptime, RAM, disco, banco e ferramentas\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
     }
@@ -1496,7 +1544,7 @@ export function createRouter({
     const ownerSection = forOwner
       ? `\n\n━━━━━━━━━━━━━━━━━━━━\n\n` +
         `👑 *Dono* (${p}ajuda dono)\n\n` +
-        `• ${p}bot on/off · ${p}aviso · ${p}darvip · ${p}remvip · ${p}dar · ${p}responder`
+        `• ${p}bot on/off · ${p}aviso · ${p}darvip · ${p}remvip · ${p}dar · ${p}responder · ${p}backup · ${p}status`
       : '';
     return (
       `📖 *Menu do Pisholau*\n\n` +
@@ -3272,6 +3320,50 @@ export function createRouter({
       const userJid = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? ctx.senderJid;
       await say(ctx, `🆔 ID do chat: \`${ctx.groupJid}\`\n👤 ID do usuário: \`${userJid}\``);
     },
+    async backup(ctx) {
+      if (!isOwner(ctx)) {
+        await say(ctx, `🔒 Apenas o dono do bot pode usar ${ctx.prefix}backup.`);
+        return;
+      }
+      if (typeof triggerBackup !== 'function') {
+        await say(ctx, '⚠️ Serviço de backup indisponível neste momento.');
+        return;
+      }
+      await say(ctx, '💾 Gerando backup seguro do banco...');
+      try {
+        const result = await triggerBackup({ reason: 'manual', chatJid: ctx.groupJid });
+        if (!result?.ok) {
+          await say(ctx, `❌ Não consegui gerar o backup: ${result?.error ?? 'erro desconhecido'}`);
+          return;
+        }
+        const size = result.size != null ? ` (${formatBytes(result.size)})` : '';
+        const destination = result.sent === false
+          ? 'Salvo localmente; não consegui enviar no seu PV.'
+          : 'Enviado no seu PV 📲.';
+        await say(ctx, `✅ Backup *${result.fileName ?? 'do banco'}* gerado${size}. ${destination}`);
+      } catch (error) {
+        log.error(`[${ctx.groupJid}] falha no ${ctx.prefix}backup: ${errMsg(error)}`);
+        await say(ctx, '❌ Não consegui gerar o backup agora. Tente novamente em instantes.');
+      }
+    },
+    async status(ctx) {
+      if (!isOwner(ctx)) {
+        await say(ctx, `🔒 Apenas o dono do bot pode consultar o status.`);
+        return;
+      }
+      try {
+        const diag = typeof runDiagnostics === 'function'
+          ? await runDiagnostics()
+          : await collectDiagnostics({ dbPath: dbPath || process.env.DB_PATH || 'data/pisholau.db' });
+        const connected = typeof diag?.connected === 'boolean'
+          ? diag.connected
+          : ctx.transport?.isConnected?.() ?? null;
+        await say(ctx, formatDiagnosticsMessage(diag, { connected }));
+      } catch (error) {
+        log.error(`[${ctx.groupJid}] falha no ${ctx.prefix}status: ${errMsg(error)}`);
+        await say(ctx, '❌ Não consegui coletar o diagnóstico agora. Tente novamente em instantes.');
+      }
+    },
   };
 
   // Aliases de !ajuda
@@ -3294,6 +3386,8 @@ export function createRouter({
   globalCommands.rename = globalCommands.renomear;
   globalCommands['sugestão'] = globalCommands.sugestao;
   globalCommands['divórcio'] = globalCommands.divorcio;
+  globalCommands.saude = globalCommands.status;
+  globalCommands['saúde'] = globalCommands.status;
 
   const isThumbUp = (emoji) => /^👍[\u{1f3fb}-\u{1f3ff}]?$/u.test(emoji);
   const isThumbDown = (emoji) => /^👎[\u{1f3fb}-\u{1f3ff}]?$/u.test(emoji);
@@ -3461,6 +3555,8 @@ export function createRouter({
       return;
     }
     if (rateLimited(ctx)) return;
+    if (heavyMediaCommands.has(cmd)
+      && await enforceHeavyCooldown(ctx, 'media', heavyCooldownMs)) return;
 
     if (global) {
       const rawArgs = [
@@ -3775,9 +3871,15 @@ export function createRouter({
         if (aiMessageKey(ctx.groupJid, ctx.key) &&
           completedAiMessages.has(aiMessageKey(ctx.groupJid, ctx.key))) return;
         const reason = ctx.isBotMentioned ? 'menção' : ctx.isReplyToBot ? 'reply' : 'palavra-gatilho';
+        if (await enforceHeavyCooldown(ctx, 'ai', aiCooldownMs)) return;
         log.info(`[${ctx.groupJid}] IA acionada por ${reason}`);
         void respondToBotInteraction(ctx, history, { skipCooldown: botNameTriggered }).catch((e) => {
           log.error(`[${ctx.groupJid}] falha ao responder menção: ${errMsg(e)}`);
+          reportError(e, {
+            source: 'IA (menção)',
+            chatJid: ctx.groupJid,
+            groupJid: ctx.groupJid,
+          });
         });
         return;
       }
@@ -3785,9 +3887,15 @@ export function createRouter({
       if (ctx.fromMe) return;
 
       if (!ctx.isGroup && !session) {
+        if (await enforceHeavyCooldown(ctx, 'ai', aiCooldownMs)) return;
         const isFirstInteraction = claimPrivateIntroduction(ctx.senderJid);
         void respondToPrivateMessage(ctx, history, isFirstInteraction).catch((error) => {
           log.error(`[${ctx.groupJid}] falha ao responder no PV: ${errMsg(error)}`);
+          reportError(error, {
+            source: 'IA (privado)',
+            chatJid: ctx.groupJid,
+            groupJid: ctx.groupJid,
+          });
         });
         return;
       }
@@ -3801,8 +3909,15 @@ export function createRouter({
     } catch (e) {
       if (commandName) {
         log.error(`[${rawCtx.groupJid}] falha ao processar ${commandName}: ${errMsg(e)}`);
+        reportError(e, {
+          source: `comando ${commandName}`,
+          command: commandName,
+          chatJid: rawCtx.groupJid,
+          groupJid: rawCtx.groupJid,
+        });
       } else {
         log.error(`erro no router: ${errMsg(e)}`);
+        reportError(e, { source: 'router', chatJid: rawCtx.groupJid, groupJid: rawCtx.groupJid });
       }
     }
   }

@@ -1115,6 +1115,16 @@ export function createDatabase(dbPath) {
     setGroupSettings(chatId, settings, defaultPrefix = '!') {
       setGroupSettings(chatId, settings, defaultPrefix);
     },
+    getDatabasePath() {
+      return dbPath;
+    },
+    /** Cópia consistente do SQLite (segura com WAL) para o caminho informado. */
+    async backup(destinationPath) {
+      if (!destinationPath) throw new Error('caminho de destino do backup é obrigatório');
+      fs.mkdirSync(path.dirname(path.resolve(destinationPath)), { recursive: true });
+      await db.backup(destinationPath);
+      return destinationPath;
+    },
     close() {
       db.close();
     },

@@ -6,6 +6,16 @@ dotenv.config({ path: '.env.local', override: true });
 export const OWNER_JID = process.env.OWNER_JID?.trim() || '102302077702167@lid';
 export const OWNER_NAME = process.env.OWNER_NAME?.trim() || 'Nícolas';
 
+const envNumber = (value, fallback) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+const envBool = (value, fallback) => {
+  const normalized = String(value ?? '').trim().toLowerCase();
+  if (!normalized) return fallback;
+  return !['false', '0', 'off', 'nao', 'não'].includes(normalized);
+};
+
 export const config = {
   prefix: process.env.PREFIX || '!',
   dbPath: process.env.DB_PATH || 'data/pisholau.db',
@@ -16,4 +26,19 @@ export const config = {
   allowSelfCommands: process.env.ALLOW_SELF_COMMANDS === 'true',
   commandCooldownMs: Number(process.env.COMMAND_COOLDOWN_MS) || 2000,
   announceGroupId: process.env.ANNOUNCE_GROUP_ID?.trim() || '',
+  // Cooldown de comandos pesados (mídia/figurinhas/MP3 e gatilhos de IA).
+  heavyCommandCooldownMs: Math.max(0, envNumber(process.env.HEAVY_COMMAND_COOLDOWN_MS, 20_000)),
+  aiTriggerCooldownMs: Math.max(0, envNumber(process.env.AI_TRIGGER_COOLDOWN_MS, 5_000)),
+  // Backup automático do banco.
+  backupEnabled: envBool(process.env.BACKUP_ENABLED, true),
+  backupHour: Math.min(23, Math.max(0, Math.floor(envNumber(process.env.BACKUP_HOUR, 4)))),
+  backupMinute: Math.min(59, Math.max(0, Math.floor(envNumber(process.env.BACKUP_MINUTE, 0)))),
+  backupDir: process.env.BACKUP_DIR?.trim() || 'data/backups',
+  backupRetention: Math.max(0, Math.floor(envNumber(process.env.BACKUP_RETENTION, 7))),
+  // Limpeza periódica de temporários.
+  tempCleanupEnabled: envBool(process.env.TEMP_CLEANUP_ENABLED, true),
+  tempCleanupIntervalMs: Math.max(1_000, envNumber(process.env.TEMP_CLEANUP_INTERVAL_MINUTES, 15) * 60_000),
+  tempMaxAgeMs: Math.max(0, envNumber(process.env.TEMP_MAX_AGE_MINUTES, 60) * 60_000),
+  // Anti-spam dos avisos de erro no PV do dono.
+  errorNotifyRepeatWindowMs: Math.max(0, envNumber(process.env.ERROR_NOTIFY_COOLDOWN_MS, 60_000)),
 };

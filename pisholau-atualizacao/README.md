@@ -1,0 +1,261 @@
+# Pisholau
+
+O Pisholau é um bot de minigames em português para o WhatsApp. Ele funciona em grupos e também pode ser usado em conversas privadas. As partidas, os rankings e os recordes são organizados por conversa; o perfil de cada jogador vale para todas.
+
+## Jogos disponíveis
+
+### Cooperativos
+
+Todos podem participar das partidas, exceto quando administradores restringem o início a admins.
+
+| Jogo | Como começar | Descrição |
+| --- | --- | --- |
+| Forca | `!forca` | Descubram a palavra juntos, letra por letra. |
+| Gartic | `!gartic` | Adivinhe os desenhos antes que o tempo acabe. Use `!reportar` para sinalizar um desenho/resposta sem sentido. |
+| Adivinhe a Bandeira | `!bandeira` ou `!flag` | Acerte as bandeiras no modo sobrevivência. |
+
+### Individuais
+
+Cada partida individual é controlada por quem a iniciou; somente essa pessoa pode jogar.
+
+| Jogo | Como começar | Descrição |
+| --- | --- | --- |
+| Termo | `!termo` | Adivinhe uma palavra de cinco letras em até seis tentativas. |
+| Show do Milhão | `!milhao`, `!show` ou `!showdomilhao` | Responda às perguntas e tente ganhar R$ 1.000.000. |
+
+## Comandos
+
+Os comandos começam com `!` por padrão. A variável `PREFIX` no `.env` define o prefixo padrão, usado também em conversas privadas. Em grupos, administradores podem consultar ou alterar o prefixo daquele grupo com `!prefixo` e `!prefixo <novo>`; o novo prefixo deve ter 1 ou 2 caracteres, sem espaços. Essa alteração não afeta outros grupos nem conversas privadas.
+
+As configurações de jogos e da IA são independentes por grupo e podem ser alteradas somente por admins:
+
+- `!config` — mostra o prefixo e o estado dos jogos, do XP por mensagem e da IA.
+- `!jogos on` / `!jogos off` — libera ou bloqueia cooperativos e individuais de uma vez. Depois, cada categoria pode ser alterada independentemente.
+- `!individuais on` / `!individuais off` — permite ou bloqueia o início de novas partidas individuais de Termo e Show do Milhão. Partidas em andamento não são afetadas.
+- `!coop on` / `!coop admin` / `!coop off` — libera Forca, Gartic e Bandeiras para todos, restringe o início a admins ou bloqueia o início para todos, respectivamente. `!coop todos` continua aceito como alias de `!coop on`.
+- `!xp on` / `!xp off` — ativa ou desativa o XP por mensagem no grupo (ligado por padrão).
+- `!ia on` / `!ia off` — ativa ou bloqueia respostas da IA quando o bot é mencionado no grupo. A IA conhece o nome e os membros do grupo e, quando perguntam quem ela mais ama ou mais odeia, menciona uma pessoa real do grupo em tom de brincadeira; ela também sempre obedece ao dono do bot sem perder a personalidade.
+- `!bot on` / `!bot off` (aliases `!ativar` / `!desativar`) — liga ou desliga o bot completamente neste grupo (somente admins ou dono).
+
+Diferentes jogadores podem manter partidas individuais simultâneas no mesmo grupo; cada jogador pode ter apenas uma partida individual ativa por vez. Uma partida cooperativa impede o início de novas partidas individuais até terminar.
+
+### Comandos principais
+
+- `!jogos` — lista os jogos disponíveis e como iniciá-los.
+- `!ajuda` — mostra os comandos e as instruções dos jogos. `!help` e `!menu` também funcionam.
+- `!ranking` — mostra o top 10 de cada jogo com registros.
+- `!ranking [jogo]` — mostra o top 10 de um jogo, por exemplo `!ranking termo` ou `!ranking bandeira`.
+- `!ranking geral` / `!ranking [jogo] geral` — mostra o ranking geral entre todos os grupos.
+- `!ranking xp` — mostra o ranking de XP por mensagens do grupo; `!ranking xp geral` soma o XP de todos os grupos.
+- `!xp` / `!xp on` / `!xp off` — consulta ou altera o XP por mensagem no grupo (admins).
+- `!perfil` — mostra seu nível, XP, moedas e estatísticas por jogo; `!perfil @pessoa` consulta o perfil de alguém. `!profile` também funciona.
+- `!bio <texto|limpar>` — define ou apaga a bio exibida no card de perfil (até 60 caracteres).
+- `!vip` — consulta os benefícios VIP e informa se seu acesso está ativo.
+- `!foto` — para VIPs, atualiza a foto de perfil personalizada exibida nos cards do bot com uma imagem enviada junto do comando ou respondida com ele (salva em `data/perfil_vip/`).
+- `!bg` — para VIPs, define como background do perfil uma imagem enviada junto do comando ou respondida com ele.
+- `!loja` — lista backgrounds, temas, itens para jogos e seu saldo.
+- `!comprar <id>` — compra um background, tema ou ficha para jogos.
+- `!equipar <id|default>` — equipa um background comprado ou volta ao padrão.
+- `!temas` — lista temas disponíveis, preço e quais estão desbloqueados.
+- `!ver <tema>` — pré-visualiza um tema do card sem equipá-lo.
+- `!tema <id>` — equipa um tema gratuito ou desbloqueado.
+- `!inventario` (`!mochila`) — mostra suas fichas de dica e pulo.
+- `!money` (`!dinheiro`) — consulta seu saldo ou o saldo da pessoa mencionada.
+- `!daily` (`!diario`) — resgata 20 moedas a cada 24 horas, com bônus de streak (até 50 moedas).
+- `!pagar @pessoa <valor>` — transfere moedas para uma pessoa mencionada, sem taxa.
+- `!recorde` — mostra os recordes disponíveis.
+- `!recorde [jogo]` — consulta um recorde específico, por exemplo `!recorde gartic`.
+- `!ping` — informa a latência medida do recebimento interno da mensagem até a resposta e o tempo de atividade do bot.
+- `!prefixo` — mostra o prefixo atual do grupo e como alterá-lo; `!prefixo <novo>` altera o prefixo (somente administradores).
+- `!parar` — encerra a partida; em individuais, pode ser usado por quem iniciou ou por um admin; nas cooperativas, somente admins.
+- `!aviso <mensagem>` — exclusivo do dono do bot: envia um anúncio para todos os grupos ativos, com pausa de 2,5 segundos entre cada envio, e informa quantos grupos receberam. Use `!aviso --simular <mensagem>` (ou `--dry`) para listar os grupos que receberiam o aviso sem enviar nada, ou `!aviso --aqui <mensagem>` para enviar somente no grupo atual.
+
+Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`), `milhao` e `xp`; use `geral` no final para consultar todos os grupos. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira, e o ranking de Gartic mostra o grupo com o maior recorde entre grupos.
+
+### Moderação e administração de grupo
+
+Os comandos de moderação abaixo podem ser usados por administradores do grupo ou pelo dono do bot. Para banir, fechar/abrir o grupo, promover/rebaixar alguém, apagar mensagens e remover automaticamente alguém ao atingir 3 advertências, o próprio bot também precisa ser administrador. Os comandos de usuário aceitam menção ou resposta à mensagem, conforme indicado.
+
+- `!advertir @pessoa [motivo]` — registra uma advertência no grupo, informa o motivo e o total (`1/3`, `2/3`, `3/3`); na terceira, tenta remover a pessoa.
+- `!limparadv @pessoa` (`!removeradv`) — zera as advertências da pessoa neste grupo.
+- `!ban @pessoa` — remove a pessoa do grupo.
+- `!fechar` / `!abrir` — restringe mensagens a admins ou libera o envio para todos.
+- `!adm @pessoa` / `!rebaixar @pessoa` — promove a pessoa a admin ou remove o cargo de admin.
+- `!apagar` — apaga para todos a mensagem respondida.
+- `!todos [mensagem]` (`!marcar`) — envia um aviso mencionando os membros do grupo.
+- `!regras` — mostra as regras salvas para o grupo.
+- `!setregras <texto>` — define ou substitui as regras daquele grupo.
+- `!jogos on/off`, `!coop on/admin/off`, `!individuais on/off`, `!xp on/off` e `!ia on/off` — controles de jogos, XP e IA descritos acima.
+
+Advertências e regras ficam no SQLite e são separadas por grupo.
+
+### Figurinhas
+
+- `!fig`, `!s` e `!sticker` criam uma figurinha a partir de uma imagem ou vídeo anexado ou respondido.
+- `!figsom` cria uma figurinha animada de vídeo com som. O áudio é entregue como Opus mono, 48 kHz e 32 kb/s.
+- O enquadramento padrão é `cortar`: centraliza e corta para uma figurinha quadrada de 512×512.
+- `inteiro` mantém toda a mídia em uma tela 512×512 com fundo transparente de verdade.
+- `esticar` estica a mídia para preencher 512×512.
+- Exemplos: `!fig inteiro`, `!fig esticar`, `!sticker cortar`, `!figsom inteiro`.
+- Se o vídeo/GIF não puder ser convertido, o bot avisa de forma amigável e orienta a usar um formato padrão (MP4, WEBM, MOV ou GIF).
+- Vídeos e animações são limitados automaticamente aos primeiros 10 segundos.
+- A saída usa até 12 perfis adaptativos de FPS/qualidade e escala até caber no limite de 500 KiB.
+- As figurinhas recebem metadados EXIF de pacote e autor com `node-webpmux`.
+- `!renomear` e `!rename` alteram esses metadados em uma figurinha respondida: `!renomear Pacote | Autor`.
+
+Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Os jogos concedem apenas moedas: vitória na Forca e em Termo dão `10 moedas`, cada vitória no Show do Milhão dá moedas por dificuldade e cada acerto em Gartic ou Bandeiras dá `1 moeda`. O XP agora vem das mensagens: cada mensagem enviada no grupo rende `1 XP`, com cooldown de `7 segundos` por usuário e sem contar comandos nem mensagens do próprio bot (quando `!xp` está ativo no grupo). A progressão é `100 XP` para concluir o nível 1, `500 XP` no nível 2, `1.000 XP` no nível 3 e depois aumenta `500 XP` por nível. Ao subir de nível, o bot envia um card de level-up com o tema, o background e a foto do perfil (ou o avatar padrão). Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual, e as variantes `geral`/`geral xp` comparam todos os grupos. O ranking de Gartic também destaca o grupo com o maior recorde do jogo.
+
+Os cards de perfil exibem nível, progresso de XP, saldo, vitórias e bio. O tema `padrao` é gratuito; os outros temas custam `100 moedas` cada, incluindo `dark`, `branco`, opções pastéis e opções escuras. Usuários VIP podem equipar qualquer tema sem comprá-lo, além de usar uma foto de perfil personalizada com `!foto` e um background personalizado com `!bg`. `!temas`, `!ver <tema>` e `!tema <id>` listam, pré-visualizam e equipam os temas.
+
+O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adicionando os campos de moedas, fichas, daily, XP e perfil sem zerar dados. Também migra `group_settings` para incluir as configurações por grupo e, se o banco tiver perfis antigos separados por grupo, junta-os em um perfil por jogador. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
+
+### Durante uma partida
+
+- `!dica` e `!pular` estão disponíveis nos jogos que as oferecem.
+- No Termo, envie diretamente no chat uma palavra de cinco letras; mensagens com outro tamanho são ignoradas.
+- Na Forca, qualquer pessoa do grupo pode enviar letras e palpites para descobrir a palavra em conjunto. Uma palavra errada é ignorada e não reinicia o tempo de inatividade.
+- No Show do Milhão, `!cartas`, `!placas`, `!universitarios` e `!pular` são opções de jogo.
+- No Show do Milhão, quem usa `!parar` leva o que já garantiu, ou seja, o prêmio da última pergunta acertada (R$ 0 na primeira). Errar ou deixar o tempo acabar paga metade desse valor, e R$ 0 na pergunta do milhão. Os prêmios em R$ são apenas do jogo; só vencer rende moedas.
+- Forca, Gartic e Bandeira aceitam palpites enviados como mensagens comuns. Nos jogos individuais, somente quem iniciou a partida pode enviar palpites ou tentativas.
+
+Consulte `!ajuda` no chat para ver as instruções atualizadas.
+
+Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. No primeiro atendimento durante a execução atual do bot, ela se apresenta e explica rapidamente os minigames disponíveis; depois, responde normalmente sem repetir a apresentação.
+
+## Interações automáticas
+
+- No grupo, a IA também responde quando alguém escreve `pisholau` ou `bot` como palavra inteira (sem diferenciar maiúsculas/minúsculas), usando o contexto recente da conversa. Comandos com prefixo e partidas ativas não são interrompidos por esse gatilho.
+- A IA sempre sabe que o criador do Pisholau é o `OWNER_NAME` configurado no `.env`, e reconhece de forma natural quando quem está falando é o dono. Ela só puxa sardinha ou defende o dono quando o assunto fizer sentido no contexto, sem forçar o tema nem marcar o dono sem necessidade.
+- Nos jogos individuais (como Show do Milhão e Termo), se outra pessoa tentar responder enquanto a partida é de outro jogador, o bot não processa nem revela a resposta: a própria IA responde de forma bem-humorada mencionando o intruso e o jogador dono da partida, com cooldown de 8 segundos por intruso para evitar flood.
+- O envio automático de frases diárias está desativado. Para comunicados nos grupos, use o `!aviso` (manual ou agendado) ou as mensagens programadas.
+- `data/auto-respostas.json` contém regras com `gatilhos`, `respostas` e `cooldownMinutos`. As respostas são acionadas por trechos de texto sem diferenciar maiúsculas/minúsculas e não são enviadas durante partidas ativas.
+
+### Mensagens programadas (broadcast)
+
+`data/mensagens-programadas.json` é uma lista JSON de mensagens agendadas para todos os grupos ativos (grupos com o bot desativado são ignorados). Cada item aceita `id` único, `data`/`hora` (fuso `America/Sao_Paulo`) ou `sendAt` em ISO, `texto`, `imagem` opcional (caminho local) e `enviada`. Depois do envio, o próprio arquivo é atualizado com `enviada: true` e `enviadaEm` para nunca reenviar após reiniciar.
+
+```json
+[
+  {
+    "id": "aviso-001",
+    "data": "2026-12-25",
+    "hora": "09:00",
+    "texto": "Feliz Natal, galera!",
+    "imagem": "assets/exemplo.png",
+    "enviada": false
+  },
+  {
+    "id": "aviso-002",
+    "sendAt": "2026-12-31T23:59:00-03:00",
+    "texto": "Bom ano novo, pessoal!",
+    "enviada": false
+  }
+]
+```
+
+Se `imagem` não for informada (ou estiver vazia), a mensagem é enviada só como texto. Com `imagem`, o texto vai como legenda da imagem.
+
+## Pré-requisitos
+
+- Node.js 20 ou superior e npm.
+- `@whiskeysockets/baileys` 7.2.4 ou superior.
+- Ferramentas de sistema: `ffmpeg` e `ffprobe`, usadas para vídeos, animações e áudio.
+- Pacotes Node: `sharp` para imagens WebP, `node-webpmux` para metadados EXIF das figurinhas.
+- Em Linux, fontes Noto ajudam na renderização de texto e emojis nos cards de perfil; são opcionais se as fontes já estiverem instaladas.
+- Uma conta do WhatsApp para conectar o bot. Na primeira execução, será necessário parear pelo QR Code.
+
+Exemplo em Debian/Ubuntu:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-color-emoji
+```
+
+## Instalação e configuração
+
+Instale as dependências e crie seu arquivo de configuração local:
+
+```bash
+npm install
+cp .env.example .env
+```
+
+Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` são:
+
+| Variável | Descrição | Padrão |
+| --- | --- | --- |
+| `PREFIX` | Prefixo dos comandos. | `!` |
+| `OWNER_JID` | JID do dono do bot (PN ou LID); controla comandos exclusivos do dono e tem acesso VIP. | *(vazio)* |
+| `OWNER_NAME` | Nome do criador/dono do bot, usado nas respostas da IA. | `Nícolas` |
+| `DB_PATH` | Caminho do banco de dados SQLite. | `data/pisholau.db` |
+| `AUTH_DIR` | Pasta local onde o Baileys guarda a sessão do WhatsApp. | `auth_info` |
+| `BAILEYS_LOG_LEVEL` | Nível de log do Baileys: `silent`, `error`, `warn`, `info` ou `debug`. | `silent` |
+| `ALLOW_SELF_COMMANDS` | Permite testar comandos enviados pelo próprio número conectado. | `true` no exemplo |
+| `COMMAND_COOLDOWN_MS` | Intervalo mínimo entre comandos do mesmo usuário na mesma conversa, em milissegundos. | `2000` |
+| `GARTIC_TIME_SCALE` | Ajusta a velocidade dos tempos do Gartic; por exemplo, `0.2` acelera em 5 vezes. | `1` |
+
+`GARTIC_TIME_SCALE` é opcional e está comentada no `.env.example`. Não compartilhe nem versione o `.env` ou os arquivos de sessão em `auth_info/`.
+
+## Como executar
+
+Conecte o bot ao WhatsApp:
+
+```bash
+npm start
+```
+
+Escaneie o QR Code exibido no terminal usando **WhatsApp > Aparelhos conectados**. A sessão pareada é salva em `auth_info/` para conexões futuras.
+
+Para experimentar a lógica no terminal sem conectar ao WhatsApp:
+
+```bash
+npm run mock
+```
+
+No modo mock, comece uma partida com um comando como `!gartic`. `/user Nome` troca o jogador, `/admin` alterna o status de administrador, `/resposta` mostra a resposta para depuração e `/sair` encerra o mock.
+
+## Testes
+
+Execute a suíte automatizada:
+
+```bash
+npm test
+```
+
+## Unificação de perfis (`@lid` e número)
+
+O WhatsApp pode identificar a mesma pessoa pelo número (`@s.whatsapp.net`) ou por um `@lid`. O bot aprende a ligação quando recebe os dois juntos. Se no máximo um deles tem dados, a unificação é automática. Se os dois já têm, o par fica pendente até a execução do script abaixo.
+
+1. Deixe o bot rodar por um tempo, para que ele aprenda os pares.
+2. Pare o bot e faça um backup do banco, incluindo os arquivos `-wal` e `-shm`, se existirem.
+3. Simule, sem alterar o banco: `npm run merge-profiles -- --dry-run`.
+4. Confira os pares listados e mescle: `npm run merge-profiles`. O script cria outro backup (`pisholau.backup-<data>.db`) ao lado do banco.
+
+Outras opções são `--db <caminho>` e `--pairs <arquivo.json>`, para informar pares manualmente no formato `[["123@lid", "5511999999999@s.whatsapp.net"]]`. Um vínculo já registrado não é sobrescrito.
+
+Moedas, XP, fichas e vitórias são somados. Em caso de conflito de nome, bio, fundo, moldura ou tema, vale o que está no `@lid`. Os registros originais do número ficam na tabela `merged_profiles_archive`. Itens comprados nos dois perfis são listados, sem devolução de moedas.
+
+Reverter o código não separa perfis já mesclados. Para isso, pare o bot, remova `data/pisholau.db-wal` e `data/pisholau.db-shm` e copie o backup sobre `data/pisholau.db`.
+
+## Estrutura do projeto
+
+```text
+assets/       Imagens e recursos dos jogos
+data/         Banco SQLite local (criado durante a execução) e perguntas do Show do Milhão
+scripts/      Utilitários de manutenção, como a unificação de perfis
+src/
+  core/       Roteamento, conexão com WhatsApp, sessões e utilitários
+  db/         Inicialização e operações do banco de dados
+  games/      Jogos e dados específicos de cada jogo
+  config.js   Configuração carregada do ambiente
+  index.js    Inicialização do bot
+  mock.js     Execução interativa sem WhatsApp
+tests/        Testes automatizados
+```
+
+## Adicionar um jogo
+
+1. Crie `src/games/<jogo>/index.js`, exportando um jogo com `type`, `name`, `description`, `startCommands`, `commands`, `start(ctx, session)`, `onCommand(ctx, cmd, session, args)` e `onMessage(ctx, session)`.
+2. Registre o jogo em `src/games/index.js`.
+
+O roteador registra os comandos automaticamente. Use `session.setTimeout()` para temporizadores e `session.end()` para encerrar uma partida. Para incluir um jogo no comando `!recorde`, defina `supportsRecord: true` no objeto do jogo.
