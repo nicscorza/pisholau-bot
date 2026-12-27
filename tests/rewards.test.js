@@ -150,7 +150,7 @@ test('vitórias em Forca e Termo concedem 10 moedas e nenhum XP', async () => {
   }
 });
 
-test('Show do Milhão concede moedas por dificuldade e nenhum XP ao vencer', async () => {
+test('Show do Milhão concede 1 moeda por pergunta + 10 de bônus ao vencer e nenhum XP', async () => {
   const db = createDatabase(':memory:');
   const { ctx } = createContext(db);
   const session = createSession('milhao');
@@ -168,7 +168,7 @@ test('Show do Milhão concede moedas por dificuldade e nenhum XP ao vencer', asy
         session,
       );
     }
-    assertRewards(db, 'milhao', 40, 0);
+    assertRewards(db, 'milhao', 26, 0);
   } finally {
     globalThis.setTimeout = originalTimeout;
     session.end();

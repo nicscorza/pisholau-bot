@@ -122,6 +122,8 @@ test('level-up ao atingir 100 XP envia card com fallback de avatar sem foto', as
   assert.ok(imageMessage, 'deveria enviar card de level up');
   assert.match(imageMessage.caption, /nível 2/);
   assert.match(imageMessage.caption, /@5511999999999/);
+  assert.match(imageMessage.caption, /\+100 moedas/);
+  assert.equal(t.db.getProfile(GROUP, USER).coins, 100);
   assert.deepEqual([...imageMessage.image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
   const decoded = await loadImage(imageMessage.image);
   assert.equal(decoded.width, 900);
@@ -187,5 +189,39 @@ test('rankings de XP separam grupo e geral e destacam recorde de Gartic entre gr
   await t.send('!ranking geral', { groupJid: GROUP });
   assert.match(t.sent.at(-1).text, /Ranking geral de vitórias \(todos os grupos\)/);
   assert.match(t.sent.at(-1).text, /Bia — 2 vitórias/);
+  t.db.close();
+});
+
+
+test('subir de nível via !dar também paga 100 moedas por nível e informa', async () => {
+  const t = createHarness({ xpCooldownMs: 0 });
+  const owner = process.env.OWNER_JID || '5511999990000@s.whatsapp.net';
+  process.env.OWNER_JID = owner;
+  // Cria router novo para reconhecer o dono definido acima.
+  const db = createDatabase(':memory:');
+  const sent = [];
+  const router = createRouter({ games: [], gameManager: new GameManager(), db, cooldownMs: 0 });
+  const transport = {
+    isConnected: () => true,
+    async sendText(_jid, text, mentions = []) {
+      sent.push({ text, mentions });
+      return true;
+    },
+  };
+  await router.handle({
+    transport,
+    groupJid: GROUP,
+    senderJid: owner,
+    senderName: 'Dono',
+    text: `!dar @alvo 50 150`,
+    mentionedJids: [USER],
+    key: { id: 'dar-1' },
+    isGroup: true,
+  });
+  assert.equal(db.getProfile(GROUP, USER).xp, 150);
+  assert.equal(db.getProfile(GROUP, USER).coins, 150);
+  assert.match(sent.at(-1).text, /Subiu de nível/);
+  assert.match(sent.at(-1).text, /\+100 moedas/);
+  db.close();
   t.db.close();
 });

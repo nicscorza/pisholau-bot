@@ -42,6 +42,15 @@ async function createHarness(routerOptions = {}) {
     async getProfilePictureUrl() {
       return null;
     },
+    async getGroupMetadata() {
+      return {
+        subject: 'Grupo Teste',
+        participants: [
+          { id: ALICE, name: 'Alice', notify: 'Alice' },
+          { id: BOB, name: 'Bob', notify: 'Bob' },
+        ],
+      };
+    },
     getBotIds: () => [BOT],
     isConnected: () => true,
   };
@@ -297,6 +306,130 @@ test('!aviso cancela envio quando dono reage com 👎 ou quando expira o tempo l
     await new Promise((r) => setTimeout(r, 80));
     assert.match(t.sent.at(-1).text, /Tempo limite esgotado/);
     assert.equal(t.sent.filter((i) => i.jid === 'g1@g.us').length, 0);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+
+test('!ship aceita dois nomes em texto, separador |, nome único (autor + nome) e não repete nome', async () => {
+  const t = await createHarness();
+  try {
+    t.db.setUserName(ALICE, 'Alice');
+    t.db.setUserName(BOB, 'Bob');
+
+    await t.handle('!ship João e Maria', { senderJid: ALICE, senderName: 'Alice' });
+    let msg = t.sent.at(-1);
+    assert.equal(msg.type, 'image');
+    assert.match(msg.caption, /João \+ Maria/);
+    assert.match(msg.caption, /%\*\n/);
+
+    await t.handle('!ship Ana | Pedro', { senderJid: ALICE, senderName: 'Alice' });
+    msg = t.sent.at(-1);
+    assert.equal(msg.type, 'image');
+    assert.match(msg.caption, /Ana \+ Pedro/);
+
+    await t.handle('!ship Maria', { senderJid: ALICE, senderName: 'Alice' });
+    msg = t.sent.at(-1);
+    assert.equal(msg.type, 'image');
+    assert.match(msg.caption, /Alice \+ Maria/);
+
+    // Nome de membro do grupo é resolvido para o JID (menção e avatar reais).
+    await t.handle('!ship Bob', { senderJid: ALICE, senderName: 'Alice' });
+    msg = t.sent.at(-1);
+    assert.equal(msg.type, 'image');
+    assert.match(msg.caption, /Alice \+ Bob/);
+    assert.ok(msg.mentions.includes(BOB));
+
+    // Mesma pessoa duas vezes (menção duplicada) não gera card com nome repetido.
+    await t.handle('!ship @bob', {
+      senderJid: BOB,
+      senderName: 'Bob',
+      mentionedJids: [BOB, BOB, ALICE],
+    });
+    // Duas menções únicas (Bob e Alice) formam um casal normal, sem repetir Bob.
+    msg = t.sent.at(-1);
+    assert.equal(msg.type, 'image');
+    assert.doesNotMatch(msg.caption, /Bob \+ Bob/);
+
+    await t.handle('!ship @alice', {
+      senderJid: ALICE,
+      senderName: 'Alice',
+      mentionedJids: [ALICE],
+    });
+    assert.match(t.sent.at(-1).text, /mesma pessoa duas vezes/);
+
+    // Duas pessoas diferentes com o mesmo nome de exibição são diferenciadas no card.
+    t.db.setUserName(BOB, 'Alice');
+    await t.handle('!ship @alice @bob', {
+      senderJid: ALICE,
+      senderName: 'Alice',
+      mentionedJids: [ALICE, BOB],
+    });
+    msg = t.sent.at(-1);
+    assert.equal(msg.type, 'image');
+    assert.doesNotMatch(msg.caption, /Alice \+ Alice(?:\n|$)/);
+    assert.match(msg.caption, /Alice \(@5511999990002\)/);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('VIP casa de graça com qualquer pessoa e só o lado VIP divorcia sem taxa', async () => {
+  const t = await createHarness();
+  try {
+    t.db.addVip(ALICE);
+    await t.handle('!casar @bob', { senderJid: ALICE, senderName: 'Alice', mentionedJids: [BOB] });
+    assert.match(t.sent.at(-1).text, /Casamento VIP/i);
+    assert.match(t.sent.at(-1).text, /grátis/i);
+
+    await t.handle('!aceitar @alice', {
+      senderJid: BOB,
+      senderName: 'Bob',
+      mentionedJids: [ALICE],
+    });
+    assert.equal(t.db.areMarried(ALICE, BOB), true);
+    assert.equal(t.db.getProfile(GROUP_A, ALICE).coins, 0);
+    assert.equal(t.db.getProfile(GROUP_A, BOB).coins, 0);
+    assert.match(t.sent.at(-1).caption, /Casamento VIP/i);
+
+    // Não-VIP sem saldo não consegue divorciar (precisa pagar 150).
+    await t.handle('!divorcio', { senderJid: BOB, senderName: 'Bob' });
+    assert.match(t.sent.at(-1).text, /150 moedas/);
+    assert.match(t.sent.at(-1).text, /VIP/);
+    assert.equal(t.db.areMarried(ALICE, BOB), true);
+
+    // O lado VIP divorcia de graça.
+    await t.handle('!divorcio', { senderJid: ALICE, senderName: 'Alice' });
+    assert.equal(t.db.areMarried(ALICE, BOB), false);
+    assert.match(t.sent.at(-1).text, /DIVÓRCIO REALIZADO/);
+    assert.match(t.sent.at(-1).text, /grátis \(benefício VIP/i);
+    assert.equal(t.db.getProfile(GROUP_A, ALICE).coins, 0);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('não-VIP com saldo continua pagando 150 ao divorciar de alguém VIP', async () => {
+  const t = await createHarness();
+  try {
+    t.db.addVip(BOB);
+    t.db.addRewards(GROUP_A, ALICE, { coins: 500, xp: 0 });
+    t.db.addRewards(GROUP_A, BOB, { coins: 0, xp: 0 });
+    await t.handle('!casar @bob', { senderJid: ALICE, senderName: 'Alice', mentionedJids: [BOB] });
+    assert.match(t.sent.at(-1).text, /Casamento VIP/i);
+    await t.handle('!aceitar @alice', {
+      senderJid: BOB,
+      senderName: 'Bob',
+      mentionedJids: [ALICE],
+    });
+    assert.equal(t.db.areMarried(ALICE, BOB), true);
+    assert.equal(t.db.getProfile(GROUP_A, ALICE).coins, 500);
+
+    await t.handle('!divorcio', { senderJid: ALICE, senderName: 'Alice' });
+    assert.equal(t.db.areMarried(ALICE, BOB), false);
+    assert.equal(t.db.getProfile(GROUP_A, ALICE).coins, 350);
+    assert.match(t.sent.at(-1).text, /150 moedas/);
   } finally {
     await t.cleanup();
   }

@@ -33,7 +33,8 @@ test('parar paga somente o que já foi garantido', async () => {
   assert.match(sent.at(-1), /VALENDO R\$ 2\.000/);
   assert.match(sent.at(-1), /Parar: R\$ 1\.000 {2}· {2}❌ Errar: R\$ 500/);
   await milhaoGame.onStop(ctx, session);
-  assert.match(sent.at(-1), /conquistado:\* R\$ 1\.000$/);
+  assert.match(sent.at(-1), /conquistado:\* R\$ 1\.000/);
+  assert.match(sent.at(-1), /fictícios/i);
 });
 
 test('parar durante a pausa após acertar paga o valor recém-garantido', async () => {
@@ -42,19 +43,13 @@ test('parar durante a pausa após acertar paga o valor recém-garantido', async 
   });
   await milhaoGame.start(ctx, session);
   await milhaoGame.onMessage({ ...ctx, text: answer(session) }, session);
-  assert.match(sent.at(-1), /conquistado:\* R\$ 1\.000$/);
+  assert.match(sent.at(-1), /conquistado:\* R\$ 1\.000/);
 });
 
-test('respostas corretas do Milhão pagam 1, 2, 3 ou 10 moedas conforme a dificuldade', async () => {
+test('Show do Milhão paga 1 moeda por pergunta certa e +10 de bônus ao ganhar o milhão', async () => {
   const db = createDatabase(':memory:');
-  const { ctx, session } = match(null, db);
+  const { ctx, session, sent } = match(null, db);
   const originalTimeout = globalThis.setTimeout;
-  const rewards = [
-    ...Array(5).fill(1),
-    ...Array(5).fill(2),
-    ...Array(5).fill(3),
-    10,
-  ];
   session.startTurn = () => {};
   globalThis.setTimeout = (callback, ...args) => {
     queueMicrotask(() => callback(...args));
@@ -63,15 +58,45 @@ test('respostas corretas do Milhão pagam 1, 2, 3 ou 10 moedas conforme a dificu
 
   try {
     await milhaoGame.start(ctx, session);
+    const startMsg = sent.find((text) => text.includes('SHOW DO MILHÃO'));
+    assert.match(startMsg, /R\$.*fictícios/i);
+    assert.match(startMsg, /não entram no saldo real/i);
+    assert.match(startMsg, /1 moeda/);
+    assert.match(startMsg, /\+10 moedas/);
+
     let expectedBalance = 0;
-    for (const reward of rewards) {
+    for (let question = 0; question < 16; question++) {
+      const reward = question === 15 ? 1 + 10 : 1;
       expectedBalance += reward;
       await milhaoGame.onMessage({ ...ctx, text: answer(session) }, session);
       assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).coins, expectedBalance);
     }
+    assert.equal(expectedBalance, 26);
     assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).xp, 0);
+    assert.match(sent.at(-1), /GANHAR O MILHÃO/i);
+    assert.match(sent.at(-1), /\+11 moedas/);
+    assert.match(sent.at(-1), /fictícios/i);
+    assert.match(sent.at(-1), /não entram no saldo real/i);
   } finally {
     globalThis.setTimeout = originalTimeout;
+    session.end();
+    db.close();
+  }
+});
+
+test('derrota no Show do Milhão deixa claro que os R$ são fictícios', async () => {
+  const db = createDatabase(':memory:');
+  const { ctx, session, sent } = match(null, db);
+  session.startTurn = () => {};
+  try {
+    await milhaoGame.start(ctx, session);
+    const correct = session.data.question.correctIndex;
+    const wrong = (correct + 1) % 4;
+    await milhaoGame.onMessage({ ...ctx, text: String.fromCharCode(65 + wrong) }, session);
+    assert.match(sent.at(-1), /Resposta errada/);
+    assert.match(sent.at(-1), /fictícios/i);
+    assert.match(sent.at(-1), /não entram no saldo real/i);
+  } finally {
     session.end();
     db.close();
   }

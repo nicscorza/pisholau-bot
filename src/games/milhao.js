@@ -18,7 +18,10 @@ const PRIZES = [
   100_000, 200_000, 300_000, 400_000, 500_000, 1_000_000,
 ];
 const DIFFICULTIES = ['easy', 'easy', 'easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'medium', 'medium', 'hard', 'hard', 'hard', 'hard', 'hard', 'hard'];
-const COINS_PER_DIFFICULTY = { easy: 1, medium: 2, hard: 3 };
+const COINS_PER_QUESTION = 1;
+const MILLION_BONUS_COINS = 10;
+const FICTIONAL_MONEY_NOTE =
+  'ℹ️ Os valores em R$ do Show do Milhão são apenas fictícios: eles não entram no saldo real do bot. As moedas 🪙 são a recompensa de verdade.';
 
 const say = (ctx, state, text, quoteCtx = null) => {
   const quoted = quoteCtx?.msg ?? quoteCtx?.raw ?? quoteCtx?.quoted ?? null;
@@ -153,15 +156,27 @@ async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
 
   try {
     if (reason === 'stop') {
-      await say(ctx, state, `🛑 Você decidiu parar!\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}`, quoteCtx);
+      await say(ctx, state,
+        `🛑 Você decidiu parar!\n\n` +
+        `💰 *Valor final conquistado:* ${formatPrize(winnings)}\n\n` +
+        FICTIONAL_MONEY_NOTE,
+        quoteCtx,
+      );
     } else if (reason === 'win') {
-      await say(ctx, state, `🏆 *VOCÊ ACABOU DE GANHAR O MILHÃO!*\n\n💰 *Valor final conquistado:* ${formatPrize(winnings)}\n\n🪙 +10 moedas`, quoteCtx);
+      const totalCoins = COINS_PER_QUESTION + MILLION_BONUS_COINS;
+      await say(ctx, state,
+        `🏆 *VOCÊ ACABOU DE GANHAR O MILHÃO!*\n\n` +
+        `💰 *Valor final conquistado:* ${formatPrize(winnings)}\n` +
+        `🪙 +${totalCoins} moedas (${COINS_PER_QUESTION} pela pergunta + ${MILLION_BONUS_COINS} de bônus pelo milhão)\n\n` +
+        FICTIONAL_MONEY_NOTE,
+        quoteCtx,
+      );
     } else {
-      await say(ctx,
-        state,
+      await say(ctx, state,
         `❌ ${reason === 'timeout' ? 'Tempo esgotado!' : 'Resposta errada!'}\n` +
         `✅ A resposta certa era: *${correct}*\n\n` +
-        `💰 *Valor final conquistado:* ${formatPrize(winnings)}`,
+        `💰 *Valor final conquistado:* ${formatPrize(winnings)}\n\n` +
+        FICTIONAL_MONEY_NOTE,
         quoteCtx,
       );
     }
@@ -246,7 +261,9 @@ export const milhaoGame = {
       `🎰 *SHOW DO MILHÃO*\n` +
       `👤 Participante: *${state.starterName}*\n` +
       `Responda apenas você; os demais não podem jogar esta partida.\n` +
-      `Você tem *45 segundos* por pergunta.`,
+      `Você tem *45 segundos* por pergunta.\n` +
+      `Cada resposta certa vale 🪙 ${COINS_PER_QUESTION} moeda; ganhar o milhão dá +${MILLION_BONUS_COINS} moedas de bônus.\n` +
+      `_Prêmios em R$ são fictícios e não entram no saldo real do bot._`,
     );
     // No início, o router já avisa o erro ao jogador.
     if (!(await presentQuestion(ctx, session, state, false))) {
@@ -465,7 +482,8 @@ export const milhaoGame = {
     state.processed = true;
     session.stopTurn();
     if (index === state.question.correctIndex) {
-      const coins = state.index === 15 ? 10 : COINS_PER_DIFFICULTY[DIFFICULTIES[state.index]];
+      const isFinalQuestion = state.index === 15;
+      const coins = COINS_PER_QUESTION + (isFinalQuestion ? MILLION_BONUS_COINS : 0);
       try {
         ctx.db?.addRewards(ctx.groupJid, state.startedBy, { coins, xp: 0 });
       } catch (e) {
@@ -487,7 +505,8 @@ export const milhaoGame = {
         await say(
           ctx,
           state,
-          `✅ *CERTA RESPOSTA!* Você garantiu *${formatPrize(guaranteedPrize)}* e ganhou 🪙 ${coins} ${coins === 1 ? 'moeda' : 'moedas'}!`,
+          `✅ *CERTA RESPOSTA!* Você garantiu *${formatPrize(guaranteedPrize)}* e ganhou 🪙 ${coins} ${coins === 1 ? 'moeda' : 'moedas'}!\n` +
+          `_Lembrete: os valores em R$ são fictícios; só as moedas 🪙 entram no seu saldo._`,
           ctx,
         );
         if (session.ended) return;

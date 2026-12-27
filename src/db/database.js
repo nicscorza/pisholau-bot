@@ -424,16 +424,18 @@ export function createDatabase(dbPath) {
     if (existingA) return { ok: false, reason: 'already_married', user: userA, partner: existingA.partner_jid };
     const existingB = getMarriage(userB);
     if (existingB) return { ok: false, reason: 'already_married', user: userB, partner: existingB.partner_jid };
-    const balanceA = getCoinsStmt.get(userA)?.coins ?? 0;
-    const balanceB = getCoinsStmt.get(userB)?.coins ?? 0;
-    const missing = [];
-    if (balanceA < cost) missing.push({ jid: userA, balance: balanceA });
-    if (balanceB < cost) missing.push({ jid: userB, balance: balanceB });
-    if (missing.length) {
-      return { ok: false, reason: 'insufficient_funds', missing };
+    if (cost > 0) {
+      const balanceA = getCoinsStmt.get(userA)?.coins ?? 0;
+      const balanceB = getCoinsStmt.get(userB)?.coins ?? 0;
+      const missing = [];
+      if (balanceA < cost) missing.push({ jid: userA, balance: balanceA });
+      if (balanceB < cost) missing.push({ jid: userB, balance: balanceB });
+      if (missing.length) {
+        return { ok: false, reason: 'insufficient_funds', missing };
+      }
+      debitCoinsStmt.run(cost, userA);
+      debitCoinsStmt.run(cost, userB);
     }
-    debitCoinsStmt.run(cost, userA);
-    debitCoinsStmt.run(cost, userB);
     const [first, second] = userA < userB ? [userA, userB] : [userB, userA];
     const marriedAt = new Date(nowMs).toISOString();
     insertMarriageStmt.run(first, second, marriedAt);
@@ -450,11 +452,13 @@ export function createDatabase(dbPath) {
     if (isProtectedBotMarriage(marriage)) {
       return { ok: false, reason: 'cannot_divorce_bot', partner_jid: marriage.partner_jid };
     }
-    const balance = getCoinsStmt.get(userJid)?.coins ?? 0;
-    if (balance < cost) {
-      return { ok: false, reason: 'insufficient_funds', balance, cost };
+    if (cost > 0) {
+      const balance = getCoinsStmt.get(userJid)?.coins ?? 0;
+      if (balance < cost) {
+        return { ok: false, reason: 'insufficient_funds', balance, cost };
+      }
+      debitCoinsStmt.run(cost, userJid);
     }
-    debitCoinsStmt.run(cost, userJid);
     deleteMarriageStmt.run(marriage.user_a, marriage.user_b);
     return { ok: true, partner_jid: marriage.partner_jid, cost };
   });

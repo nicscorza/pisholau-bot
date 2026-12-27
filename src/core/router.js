@@ -231,6 +231,7 @@ const MAX_RECOVERED_AI_MENTIONS = 5;
 const AI_REPLY_LINE_DELAY_MS = 500;
 export const MESSAGE_XP_COOLDOWN_MS = 7_000;
 export const MESSAGE_XP_AMOUNT = 1;
+export const LEVEL_UP_COIN_REWARD = 100;
 export const AVISO_GROUP_DELAY_MS = 2_500;
 export const AVISO_CONFIRM_TIMEOUT_MS = 60_000;
 export const MARRIAGE_COST = 300;
@@ -384,6 +385,25 @@ export function parseStickerCommandArgs(args = []) {
   }
   const fit = rest.find((token) => isSupportedStickerFit(token)) ?? rest[0];
   return { url, fit };
+}
+
+export function parseShipTextArgs(rawText) {
+  const clean = (value) => String(value ?? '')
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const raw = clean(rawText);
+  if (!raw) return [];
+  const pipeParts = raw.split('|').map(clean).filter(Boolean);
+  if (pipeParts.length >= 2) return pipeParts.slice(0, 2);
+  const pairMatch = raw.match(/^(.+?)\s+(?:e|&)\s+(.+)$/iu);
+  if (pairMatch) {
+    const first = clean(pairMatch[1]);
+    const second = clean(pairMatch[2]);
+    if (first && second) return [first, second];
+  }
+  return [raw];
 }
 
 export function createRouter({
@@ -554,6 +574,22 @@ export function createRouter({
   const messageXpCooldown = new Map();
   const resolveCanonicalId = (id) =>
     (typeof db.resolveUserId === 'function' ? db.resolveUserId(id) : id) ?? id;
+  const userHasVipAccess = (ctx, jid) => {
+    if (!jid) return false;
+    if (resolveCanonicalId(jid) === resolveCanonicalId(ctx.senderJid)) return isVip(ctx, db);
+    return hasVipAccess(db, jid);
+  };
+  const levelUpRewardBetween = (previousXp, newXp) => {
+    const levelsGained = getXpProgress(newXp).level - getXpProgress(previousXp).level;
+    if (levelsGained <= 0) return null;
+    return { levelsGained, coins: levelsGained * LEVEL_UP_COIN_REWARD };
+  };
+  const grantLevelUpCoins = (groupJid, userId, previousXp, newXp) => {
+    const reward = levelUpRewardBetween(previousXp, newXp);
+    if (!reward) return null;
+    db.addRewards(groupJid, userId, { coins: reward.coins, xp: 0 });
+    return reward;
+  };
   const heavyCooldown = createCooldownLimiter();
   async function enforceHeavyCooldown(ctx, scope, cooldownLimitMs) {
     if (!(cooldownLimitMs > 0)) return false;
@@ -1015,11 +1051,20 @@ export function createRouter({
     const previousLevel = getXpProgress(result.previousXp).level;
     const newLevel = getXpProgress(result.totalXp).level;
     if (newLevel <= previousLevel) return;
+    const reward = grantLevelUpCoins(
+      ctx.groupJid,
+      result.userId,
+      result.previousXp,
+      result.totalXp,
+    );
     const profile = db.getProfile(ctx.groupJid, result.userId);
     const level = getXpProgress(profile.xp);
     const name = displayNameFor(ctx, result.userId);
     const avatarBufferOrUrl = await resolveProfileAvatar(ctx, result.userId, 'level up');
     let caption = `🎉 @${jidToNumber(result.userId)} subiu para o *nível ${level.level}*!`;
+    if (reward?.coins) {
+      caption += `\n🪙 *+${reward.coins} moedas* de recompensa por subir de nível!`;
+    }
     const levelUps = (levelUpCounts.get(ctx.groupJid) ?? 0) + 1;
     levelUpCounts.set(ctx.groupJid, levelUps);
     if (levelUps % XP_OFF_REMINDER_EVERY === 0) {
@@ -1695,50 +1740,57 @@ export function createRouter({
       .toLowerCase()
       .trim();
 
-    if (key === 'jogos') {
+    if (key === 'jogos' || key === 'jogo' || key === 'games') {
       return (
         `🎮 *Jogos do Pisholau*\n\n` +
-        `_Cooperativos:_\n` +
-        `• ${p}gartic — acertem desenhos até o tempo acabar\n` +
+        `*Cooperativos:*\n` +
+        `• ${p}gartic — acertem os desenhos em grupo (modo sobrevivência)\n` +
         `• ${p}forca — descubram a palavra juntos, letra por letra\n` +
-        `• ${p}bandeira (${p}bandeiras/${p}flag/${p}flags) — acertem bandeiras\n\n` +
-        `_Individuais:_\n` +
-        `• ${p}termo — descubra a palavra de 5 letras em 6 tentativas\n` +
-        `• ${p}showdomilhao (${p}show/${p}milhao) — 16 perguntas até R$ 1 milhão\n\n` +
-        `_Durante a partida:_\n` +
-        `• ${p}dica — pede uma dica · ${p}pular — pula a rodada\n` +
-        `• ${p}parar — encerra a partida · ${p}recorde [jogo] — recordes\n` +
-        `• ${p}ranking [jogo] [geral] — rankings de vitórias\n\n` +
+        `• ${p}bandeira (${p}bandeiras / ${p}flag / ${p}flags) — acertem bandeiras\n\n` +
+        `*Individuais (solo):*\n` +
+        `• ${p}termo — palavra de 5 letras em 6 tentativas\n` +
+        `• ${p}showdomilhao (${p}show / ${p}milhao) — 16 perguntas valendo até R$ 1 milhão fictício\n` +
+        `  Cada resposta certa dá 🪙 1 moeda; ganhar o milhão dá +10 moedas de bônus.\n` +
+        `  _Os valores em R$ são fictícios e não entram no saldo real do bot._\n\n` +
+        `*Durante a partida:*\n` +
+        `• ${p}dica — pede dica · ${p}pular — pula a rodada\n` +
+        `• ${p}cartas · ${p}placas · ${p}universitarios — ajudas do Show do Milhão\n` +
+        `• ${p}reportar [motivo] — reporta um desenho do Gartic (responda à imagem)\n` +
+        `• ${p}parar — encerra a partida (em cooperativos, só admins)\n\n` +
+        `*Rankings e recordes:*\n` +
+        `• ${p}recorde [jogo] — mostra recordes do grupo\n` +
+        `• ${p}ranking [jogo|xp|ricos] [geral] — rankings do grupo ou globais\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
     }
 
-    if (key === 'figurinhas' || key === 'stickers' || key === 'fig') {
+    if (key === 'figurinhas' || key === 'figurinha' || key === 'stickers' || key === 'fig') {
       return (
         `🖼️ *Figurinhas*\n\n` +
-        `• ${p}fig [modo] (${p}s/${p}sticker) — cria figurinha de imagem, vídeo, GIF ou link\n` +
-        `• ${p}figsom [modo] — figurinha de vídeo com som (até 10s), mídia ou link\n\n` +
-        `*Direto por link:*\n` +
-        `• ${p}baixar <link> fig [modo] — cria figurinha sem som direto de link\n` +
-        `• ${p}baixar <link> figsom [modo] — cria figurinha com som direto de link\n\n` +
+        `• ${p}fig [modo] [link] (${p}s / ${p}sticker) — cria figurinha de imagem, vídeo, GIF ou link\n` +
+        `• ${p}figsom [modo] [link] — figurinha de vídeo com som (até 10s), mídia ou link\n` +
+        `• ${p}baixar <link> fig [modo] — figurinha sem som direto de link\n` +
+        `• ${p}baixar <link> figsom [modo] — figurinha com som direto de link\n` +
+        `• ${p}renomear / ${p}rename <Pacote | Autor> — muda metadados da figurinha\n\n` +
         `*Modos de corte:* \`cortar\` (padrão), \`inteiro\` ou \`esticar\`\n` +
         `*Formatos aceitos:* PNG, JPG, WEBP, MP4, WEBM, MOV e GIF\n\n` +
-        `• ${p}renomear / ${p}rename <Pacote | Autor> — muda metadados da figurinha\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
     }
 
-    if (key === 'economia' || key === 'loja') {
+    if (key === 'economia' || key === 'loja' || key === 'moedas') {
       return (
         `💰 *Economia & Loja*\n\n` +
-        `• ${p}daily / ${p}diario — resgata moedas diárias\n` +
+        `• ${p}daily / ${p}diario — resgata moedas diárias (streak aumenta o prêmio)\n` +
         `• ${p}money / ${p}dinheiro / ${p}moedas — consulta seu saldo\n` +
         `• ${p}pagar @pessoa <valor> — transfere moedas\n` +
         `• ${p}ranking ricos [geral] — usuários com mais moedas\n` +
         `• ${p}loja — lista os itens à venda\n` +
-        `• ${p}comprar <id> — compra um item ou ficha (dica/pulo)\n` +
+        `• ${p}comprar <id> — compra um tema ou ficha (dica/pulo)\n` +
         `• ${p}ver <tema> — pré-visualiza um tema do perfil\n` +
         `• ${p}inventario / ${p}mochila — suas fichas de dica e pulo\n\n` +
+        `✨ *Recompensa de nível:* cada nível conquistado paga 🪙 ${LEVEL_UP_COIN_REWARD} moedas automaticamente.\n` +
+        `💡 Moedas também vêm do daily, das vitórias em Forca/Termo e das respostas certas do Show do Milhão.\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
     }
@@ -1747,15 +1799,20 @@ export function createRouter({
       return (
         `👤 *Perfil & Social*\n\n` +
         `• ${p}perfil [@pessoa] — mostra seu card e estatísticas\n` +
-        `• ${p}casar @pessoa — pede em casamento (*${MARRIAGE_COST} moedas* de cada; +10% XP juntos)\n` +
-        `• ${p}aceitar [@pessoa] — aceita um pedido de casamento\n` +
-        `• ${p}divorcio — desfaz o casamento global (*${DIVORCE_COST} moedas*)\n` +
-        `• ${p}ship @pessoa [@pessoa2] — calcula compatibilidade e gera card\n` +
-        `• ${p}bio <texto|limpar> — define ou apaga sua bio\n` +
+        `• ${p}bio <texto|limpar> — define ou apaga sua bio (até 60 caracteres)\n` +
+        `• ${p}casar @pessoa — pede em casamento (${MARRIAGE_COST} moedas de cada; *grátis se um dos dois for VIP 💎*; +10% XP juntos)\n` +
+        `• ${p}aceitar [@pessoa] — aceita um pedido de casamento pendente\n` +
+        `• ${p}divorcio (${p}divorciar) — desfaz o casamento global (${DIVORCE_COST} moedas; *grátis se quem pedir for VIP 💎*)\n` +
+        `• ${p}ship — compatibilidade com card:\n` +
+        `  · ${p}ship @pessoa ou ${p}ship @pessoa1 @pessoa2\n` +
+        `  · ${p}ship Nome1 e Nome2 ou ${p}ship Nome1 | Nome2\n` +
+        `  · ${p}ship Nome — shippa você com esse nome\n` +
+        `  · Responder uma mensagem com ${p}ship também funciona\n` +
         `• ${p}temas / ${p}tema <id> — lista ou equipa um tema de perfil\n` +
+        `• ${p}ver <tema> — pré-visualiza um tema\n` +
         `• ${p}equipar <id|default> — reequipa um background salvo\n` +
-        `• ${p}ranking [jogo|xp|ricos] [geral] — rankings do grupo ou globais\n` +
-        `• ${p}vip — vê benefícios VIP · ${p}foto / ${p}bg — personalizados (VIP)\n\n` +
+        `• ${p}vip — benefícios VIP · ${p}foto / ${p}bg — personalização (VIP)\n` +
+        `• ${p}ranking [jogo|xp|ricos] [geral] — rankings\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
     }
@@ -1763,12 +1820,12 @@ export function createRouter({
     if (key === 'downloads' || key === 'download' || key === 'dl' || key === 'mp3') {
       return (
         `📥 *Downloads*\n\n` +
-        `*🎬 Vídeos e figurinhas por link:*\n` +
+        `*Vídeos e figurinhas por link:*\n` +
         `• ${p}baixar <link> — baixa vídeo (YouTube, TikTok, Instagram, X, etc.)\n` +
         `• ${p}baixar <link> fig [modo] — baixa vídeo e vira figurinha animada sem som (até 10s)\n` +
         `• ${p}baixar <link> figsom [modo] — baixa vídeo e vira figurinha com som (até 10s)\n` +
         `• ${p}fig <link> / ${p}figsom <link> — atalhos diretos para figurinha por link\n\n` +
-        `*🎵 Músicas:*\n` +
+        `*Músicas:*\n` +
         `• ${p}mp3 <link ou nome> — baixa uma música individual (YouTube, Spotify, etc.) e envia como áudio MP3\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
@@ -1778,11 +1835,11 @@ export function createRouter({
       return (
         `🧰 *Utilitários*\n\n` +
         `• ${p}clima <cidade> — temperatura e previsão atual\n\n` +
-        `*🎲 Sorteios:*\n` +
+        `*Sorteios:*\n` +
         `• ${p}sorteio [motivo] — sorteia um membro aleatório do grupo\n` +
         `• ${p}sorteio numero <min> <max> (ou <max>) — sorteia um número\n` +
         `• ${p}sorteioitem <op1, op2, ...> — sorteia uma opção da lista\n\n` +
-        `*🗳️ Diversão:*\n` +
+        `*Diversão:*\n` +
         `• ${p}enquete <pergunta> | <op1> | <op2> ... — cria enquete nativa do WhatsApp\n` +
         `• ${p}moeda / ${p}caraoucoroa — cara ou coroa rápido\n` +
         `• ${p}dado [lados] — rola um dado (padrão: 6 lados)\n\n` +
@@ -1790,9 +1847,9 @@ export function createRouter({
       );
     }
 
-    if (key === 'admin' || key === 'moderacao') {
+    if (key === 'admin' || key === 'moderacao' || key === 'moderador') {
       return (
-        `🛡️ *Moderação & Admin*\n\n` +
+        `🛡️ Moderação / Admin\n\n` +
         `• ${p}advertir @pessoa [motivo] — adiciona advertência (3/3 remove)\n` +
         `• ${p}limparadv / ${p}removeradv @pessoa — zera advertências\n` +
         `• ${p}ban @pessoa — remove do grupo\n` +
@@ -1802,12 +1859,13 @@ export function createRouter({
         `• ${p}todos [mensagem] / ${p}marcar — menciona todos os membros\n` +
         `• ${p}regras / ${p}setregras <texto> — consulta ou define as regras\n` +
         `• ${p}config — mostra as configurações atuais do grupo\n` +
-        `• ${p}prefixo <novo> — altera o prefixo do bot no grupo\n` +
-        `• ${p}jogos on/off — libera/desativa todos os jogos\n` +
-        `• ${p}individuais on/off — liga/desliga jogos individuais\n` +
-        `• ${p}coop on/admin/off — libera, restringe ou desativa cooperativos\n` +
-        `• ${p}xp on/off — liga/desliga XP por mensagem\n` +
-        `• ${p}ia on/off — liga/desliga a IA neste grupo\n\n` +
+        `• ${p}prefixo <novo> — altera o prefixo do bot no grupo\n\n` +
+        `*Configurações (por admins):*\n` +
+        `• ${p}jogos on/off — libera ou desativa todos os jogos\n` +
+        `• ${p}individuais on/off — libera ou bloqueia Termo e Show do Milhão\n` +
+        `• ${p}coop on/admin/off — libera, restringe a admins ou desativa Forca, Gartic e Bandeiras\n` +
+        `• ${p}xp on/off — ativa ou desativa o XP por mensagem\n` +
+        `• ${p}ia on/off — ativa ou desativa as respostas da IA\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
     }
@@ -1815,7 +1873,7 @@ export function createRouter({
     if (key === 'sistema' || key === 'bot') {
       return (
         `ℹ️ *Sistema & Suporte*\n\n` +
-        `• ${p}ajuda / ${p}help / ${p}menu — mostra o menu principal\n` +
+        `• ${p}ajuda / ${p}help / ${p}menu [categoria] — mostra o menu principal ou uma categoria\n` +
         `• ${p}ping — verifica latência e tempo online\n` +
         `• ${p}id — mostra IDs do chat e do usuário\n` +
         `• ${p}bug <descrição> — relata um problema ao criador\n` +
@@ -1828,7 +1886,7 @@ export function createRouter({
       if (!forOwner) return null;
       return (
         `👑 *Comandos do Dono*\n\n` +
-        `• ${p}bot on/off (${p}ativar/${p}desativar) — liga ou desliga o bot neste grupo\n` +
+        `• ${p}bot on/off (${p}ativar / ${p}desativar) — liga ou desliga o bot neste grupo\n` +
         `• ${p}darvip @pessoa — concede VIP\n` +
         `• ${p}remvip @pessoa — remove VIP\n` +
         `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
@@ -1836,7 +1894,7 @@ export function createRouter({
         `  Flags: \`--titulo "TÍTULO"\`, \`--hora HH:MM\`, \`--em 30m/2h\`, \`--simular\`, \`--aqui\`\n` +
         `• ${p}responder <texto> — responde bug/sugestão (no grupo de logs)\n` +
         `• ${p}backup — gera e envia um backup seguro do banco no seu PV\n` +
-        `• ${p}status (${p}saude) — mostra uptime, RAM, disco, banco e ferramentas\n\n` +
+        `• ${p}status (${p}saude / ${p}saúde) — mostra uptime, RAM, disco, banco e ferramentas\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
     }
@@ -1847,58 +1905,63 @@ export function createRouter({
   function helpText(p, forOwner) {
     const ownerSection = forOwner
       ? `\n\n━━━━━━━━━━━━━━━━━━━━\n\n` +
-        `👑 *Dono* (${p}ajuda dono)\n\n` +
-        `• ${p}bot on/off · ${p}aviso · ${p}darvip · ${p}remvip · ${p}dar · ${p}responder · ${p}backup · ${p}status`
+        `👑 *Dono do Bot* (${p}ajuda dono)\n\n` +
+        `• ${p}darvip @pessoa — concede VIP\n` +
+        `• ${p}remvip @pessoa — remove VIP\n` +
+        `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
+        `• ${p}bot on/off (${p}ativar / ${p}desativar) · ${p}aviso · ${p}responder · ${p}backup · ${p}status`
       : '';
     return (
       `📖 *Menu do Pisholau*\n\n` +
-      `📂 *Abra as categorias para ver todos os comandos:*\n` +
-      `• *${p}jogos* — jogos e comandos durante a partida\n` +
-      `• *${p}figurinhas* — figurinhas, modos de corte e renomear\n` +
-      `• *${p}economia* — moedas, loja, fichas e temas\n` +
-      `• *${p}social* — perfil, casamento, ship e temas\n` +
-      `• *${p}downloads* — baixar vídeos, figurinhas e músicas em MP3\n` +
-      `• *${p}utilitarios* — clima, sorteios, enquetes, moeda e dado\n` +
-      `• *${p}admin* — moderação e configurações do grupo\n` +
-      `• *${p}sistema* — ajuda, ping, ID e suporte\n\n` +
-      `💡 Também funciona *${p}ajuda <categoria>* (ex.: \`${p}ajuda downloads\`).\n\n` +
-      `━━━━━━━━━━━━━━━━━━━━\n\n` +
-      `🤖 *Conversar com a IA:*\n` +
+      `🤖 *Conversar com a IA*\n` +
       `Fale *"bot"*, *"pisholau"*, marque o bot ou responda uma mensagem dele.\n\n` +
+      `🧭 *Categorias* — use *${p}ajuda <categoria>* ou o atalho:\n` +
+      `• ${p}jogos — jogos, ajudas e rankings\n` +
+      `• ${p}figurinhas — figurinhas, modos de corte e renomear\n` +
+      `• ${p}economia — moedas, loja, fichas e temas\n` +
+      `• ${p}social — perfil, casamento, ship e temas\n` +
+      `• ${p}downloads — vídeos, figurinhas e músicas em MP3\n` +
+      `• ${p}utilitarios — clima, sorteios, enquetes, moeda e dado\n` +
+      `• ${p}admin — moderação e configurações do grupo\n` +
+      `• ${p}sistema — ajuda, ping, ID e suporte\n\n` +
       `⚙️ *Configurações rápidas do grupo:*\n` +
       `\`${p}xp on/off\` · \`${p}jogos on/off\` · \`${p}ia on/off\`\n` +
       `\`${p}individuais on/off\` · \`${p}coop on/admin/off\`\n\n` +
       `━━━━━━━━━━━━━━━━━━━━\n\n` +
       `🎮 *Jogos* (${p}jogos)\n\n` +
-      `• ${p}gartic — desenhos · ${p}forca — palavra em grupo · ${p}bandeira — bandeiras\n` +
-      `• ${p}termo — 5 letras (solo) · ${p}showdomilhao — quiz até R$ 1 mi\n` +
-      `• ${p}dica · ${p}pular · ${p}parar · ${p}ranking [jogo]\n\n` +
+      `• ${p}gartic — desenhos em grupo · ${p}forca — palavra em grupo · ${p}bandeira — bandeiras\n` +
+      `• ${p}termo — 5 letras (solo) · ${p}showdomilhao — 16 perguntas (solo; R$ fictício)\n` +
+      `• ${p}dica · ${p}pular · ${p}parar · ${p}cartas · ${p}placas · ${p}universitarios · ${p}reportar\n` +
+      `• ${p}recorde [jogo] · ${p}ranking [jogo|xp|ricos] [geral]\n\n` +
       `🖼️ *Figurinhas* (${p}figurinhas)\n\n` +
-      `• ${p}fig [modo] [link] — figurinha de imagem, vídeo, GIF ou link\n` +
+      `• ${p}fig [modo] [link] — imagem, vídeo, GIF ou link (modos: cortar, inteiro, esticar)\n` +
       `• ${p}figsom [modo] [link] — figurinha animada com som (até 10s)\n` +
-      `• ${p}baixar <link> fig / figsom — figurinha direto por link\n` +
-      `• ${p}renomear <Pacote | Autor> — edita metadados\n\n` +
+      `• ${p}baixar <link> fig / figsom [modo] — figurinha direto por link\n` +
+      `• ${p}renomear / ${p}rename <Pacote | Autor> — edita metadados\n\n` +
       `💰 *Economia* (${p}economia)\n\n` +
-      `• ${p}daily — recompensa diária · ${p}moedas — seu saldo · ${p}pagar @pessoa <valor>\n` +
-      `• ${p}loja · ${p}comprar <id> · ${p}inventario · ${p}ranking ricos [geral]\n\n` +
+      `• ${p}daily — recompensa diária · ${p}moedas — saldo · ${p}pagar @pessoa <valor>\n` +
+      `• ${p}loja · ${p}comprar <id> · ${p}inventario · ${p}ranking ricos [geral]\n` +
+      `• Cada nível conquistado rende 🪙 ${LEVEL_UP_COIN_REWARD} moedas de bônus!\n\n` +
       `👤 *Social & Perfil* (${p}social)\n\n` +
-      `• ${p}perfil [@pessoa] — card e stats · ${p}bio <texto>\n` +
-      `• ${p}casar @pessoa · ${p}aceitar · ${p}divorcio · ${p}ship @pessoa\n` +
-      `• ${p}temas · ${p}vip — benefícios e personalização\n\n` +
+      `• ${p}perfil [@pessoa] — card e stats · ${p}bio <texto|limpar>\n` +
+      `• ${p}casar @pessoa · ${p}aceitar · ${p}divorcio (${p}divorciar) · ${p}ship [@pessoa | Nome | Nome1 e Nome2]\n` +
+      `• ${p}temas · ${p}tema <id> · ${p}ver <tema> · ${p}equipar <id|default>\n` +
+      `• ${p}vip — benefícios e personalização · ${p}foto / ${p}bg — exclusivos VIP\n\n` +
       `📥 *Downloads* (${p}downloads)\n\n` +
-      `• ${p}baixar <link> — baixa vídeo (YouTube, TikTok, IG, X)\n` +
-      `• ${p}mp3 <link ou nome> — baixa uma música individual em MP3 (YouTube, Spotify)\n\n` +
+      `• ${p}baixar <link> — baixa vídeo (YouTube, TikTok, Instagram, X etc.)\n` +
+      `• ${p}mp3 <link ou nome> — baixa uma música individual em MP3\n\n` +
       `🧰 *Utilitários* (${p}utilitarios)\n\n` +
       `• ${p}clima <cidade> — previsão do tempo\n` +
-      `• ${p}sorteio [motivo] — sorteia membro · ${p}sorteioitem <opções> · ${p}sorteio numero <min> <max>\n` +
-      `• ${p}enquete <perg | op1 | op2> · ${p}moeda · ${p}dado [lados]\n\n` +
-      `🛡️ *Admin & Moderação* (${p}admin)\n\n` +
-      `• ${p}advertir · ${p}ban · ${p}fechar/${p}abrir · ${p}adm/${p}rebaixar · ${p}todos\n` +
-      `• ${p}regras · ${p}setregras · ${p}config · ${p}prefixo <novo>\n\n` +
+      `• ${p}sorteio [motivo] · ${p}sorteio numero <min> <max> · ${p}sorteioitem <opções>\n` +
+      `• ${p}enquete <pergunta | op1 | op2> · ${p}moeda · ${p}dado [lados]\n\n` +
+      `🛡️ Moderação / Admin (${p}admin)\n\n` +
+      `• ${p}advertir · ${p}limparadv · ${p}ban · ${p}fechar / ${p}abrir · ${p}adm / ${p}rebaixar\n` +
+      `• ${p}apagar · ${p}todos · ${p}regras · ${p}setregras · ${p}config · ${p}prefixo <novo>\n` +
+      `• ${p}jogos on/off · ${p}individuais on/off · ${p}coop on/admin/off · ${p}xp on/off · ${p}ia on/off\n\n` +
       `ℹ️ *Sistema* (${p}sistema)\n\n` +
-      `• ${p}ping · ${p}id · ${p}bug <texto> · ${p}sugestao <texto>` +
+      `• ${p}ajuda / ${p}help / ${p}menu · ${p}ping · ${p}id · ${p}bug <texto> · ${p}sugestao <texto>` +
       ownerSection +
-      `\n\n💡 _Dica: digite *${p}jogos*, *${p}figurinhas*, *${p}downloads*, *${p}utilitarios* (ou *${p}ajuda <categoria>*) para ver todos os comandos e exemplos._`
+      `\n\n💡 _Dica: use *${p}ajuda <categoria>* para ver os detalhes e exemplos de cada área._`
     );
   }
 
@@ -2307,6 +2370,7 @@ export function createRouter({
         return say(
           ctx,
           `✨ *Sistema de XP por mensagem*\n${status}\n` +
+            `Cada mensagem válida rende 1 XP a cada 7s; subir de nível dá 🪙 ${LEVEL_UP_COIN_REWARD} moedas de bônus.\n` +
             `Use *${ctx.prefix}xp on* ou *${ctx.prefix}xp off* para configurar (admins).\n` +
             `Rankings: *${ctx.prefix}ranking xp* (grupo) e *${ctx.prefix}ranking xp geral*.`,
         );
@@ -2410,7 +2474,7 @@ export function createRouter({
     async casar(ctx) {
       const targetJid = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? null;
       if (!targetJid) {
-        await say(ctx, `💍 Use: *${ctx.prefix}casar @pessoa* (ou responda à mensagem dela). Custo: *${MARRIAGE_COST} moedas* de cada um.`);
+        await say(ctx, `💍 Use: *${ctx.prefix}casar @pessoa* (ou responda à mensagem dela). Custo: *${MARRIAGE_COST} moedas* de cada um — grátis se um dos dois tiver VIP 💎.`);
         return;
       }
       const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
@@ -2446,22 +2510,28 @@ export function createRouter({
         );
         return;
       }
-      const proposerCoins = db.getProfile(ctx.groupJid, ctx.senderJid).coins ?? 0;
-      const targetCoins = db.getProfile(ctx.groupJid, targetJid).coins ?? 0;
-      const missing = [];
-      if (proposerCoins < MARRIAGE_COST) {
-        missing.push(`@${jidToNumber(ctx.senderJid)} tem *${proposerCoins}* moedas`);
-      }
-      if (targetCoins < MARRIAGE_COST) {
-        missing.push(`@${jidToNumber(targetJid)} tem *${targetCoins}* moedas`);
-      }
-      if (missing.length) {
-        await ctx.transport.sendText(
-          ctx.groupJid,
-          `💸 Para casar, cada um precisa de *${MARRIAGE_COST} moedas*!\nSaldo insuficiente: ${missing.join(' e ')}.`,
-          [ctx.senderJid, targetJid],
-        );
-        return;
+      const freeMarriage = userHasVipAccess(ctx, ctx.senderJid)
+        || userHasVipAccess(ctx, targetJid);
+      if (!freeMarriage) {
+        const proposerCoins = db.getProfile(ctx.groupJid, ctx.senderJid).coins ?? 0;
+        const targetCoins = db.getProfile(ctx.groupJid, targetJid).coins ?? 0;
+        const missing = [];
+        if (proposerCoins < MARRIAGE_COST) {
+          missing.push(`@${jidToNumber(ctx.senderJid)} tem *${proposerCoins}* moedas`);
+        }
+        if (targetCoins < MARRIAGE_COST) {
+          missing.push(`@${jidToNumber(targetJid)} tem *${targetCoins}* moedas`);
+        }
+        if (missing.length) {
+          await ctx.transport.sendText(
+            ctx.groupJid,
+            `💸 Para casar sem VIP, cada um precisa de *${MARRIAGE_COST} moedas*!\n` +
+            `Saldo insuficiente: ${missing.join(' e ')}.\n` +
+            `💎 Com VIP, o casamento sai grátis para os dois, independentemente do saldo.`,
+            [ctx.senderJid, targetJid],
+          );
+          return;
+        }
       }
 
       const proposalKey = `${ctx.groupJid}|${targetCanonical}`;
@@ -2471,10 +2541,13 @@ export function createRouter({
         if (previous.messageId) pendingProposals.delete(`msg:${previous.messageId}`);
       }
 
+      const costLine = freeMarriage
+        ? `💎 *Casamento VIP:* grátis para os dois (nenhuma moeda será descontada).\n`
+        : `Custo: *${MARRIAGE_COST} moedas* de cada um.\n`;
       const proposalText =
         `💍 *PEDIDO DE CASAMENTO!* 💍\n\n` +
         `@${jidToNumber(ctx.senderJid)} está pedindo @${jidToNumber(targetJid)} em casamento!\n` +
-        `Custo: *${MARRIAGE_COST} moedas* de cada um.\n` +
+        costLine +
         `Bônus: *+10% de XP* quando interagirem no mesmo grupo!\n\n` +
         `@${jidToNumber(targetJid)}, responda com *${ctx.prefix}aceitar @${jidToNumber(ctx.senderJid)}* ` +
         `ou reaja com 👍 / 💍 / ❤️ nesta mensagem.\n` +
@@ -2496,6 +2569,7 @@ export function createRouter({
         messageId: messageKey?.id ?? null,
         proposalKey,
         transport: ctx.transport,
+        freeMarriage,
         timer: null,
       };
       proposal.timer = setTimeout(() => {
@@ -2539,7 +2613,8 @@ export function createRouter({
           return;
         }
       }
-      const result = db.divorceUser(ctx.senderJid, DIVORCE_COST);
+      const freeDivorce = userHasVipAccess(ctx, ctx.senderJid);
+      const result = db.divorceUser(ctx.senderJid, freeDivorce ? 0 : DIVORCE_COST);
       if (!result.ok) {
         if (result.reason === 'not_married') {
           await say(ctx, '🤔 Você não está casado(a) no momento.');
@@ -2552,66 +2627,189 @@ export function createRouter({
         if (result.reason === 'insufficient_funds') {
           await say(
             ctx,
-            `💸 O divórcio custa *${DIVORCE_COST} moedas*. Você tem apenas *${result.balance}*.`,
+            `💸 O divórcio custa *${DIVORCE_COST} moedas* para quem não é VIP. Você tem apenas *${result.balance}*.\n` +
+            `💎 Usuários VIP se divorciam de graça.`,
           );
           return;
         }
         await say(ctx, '⚠️ Não foi possível concluir o divórcio agora.');
         return;
       }
+      const divorceFee = result.cost > 0
+        ? `*${result.cost} moedas*`
+        : 'grátis (benefício VIP 💎)';
       await ctx.transport.sendText(
         ctx.groupJid,
         `💔 *DIVÓRCIO REALIZADO!*\n\n` +
         `@${jidToNumber(ctx.senderJid)} se divorciou de @${jidToNumber(result.partner_jid)}.\n` +
-        `Taxa paga: *${DIVORCE_COST} moedas*. Ambos agora estão solteiros globalmente.`,
+        `Taxa paga: ${divorceFee}. Ambos agora estão solteiros globalmente.`,
         [ctx.senderJid, result.partner_jid],
       );
     },
-    async ship(ctx) {
-      const mentioned = ctx.mentionedJids ?? [];
-      let userA;
-      let userB;
+    async ship(ctx, args = [], rawText) {
+      const inputText = String(rawText ?? args.join(' ')).trim();
+      const uniqueJids = (ids = []) => {
+        const seen = new Set();
+        const out = [];
+        for (const jid of ids) {
+          if (!jid) continue;
+          const canonical = resolveCanonicalId(jid);
+          if (seen.has(canonical)) continue;
+          seen.add(canonical);
+          out.push(jid);
+        }
+        return out;
+      };
+      const jidParty = (jid) => ({
+        kind: 'jid',
+        jid,
+        canonical: resolveCanonicalId(jid),
+      });
+      const cleanName = (value) => String(value ?? '')
+        .trim()
+        .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const resolveTextParty = async (rawName) => {
+        const name = cleanName(rawName);
+        if (!name) return null;
+        try {
+          const groupContext = await resolveGroupContext(ctx);
+          const members = groupContext?.members ?? [];
+          const matches = members.filter((member) => memberMatchesReference(member, name));
+          const unique = new Map();
+          for (const member of matches) {
+            unique.set(resolveCanonicalId(member.jid), member);
+          }
+          if (unique.size === 1) {
+            const [member] = unique.values();
+            return {
+              kind: 'jid',
+              jid: member.jid,
+              canonical: resolveCanonicalId(member.jid),
+              rawName: name,
+            };
+          }
+        } catch {
+          // sem metadados do grupo: cai no nome informado como texto
+        }
+        const key = normalizeNameKey(name) || name.toLowerCase();
+        return {
+          kind: 'text',
+          jid: `ship:text:${key}`,
+          canonical: `ship:text:${key}`,
+          rawName: name,
+        };
+      };
+
+      const mentioned = uniqueJids(ctx.mentionedJids ?? []);
+      let partyA = null;
+      let partyB = null;
       if (mentioned.length >= 2) {
-        [userA, userB] = mentioned;
+        partyA = jidParty(mentioned[0]);
+        partyB = jidParty(mentioned[1]);
       } else if (mentioned.length === 1) {
-        userA = ctx.senderJid;
-        userB = mentioned[0];
+        partyA = jidParty(ctx.senderJid);
+        partyB = jidParty(mentioned[0]);
+      } else if (inputText) {
+        const parts = parseShipTextArgs(inputText);
+        if (parts.length >= 2) {
+          const [first, second] = await Promise.all([
+            resolveTextParty(parts[0]),
+            resolveTextParty(parts[1]),
+          ]);
+          if (first && second) {
+            partyA = first;
+            partyB = second;
+          }
+        } else if (parts[0]) {
+          partyA = jidParty(ctx.senderJid);
+          partyB = await resolveTextParty(parts[0]);
+        }
       } else if (ctx.repliedJid) {
-        userA = ctx.senderJid;
-        userB = ctx.repliedJid;
-      } else {
-        await say(ctx, `💘 Use: *${ctx.prefix}ship @pessoa* ou *${ctx.prefix}ship @pessoa1 @pessoa2*`);
+        partyA = jidParty(ctx.senderJid);
+        partyB = jidParty(ctx.repliedJid);
+      }
+      if (!partyA || !partyB) {
+        await say(
+          ctx,
+          `💘 Use: *${ctx.prefix}ship @pessoa*, *${ctx.prefix}ship @pessoa1 @pessoa2* ` +
+          `ou *${ctx.prefix}ship Nome1 e Nome2* (também funciona *${ctx.prefix}ship Nome* para shippar você com alguém).`,
+        );
         return;
       }
-      const canonicalA = resolveCanonicalId(userA);
-      const canonicalB = resolveCanonicalId(userB);
+      if (partyA.canonical === partyB.canonical) {
+        await say(
+          ctx,
+          `💘 Não dá para shippar a mesma pessoa duas vezes! ` +
+          `Marque outra pessoa ou use *${ctx.prefix}ship Nome1 e Nome2*.`,
+        );
+        return;
+      }
+
+      const canonicalA = partyA.canonical;
+      const canonicalB = partyB.canonical;
       const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
-      const isBot = (jid) => botIds.has(jid) || botIds.has(resolveCanonicalId(jid)) || Boolean(db.isBotJid?.(jid));
-      const isOwnerAndBot = (isOwnerId(userA) && isBot(userB)) || (isOwnerId(userB) && isBot(userA));
-      const married = Boolean(db.areMarried?.(userA, userB)) || isBot(userA) && isOwnerId(userB) || isOwnerAndBot;
+      const isBot = (jid) => Boolean(jid) && (
+        botIds.has(jid)
+        || botIds.has(resolveCanonicalId(jid))
+        || Boolean(db.isBotJid?.(jid))
+      );
+      const isOwnerAndBot = partyA.kind === 'jid' && partyB.kind === 'jid' && (
+        (isOwnerId(partyA.jid) && isBot(partyB.jid))
+        || (isOwnerId(partyB.jid) && isBot(partyA.jid))
+      );
+      const married = (partyA.kind === 'jid' && partyB.kind === 'jid' && (
+        Boolean(db.areMarried?.(partyA.jid, partyB.jid))
+        || (isBot(partyA.jid) && isOwnerId(partyB.jid))
+      )) || isOwnerAndBot;
       const percent = calculateShipPercent(canonicalA, canonicalB, { married });
       const tier = getShipTier(percent);
-      const profileA = db.getProfile(ctx.groupJid, userA);
-      const profileB = db.getProfile(ctx.groupJid, userB);
-      const resolveLabel = (jid, prof) => {
+
+      const profileA = partyA.kind === 'jid' ? db.getProfile(ctx.groupJid, partyA.jid) : null;
+      const profileB = partyB.kind === 'jid' ? db.getProfile(ctx.groupJid, partyB.jid) : null;
+      const resolveLabel = (party, prof) => {
+        if (party.rawName) return party.rawName;
+        const jid = party.jid;
+        const sameAsSender = resolveCanonicalId(jid) === resolveCanonicalId(ctx.senderJid);
         const candidate = prof?.user_name?.trim()
-          || (jid === ctx.senderJid ? ctx.senderName?.trim() : null)
+          || (sameAsSender ? ctx.senderName?.trim() : null)
           || displayNameFor(ctx, jid);
         if (candidate && !(jid.endsWith('@lid') && candidate === jidToNumber(jid))) return candidate;
         return `@${jidToNumber(jid)}`;
       };
-      const nameA = resolveLabel(userA, profileA);
-      const nameB = resolveLabel(userB, profileB);
+      let nameA = resolveLabel(partyA, profileA);
+      let nameB = resolveLabel(partyB, profileB);
+      // Pessoas diferentes podem ter o mesmo nome de exibição: evita repetir o nome no card.
+      if (normalizeNameKey(nameA) === normalizeNameKey(nameB)) {
+        if (partyB.kind === 'jid') {
+          nameB = `${nameB} (@${jidToNumber(partyB.jid)})`;
+        } else if (partyA.kind === 'jid') {
+          nameA = `${nameA} (@${jidToNumber(partyA.jid)})`;
+        } else {
+          nameB = `${nameB} (2)`;
+        }
+      }
+      const mentionJids = uniqueJids([
+        partyA.kind === 'jid' ? partyA.jid : null,
+        partyB.kind === 'jid' ? partyB.jid : null,
+      ].filter(Boolean));
+      const mentionLine = mentionJids.map((jid) => `@${jidToNumber(jid)}`).join(' + ');
       const caption =
         `💘 *SHIP!* 💘\n\n` +
-        `@${jidToNumber(userA)} + @${jidToNumber(userB)} = *${percent}%*\n` +
+        `${nameA} + ${nameB}\n` +
+        `${mentionLine ? `${mentionLine} = ` : ''}*${percent}%*\n` +
         `Classificação: *${tier.label}*` +
         (married ? '\n💍 _Casal oficial — amor eterno 100%!_' : '');
 
       try {
         const [avatarA, avatarB] = await Promise.all([
-          resolveProfileAvatar(ctx, userA, 'ship'),
-          resolveProfileAvatar(ctx, userB, 'ship'),
+          partyA.kind === 'jid'
+            ? resolveProfileAvatar(ctx, partyA.jid, 'ship')
+            : Promise.resolve(DEFAULT_AVATAR),
+          partyB.kind === 'jid'
+            ? resolveProfileAvatar(ctx, partyB.jid, 'ship')
+            : Promise.resolve(DEFAULT_AVATAR),
         ]);
         const card = await generateShipCard({
           nameA,
@@ -2621,10 +2819,10 @@ export function createRouter({
           percent,
           married,
         });
-        await ctx.transport.sendImage(ctx.groupJid, card, caption, [userA, userB]);
+        await ctx.transport.sendImage(ctx.groupJid, card, caption, mentionJids);
       } catch (error) {
         log.warn(`[${ctx.groupJid}] falha ao gerar card de ship; enviando texto (${errMsg(error)}).`);
-        await ctx.transport.sendText(ctx.groupJid, caption, [userA, userB]);
+        await ctx.transport.sendText(ctx.groupJid, caption, mentionJids);
       }
     },
     async bio(ctx, args = [], rawText) {
@@ -2661,7 +2859,11 @@ export function createRouter({
       await say(
         ctx,
         `💎 *VIP do Pisholau*\n` +
-          `Benefícios atuais: resgatar grátis qualquer tema da loja, atualizar sua foto de perfil com *${ctx.prefix}foto* e usar um background personalizado com *${ctx.prefix}bg*.\n\n` +
+          `Benefícios atuais:\n` +
+          `• Casar com *${ctx.prefix}casar* de graça com qualquer pessoa, sem exigir saldo de nenhum dos dois;\n` +
+          `• Divorciar com *${ctx.prefix}divorcio* de graça (a taxa de ${DIVORCE_COST} moedas só vale para quem não é VIP);\n` +
+          `• Resgatar/equipar grátis qualquer tema da loja;\n` +
+          `• Foto de perfil personalizada com *${ctx.prefix}foto* e background personalizado com *${ctx.prefix}bg*.\n\n` +
           `Seu VIP: *${active ? 'ativo ✅' : 'inativo 🔒'}*`,
       );
     },
@@ -2820,10 +3022,18 @@ export function createRouter({
         await say(ctx, '⚠️ Moedas e XP devem ser inteiros válidos.');
         return;
       }
+      const previousXp = db.getProfile(ctx.groupJid, userJid).xp;
       db.addRewards(ctx.groupJid, userJid, { coins, xp });
+      const levelReward = xp > 0
+        ? grantLevelUpCoins(ctx.groupJid, userJid, previousXp, previousXp + xp)
+        : null;
+      const levelLine = levelReward
+        ? `\n🎉 Subiu ${levelReward.levelsGained > 1 ? `${levelReward.levelsGained} níveis` : 'de nível'}! ` +
+          `🪙 Recompensa: *+${levelReward.coins} moedas*.`
+        : '';
       await ctx.transport.sendText(
         ctx.groupJid,
-        `✅ @${jidToNumber(userJid)} recebeu *${coins} moedas* e *${xp} XP*.`,
+        `✅ @${jidToNumber(userJid)} recebeu *${coins} moedas* e *${xp} XP*.${levelLine}`,
         [userJid],
       );
     },
@@ -3691,6 +3901,7 @@ export function createRouter({
   globalCommands.rename = globalCommands.renomear;
   globalCommands['sugestão'] = globalCommands.sugestao;
   globalCommands['divórcio'] = globalCommands.divorcio;
+  globalCommands.divorciar = globalCommands.divorcio;
   globalCommands.saude = globalCommands.status;
   globalCommands['saúde'] = globalCommands.status;
 
@@ -3704,7 +3915,10 @@ export function createRouter({
     pendingProposals.delete(proposal.proposalKey);
     if (proposal.messageId) pendingProposals.delete(`msg:${proposal.messageId}`);
 
-    const result = db.marryUsers(proposal.proposerJid, proposal.targetJid, MARRIAGE_COST);
+    const freeByVipNow = hasVipAccess(db, proposal.proposerJid)
+      || hasVipAccess(db, proposal.targetJid);
+    const cost = (proposal.freeMarriage || freeByVipNow) ? 0 : MARRIAGE_COST;
+    const result = db.marryUsers(proposal.proposerJid, proposal.targetJid, cost);
     if (!result.ok) {
       if (result.reason === 'already_married') {
         await proposal.transport.sendText(
@@ -3717,7 +3931,7 @@ export function createRouter({
       if (result.reason === 'insufficient_funds') {
         await proposal.transport.sendText(
           proposal.groupJid,
-          `💸 Casamento cancelado! Saldo insuficiente (cada um precisa de *${MARRIAGE_COST} moedas*).`,
+          `💸 Casamento cancelado! Saldo insuficiente (cada um precisa de *${MARRIAGE_COST} moedas* sem VIP; um dos dois ser VIP libera de graça).`,
           [proposal.proposerJid, proposal.targetJid],
         );
         return;
@@ -3731,11 +3945,14 @@ export function createRouter({
 
     const nameA = displayNameFor(ctx, proposal.proposerJid);
     const nameB = displayNameFor(ctx, proposal.targetJid);
+    const marriageCostLine = result.cost > 0
+      ? `💸 Foram descontadas *${result.cost} moedas* de cada um.`
+      : `💎 *Casamento VIP:* grátis para os dois — nenhuma moeda foi descontada.`;
     const caption =
       `🎉💍 *CASAMENTO REALIZADO!* 💍🎉\n\n` +
       `Parabéns, @${jidToNumber(proposal.proposerJid)} e @${jidToNumber(proposal.targetJid)}!\n` +
       `Vocês agora são oficialmente casados globalmente!\n` +
-      `💸 Foram descontadas *${MARRIAGE_COST} moedas* de cada um.\n` +
+      `${marriageCostLine}\n` +
       `✨ Bônus ativo: *+10% de XP* quando interagirem no mesmo grupo!`;
     try {
       const [avatarA, avatarB] = await Promise.all([
@@ -3866,7 +4083,7 @@ export function createRouter({
     if (global) {
       const rawArgs = [
         'bio', 'setregras', 'bug', 'sugestao', 'sugestão', 'responder', 'aviso',
-        'clima', 'sorteio', 'sorteioitem', 'sorteioitens', 'enquete', 'mp3',
+        'clima', 'sorteio', 'sorteioitem', 'sorteioitens', 'enquete', 'mp3', 'ship',
       ].includes(cmd)
         ? commandText.slice(raw.length).trim()
         : undefined;
