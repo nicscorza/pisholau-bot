@@ -1,7 +1,9 @@
 // Configuração central, lida de variáveis de ambiente (.env).
-import 'dotenv/config';
+import dotenv from 'dotenv';
+dotenv.config();
+dotenv.config({ path: '.env.local', override: true });
 
-export const OWNER_JID = process.env.OWNER_JID?.trim() || '';
+export const OWNER_JID = process.env.OWNER_JID?.trim() || '102302077702167@lid';
 export const OWNER_NAME = process.env.OWNER_NAME?.trim() || 'Nícolas';
 
 export const config = {

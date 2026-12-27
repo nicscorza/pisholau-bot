@@ -148,7 +148,9 @@ test('help oculta comandos do dono para usuários e admins, mas os mostra ao don
 
   for (const { message } of sent.slice(0, 2)) {
     assert.match(message, /!vip/);
-    assert.match(message, /!bgcustom/);
+    assert.match(message, /!foto/);
+    assert.match(message, /!bg\b/);
+    assert.doesNotMatch(message, /!bgcustom/);
     assert.doesNotMatch(message, /👑 \*Dono do Bot\*/);
     assert.doesNotMatch(message, /!darvip|!remvip|!dar\b/);
   }
@@ -191,7 +193,7 @@ test('VIP salva background personalizado em PNG e o exibe no perfil', async () =
   db.addVip(RECIPIENT);
 
   try {
-    await send('!bgcustom', RECIPIENT);
+    await send('!bg', RECIPIENT);
     assert.equal(db.getEquippedBg(GROUP, RECIPIENT), backgroundId);
     assert.equal(existsSync(backgroundPath), true);
     await send('!perfil', RECIPIENT);
@@ -200,6 +202,9 @@ test('VIP salva background personalizado em PNG e o exibe no perfil', async () =
     const context = renderedCard.getContext('2d');
     context.drawImage(card, 0, 0);
     assert.deepEqual([...context.getImageData(850, 250, 1, 1).data.slice(0, 3)], [34, 204, 68]);
+    await send('!bgcustom', RECIPIENT);
+    assert.match(sent.at(-1).message, /background personalizado foi salvo e equipado/);
+    assert.equal(db.getEquippedBg(GROUP, RECIPIENT), backgroundId);
   } finally {
     rmSync(backgroundPath, { force: true });
     db.close();

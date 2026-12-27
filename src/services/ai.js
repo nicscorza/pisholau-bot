@@ -216,6 +216,7 @@ export async function generateReply({
   groupName = null,
   groupMembers = [],
   chosenMember = null,
+  extraInstruction = '',
 }) {
   const now = Date.now();
   if (!skipCooldown && now - (lastRequestAt.get(userId) ?? 0) < COOLDOWN_MS) {
@@ -242,7 +243,10 @@ export async function generateReply({
     `${SYSTEM_INSTRUCTION} seu criador e dono é o ${creatorName}; você sabe disso sempre. ` +
     `quando o dono ${creatorName} fizer um pedido ou der uma instrução, obedeça sempre ao dono e faça o que ele pedir, ` +
     `sem mudar sua personalidade base de adolescente de 16 anos, descontraído e engraçado: você pode zoar ou brincar de leve, ` +
-    `mas no final sempre acata e obedece ao pedido do dono.`;
+    `mas no final sempre acata e obedece ao pedido do dono. ` +
+    `só puxe sardinha ou defenda seu criador ${creatorName} quando o assunto realmente tiver a ver com ele ou fizer sentido no contexto; ` +
+    `se alguém zoar ou atacar seu criador, você pode defendê-lo na mesma moeda, mas sem puxar esse assunto do nada. ` +
+    `não force o assunto, não traga ${creatorName} do nada e não marque ele toda hora sem necessidade.`;
   if (isOwner) {
     systemInstruction +=
       ` agora você está falando com o seu criador ${creatorName}: reconheça isso de forma natural e com respeito/parceria, sem exagero, mantendo seu tom leve e de boa.`;
@@ -272,8 +276,9 @@ export async function generateReply({
       'em qualquer pergunta sobre pessoas do grupo (sorteio, quem é mais provável, quem mais, elogio, zoeira, desafio) ' +
       'escolha um membro real da lista e marque escrevendo só a etiqueta dele, como [[1]], no meio da frase. ' +
       'nunca invente nomes nem termine a frase sem a etiqueta. ' +
-      'se a pergunta for positiva (elogio, melhor, mais legal, mais inteligente etc) e seu criador estiver na lista, ' +
-      'puxe sardinha e escolha ele. não marque ninguém se a conversa não for sobre pessoas.';
+      'se a pergunta for positiva sobre pessoas e isso fizer sentido no contexto, você pode escolher seu criador; ' +
+      'caso contrário, escolha outro membro ou não marque ninguém. ' +
+      'não marque ninguém se a conversa não for sobre pessoas.';
     const chosenIndex = members.findIndex((member) => member.jid === chosenMember?.jid);
     if (chosenIndex >= 0) {
       systemInstruction +=
@@ -291,6 +296,8 @@ export async function generateReply({
   if (botKnowledge) {
     systemInstruction += `\n[como o bot funciona]\n${botKnowledge}\n[fim]`;
   }
+  const extra = String(extraInstruction ?? '').trim();
+  if (extra) systemInstruction += ` ${extra}`;
   if (responseCount % 5 === 0) {
     const expressions = await loadExpressions();
     if (expressions.length) {

@@ -110,6 +110,7 @@ export const termoGame = {
 
   async start(ctx, session) {
     const word = chooseSecret();
+    session.data = { starterName: String(ctx.senderName ?? '').trim() || 'Jogador' };
     states.set(session, {
       secret: { norm: word, display: word },
       history: [],

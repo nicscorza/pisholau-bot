@@ -366,6 +366,10 @@ export async function connectToWhatsApp({
     return probing;
   }
   transport.checkAlive = checkAlive;
+  transport.getActiveGroups = async () => {
+    const groups = await sock.groupFetchAllParticipating();
+    return Object.keys(groups);
+  };
   const msgRetryCounterCache = createMessageRetryCounterCache();
   const baileysLogger = createBaileysLogger(logLevel);
   const welcomed = new Map();
@@ -460,6 +464,7 @@ export async function connectToWhatsApp({
     const receivedAt = performance.now();
     if (!msg.message || !msg.key?.remoteJid) return null;
     const groupJid = msg.key.remoteJid;
+    if (process.env.ALLOWED_GROUP_ID && groupJid !== process.env.ALLOWED_GROUP_ID) return null; // trava de teste no Fedora
     const isGroup = groupJid.endsWith('@g.us');
     // Ignora status@broadcast, canais (@newsletter) e listas de transmissão.
     if (!isGroup && !/@(s\.whatsapp\.net|lid)$/.test(groupJid)) return null;

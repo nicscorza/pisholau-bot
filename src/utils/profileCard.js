@@ -289,6 +289,19 @@ function wrapText(ctx, text, maxWidth, maxLines) {
   return lines;
 }
 
+function drawStar(ctx, centerX, centerY, outerRadius, innerRadius, points = 5) {
+  ctx.beginPath();
+  for (let index = 0; index < points * 2; index++) {
+    const radius = index % 2 === 0 ? outerRadius : innerRadius;
+    const angle = -Math.PI / 2 + (index * Math.PI) / points;
+    const x = centerX + Math.cos(angle) * radius;
+    const y = centerY + Math.sin(angle) * radius;
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
 function drawCover(ctx, image, x, y, width, height) {
   const scale = Math.max(width / image.width, height / image.height);
   const drawWidth = image.width * scale;
@@ -508,10 +521,15 @@ export async function generateLevelUpCard({
 
   ctx.fillStyle = selectedTheme.primary;
   ctx.fillRect(0, 0, LAYOUT.width, LAYOUT.headerHeight);
+  ctx.save();
+  ctx.fillStyle = selectedTheme.accent;
+  drawStar(ctx, 55, 44, 13, 5.5);
+  ctx.fill();
+  ctx.restore();
   ctx.fillStyle = textColor;
   ctx.textBaseline = 'alphabetic';
   ctx.font = `700 26px ${FONT_FAMILY}`;
-  ctx.fillText('✨ SUBIU DE NÍVEL', 44, 54);
+  ctx.fillText('SUBIU DE NÍVEL', 78, 54);
   fitText(ctx, displayName, 760, 38, 20);
   ctx.fillText(displayName, 44, 102);
 

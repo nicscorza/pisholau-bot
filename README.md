@@ -51,7 +51,8 @@ Diferentes jogadores podem manter partidas individuais simultâneas no mesmo gru
 - `!perfil` — mostra seu nível, XP, moedas e estatísticas por jogo; `!perfil @pessoa` consulta o perfil de alguém. `!profile` também funciona.
 - `!bio <texto|limpar>` — define ou apaga a bio exibida no card de perfil (até 60 caracteres).
 - `!vip` — consulta os benefícios VIP e informa se seu acesso está ativo.
-- `!bgcustom` — para VIPs, define como background do perfil uma imagem enviada junto do comando ou respondida com ele.
+- `!foto` — para VIPs, atualiza a foto de perfil personalizada exibida nos cards do bot com uma imagem enviada junto do comando ou respondida com ele (salva em `data/perfil_vip/`).
+- `!bg` — para VIPs, define como background do perfil uma imagem enviada junto do comando ou respondida com ele.
 - `!loja` — lista backgrounds, temas, itens para jogos e seu saldo.
 - `!comprar <id>` — compra um background, tema ou ficha para jogos.
 - `!equipar <id|default>` — equipa um background comprado ou volta ao padrão.
@@ -64,9 +65,10 @@ Diferentes jogadores podem manter partidas individuais simultâneas no mesmo gru
 - `!pagar @pessoa <valor>` — transfere moedas para uma pessoa mencionada, sem taxa.
 - `!recorde` — mostra os recordes disponíveis.
 - `!recorde [jogo]` — consulta um recorde específico, por exemplo `!recorde gartic`.
-- `!ping` — informa o tempo de processamento, o estado da conexão com o WhatsApp e o tempo de atividade do bot.
+- `!ping` — informa a latência medida do recebimento interno da mensagem até a resposta e o tempo de atividade do bot.
 - `!prefixo` — mostra o prefixo atual do grupo e como alterá-lo; `!prefixo <novo>` altera o prefixo (somente administradores).
 - `!parar` — encerra a partida; em individuais, pode ser usado por quem iniciou ou por um admin; nas cooperativas, somente admins.
+- `!aviso <mensagem>` — exclusivo do dono do bot: envia um anúncio para todos os grupos ativos, com pausa de 2,5 segundos entre cada envio, e informa quantos grupos receberam.
 
 Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`), `milhao` e `xp`; use `geral` no final para consultar todos os grupos. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira, e o ranking de Gartic mostra o grupo com o maior recorde entre grupos.
 
@@ -91,10 +93,11 @@ Advertências e regras ficam no SQLite e são separadas por grupo.
 
 - `!fig`, `!s` e `!sticker` criam uma figurinha a partir de uma imagem ou vídeo anexado ou respondido.
 - `!figsom` cria uma figurinha animada de vídeo com som. O áudio é entregue como Opus mono, 48 kHz e 32 kb/s.
-- O enquadramento padrão é `crop` (ou `cortar`): centraliza e corta para uma figurinha quadrada de 512×512.
-- `inteiro` (ou `pad`) mantém toda a mídia em uma tela 512×512 com fundo transparente de verdade (`rgba`, `0x00000000`).
-- `esticar` (ou `fill`) estica a mídia para preencher 512×512.
-- Exemplos: `!fig inteiro`, `!fig esticar`, `!sticker crop`, `!figsom pad`.
+- O enquadramento padrão é `cortar`: centraliza e corta para uma figurinha quadrada de 512×512.
+- `inteiro` mantém toda a mídia em uma tela 512×512 com fundo transparente de verdade.
+- `esticar` estica a mídia para preencher 512×512.
+- Exemplos: `!fig inteiro`, `!fig esticar`, `!sticker cortar`, `!figsom inteiro`.
+- Se o vídeo/GIF não puder ser convertido, o bot avisa de forma amigável e orienta a usar um formato padrão (MP4, WEBM, MOV ou GIF).
 - Vídeos e animações são limitados automaticamente aos primeiros 10 segundos.
 - A saída usa até 12 perfis adaptativos de FPS/qualidade e escala até caber no limite de 500 KiB.
 - As figurinhas recebem metadados EXIF de pacote e autor com `node-webpmux`.
@@ -102,7 +105,7 @@ Advertências e regras ficam no SQLite e são separadas por grupo.
 
 Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Os jogos concedem apenas moedas: vitória na Forca e em Termo dão `10 moedas`, cada vitória no Show do Milhão dá moedas por dificuldade e cada acerto em Gartic ou Bandeiras dá `1 moeda`. O XP agora vem das mensagens: cada mensagem enviada no grupo rende `1 XP`, com cooldown de `7 segundos` por usuário e sem contar comandos nem mensagens do próprio bot (quando `!xp` está ativo no grupo). A progressão é `100 XP` para concluir o nível 1, `500 XP` no nível 2, `1.000 XP` no nível 3 e depois aumenta `500 XP` por nível. Ao subir de nível, o bot envia um card de level-up com o tema, o background e a foto do perfil (ou o avatar padrão). Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual, e as variantes `geral`/`geral xp` comparam todos os grupos. O ranking de Gartic também destaca o grupo com o maior recorde do jogo.
 
-Os cards de perfil exibem nível, progresso de XP, saldo, vitórias e bio. O tema `padrao` é gratuito; os outros temas custam `100 moedas` cada, incluindo `dark`, `branco`, opções pastéis e opções escuras. Usuários VIP podem equipar qualquer tema sem comprá-lo, além de usar um background personalizado com `!bgcustom`. `!temas`, `!ver <tema>` e `!tema <id>` listam, pré-visualizam e equipam os temas.
+Os cards de perfil exibem nível, progresso de XP, saldo, vitórias e bio. O tema `padrao` é gratuito; os outros temas custam `100 moedas` cada, incluindo `dark`, `branco`, opções pastéis e opções escuras. Usuários VIP podem equipar qualquer tema sem comprá-lo, além de usar uma foto de perfil personalizada com `!foto` e um background personalizado com `!bg`. `!temas`, `!ver <tema>` e `!tema <id>` listam, pré-visualizam e equipam os temas.
 
 O SQLite cria as tabelas necessárias ao iniciar e migra bancos existentes adicionando os campos de moedas, fichas, daily, XP e perfil sem zerar dados. Também migra `group_settings` para incluir as configurações por grupo e, se o banco tiver perfis antigos separados por grupo, junta-os em um perfil por jogador. Para zerar os dados locais, pare o bot e remova `data/pisholau.db` antes de iniciá-lo novamente.
 
@@ -122,7 +125,8 @@ Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. N
 ## Interações automáticas
 
 - No grupo, a IA também responde quando alguém escreve `pisholau` ou `bot` como palavra inteira (sem diferenciar maiúsculas/minúsculas), usando o contexto recente da conversa. Comandos com prefixo e partidas ativas não são interrompidos por esse gatilho.
-- A IA sempre sabe que o criador do Pisholau é o `OWNER_NAME` configurado no `.env`, e reconhece de forma natural quando quem está falando é o dono.
+- A IA sempre sabe que o criador do Pisholau é o `OWNER_NAME` configurado no `.env`, e reconhece de forma natural quando quem está falando é o dono. Ela só puxa sardinha ou defende o dono quando o assunto fizer sentido no contexto, sem forçar o tema nem marcar o dono sem necessidade.
+- Nos jogos individuais (como Show do Milhão e Termo), se outra pessoa tentar responder enquanto a partida é de outro jogador, o bot não processa nem revela a resposta: a própria IA responde de forma bem-humorada mencionando o intruso e o jogador dono da partida, com cooldown de 8 segundos por intruso para evitar flood.
 - `data/frases-diarias.json` contém uma lista de frases; todo dia, no horário fixo de `DAILY_PHRASE_TIME` (fuso `America/Sao_Paulo` por padrão), o bot envia uma frase em cada grupo ativo. As frases são sorteadas por grupo sem repetir até esgotar a lista; então o ciclo daquele grupo recomeça. O estado por grupo fica em `data/frases-diarias-state.json`.
 - `data/auto-respostas.json` contém regras com `gatilhos`, `respostas` e `cooldownMinutos`. As respostas são acionadas por trechos de texto sem diferenciar maiúsculas/minúsculas e não são enviadas durante partidas ativas.
 

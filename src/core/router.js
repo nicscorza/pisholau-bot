@@ -104,6 +104,9 @@ const MAX_RECOVERED_AI_MENTIONS = 5;
 const AI_REPLY_LINE_DELAY_MS = 500;
 export const MESSAGE_XP_COOLDOWN_MS = 7_000;
 export const MESSAGE_XP_AMOUNT = 1;
+export const AVISO_GROUP_DELAY_MS = 2_500;
+export const INTRUDER_REPLY_COOLDOWN_MS = 8_000;
+const MAX_VIP_PHOTO_INPUT_SIZE = 16 * 1024 * 1024;
 const XP_OFF_REMINDER_EVERY = 3;
 const ANSWERED_AI_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 const RANKING_CATEGORIES = [
@@ -165,9 +168,21 @@ export function createRouter({
   autoResponsesPath,
   xpCooldownMs = MESSAGE_XP_COOLDOWN_MS,
   logGroupId = null,
+  getActiveGroups = null,
+  avisoDelayMs = AVISO_GROUP_DELAY_MS,
+  vipPhotosDir = null,
+  intruderCooldownMs = INTRUDER_REPLY_COOLDOWN_MS,
 }) {
   // Os demais arquivos de estado ficam ao lado da fila da IA (data/).
   const dataDir = path.dirname(pendingAiMentionsPath);
+  const vipPhotoDirectory = vipPhotosDir || path.join(dataDir, 'perfil_vip');
+  const announceDelayMs = Number.isFinite(Number(avisoDelayMs))
+    ? Math.max(0, Number(avisoDelayMs))
+    : AVISO_GROUP_DELAY_MS;
+  const intruderCooldownLimitMs = Number.isFinite(Number(intruderCooldownMs))
+    ? Math.max(0, Number(intruderCooldownMs))
+    : INTRUDER_REPLY_COOLDOWN_MS;
+  const intruderCooldown = new Map();
   configureGreetingStore(path.join(dataDir, 'help-greeted.json'));
   const feedbacks = createFeedbackStore(path.join(dataDir, 'feedbacks.json'));
   const answeredStore = createJsonStore(path.join(dataDir, 'ai-answered.json'), []);
@@ -273,6 +288,38 @@ export function createRouter({
   };
   const resolveCanonicalId = (id) =>
     (typeof db.resolveUserId === 'function' ? db.resolveUserId(id) : id) ?? id;
+  const vipPhotoPath = (userId) =>
+    path.join(vipPhotoDirectory, `custom-${String(userId).replace(/[^a-zA-Z0-9_-]/g, '_')}.png`);
+  async function loadVipPhoto(userId, ctx = null) {
+    if (!userId) return null;
+    const ids = [userId, resolveCanonicalId(userId)];
+    if (ctx && resolveCanonicalId(userId) === resolveCanonicalId(ctx.senderJid)) {
+      ids.push(ctx.senderJid, ...(ctx.senderAltJids ?? []));
+    }
+    const candidates = [...new Set(ids.filter((id) => typeof id === 'string' && id.trim()))];
+    if (!candidates.some((id) => hasVipAccess(db, id))) return null;
+    for (const candidate of candidates) {
+      try {
+        return await readFile(vipPhotoPath(candidate));
+      } catch (error) {
+        if (error.code !== 'ENOENT') {
+          log.warn(`foto VIP indisponível para ${candidate}: ${errMsg(error)}`);
+        }
+      }
+    }
+    return null;
+  }
+  async function resolveProfileAvatar(ctx, userId, context = 'perfil') {
+    const customPhoto = await loadVipPhoto(userId, ctx);
+    if (customPhoto) return customPhoto;
+    try {
+      const pictureUrl = await ctx.transport.getProfilePictureUrl?.(userId);
+      if (pictureUrl) return pictureUrl;
+    } catch (error) {
+      log.warn(`[${ctx.groupJid}] foto de perfil indisponível${context ? ` (${context})` : ''}; usando avatar padrão (${errMsg(error)}).`);
+    }
+    return DEFAULT_AVATAR;
+  }
   const displayNameFor = (ctx, userId) => {
     let savedName = null;
     try {
@@ -286,6 +333,26 @@ export function createRouter({
       || jidToNumber(userId)
       || 'Jogador';
   };
+  const savedNameFor = (ctx, userId) => {
+    try {
+      const name = String(db.getProfile(ctx.groupJid, userId)?.user_name ?? '').trim();
+      if (name) return name;
+    } catch {
+      /* perfil indisponível: usa fallback abaixo */
+    }
+    return '';
+  };
+  const otherPlayerName = (ctx, userId) => {
+    if (resolveCanonicalId(userId) === resolveCanonicalId(ctx.senderJid)) {
+      return ctx.senderName?.trim() || displayNameFor(ctx, userId);
+    }
+    return savedNameFor(ctx, userId) || jidToNumber(userId) || 'Jogador';
+  };
+  const vipPhotoIdsFor = (ctx) => [...new Set([
+    ctx.senderJid,
+    ...(ctx.senderAltJids ?? []),
+    resolveCanonicalId(ctx.senderJid),
+  ].filter((id) => typeof id === 'string' && id.trim()))];
 
   /** Busca nome do grupo e membros (metadados + atividade recente) para contextualizar a IA. */
   async function resolveGroupContext(ctx) {
@@ -434,7 +501,7 @@ export function createRouter({
     const now = Date.now();
     const settings = ctx.groupSettings ?? db.getGroupSettings(ctx.groupJid);
     const enabled = Boolean(settings?.xp_enabled ?? 1);
-    const cooldownKey = `${ctx.groupJid}|${ctx.senderJid}`;
+    const cooldownKey = `${ctx.groupJid}|${resolveCanonicalId(ctx.senderJid)}`;
     const lastAt = messageXpCooldown.get(cooldownKey);
     const canEarn = enabled
       && (lastAt === undefined || now - lastAt >= messageXpCooldownMs);
@@ -470,13 +537,7 @@ export function createRouter({
     const profile = db.getProfile(ctx.groupJid, result.userId);
     const level = getXpProgress(profile.xp);
     const name = displayNameFor(ctx, result.userId);
-    let avatarBufferOrUrl = DEFAULT_AVATAR;
-    try {
-      const pictureUrl = await ctx.transport.getProfilePictureUrl?.(result.userId);
-      if (pictureUrl) avatarBufferOrUrl = pictureUrl;
-    } catch (error) {
-      log.warn(`[${ctx.groupJid}] foto indisponível no level up; usando avatar padrão (${errMsg(error)}).`);
-    }
+    const avatarBufferOrUrl = await resolveProfileAvatar(ctx, result.userId, 'level up');
     let caption = `🎉 @${jidToNumber(result.userId)} subiu para o *nível ${level.level}*!`;
     const levelUps = (levelUpCounts.get(ctx.groupJid) ?? 0) + 1;
     levelUpCounts.set(ctx.groupJid, levelUps);
@@ -1092,6 +1153,7 @@ export function createRouter({
           `• ${p}darvip @pessoa — concede VIP\n` +
           `• ${p}remvip @pessoa — remove VIP\n` +
           `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
+          `• ${p}aviso <texto> — envia um anúncio para todos os grupos ativos\n` +
           `• ${p}responder <texto> — responde um bug/sugestão (no grupo de logs)`
         : '';
       return (
@@ -1108,9 +1170,10 @@ export function createRouter({
           `• ${p}dica — pede uma dica · ${p}pular — pula a rodada\n` +
           `• ${p}parar — encerra a partida · ${p}jogos — lista detalhada\n\n` +
           `*🖼️ Figurinhas*\n` +
-          `• ${p}fig [modo] (${p}s/${p}sticker) — cria figurinha (\`crop\` padrão)\n` +
+          `• ${p}fig [modo] (${p}s/${p}sticker) — cria figurinha (padrão: cortar em quadrado)\n` +
           `• ${p}figsom [modo] — figurinha de vídeo com som (até 10s)\n` +
-          `• [modo]: \`inteiro\`, \`esticar\` ou \`crop\`\n` +
+          `• [modo]: \`cortar\` (padrão, corta o centro), \`inteiro\` (mantém tudo) ou \`esticar\` (preenche o quadrado)\n` +
+          `• Formatos aceitos: imagens PNG, JPG ou WEBP; vídeos/GIF em MP4, WEBM ou MOV\n` +
           `• ${p}renomear / ${p}rename — muda \`Pacote | Autor\` da figurinha\n\n` +
           `*💰 Economia & Loja*\n` +
           `• ${p}daily / ${p}diario — resgata moedas diárias\n` +
@@ -1131,7 +1194,8 @@ export function createRouter({
           `• ${p}ranking xp [geral] — ranking de XP por mensagens\n` +
           `• ${p}recorde [jogo] — recordes de Gartic e Bandeira\n` +
           `• ${p}vip — vê benefícios VIP\n` +
-          `• ${p}bgcustom — define background personalizado (VIP)\n\n` +
+          `• ${p}foto — atualiza sua foto de perfil personalizada (VIP)\n` +
+          `• ${p}bg — define background personalizado (VIP)\n\n` +
           `*🛡️ Moderação / Admin*\n` +
           `• ${p}advertir @pessoa [motivo] — adiciona advertência; 3/3 remove se o bot for admin\n` +
           `• ${p}limparadv / ${p}removeradv @pessoa — zera advertências\n` +
@@ -1325,13 +1389,7 @@ export function createRouter({
         details.push('', '🎮 Ainda não há partidas registradas. Que tal começar a jogar?');
       }
       const message = formatMention(userId, details.join('\n'), '👤 Perfil');
-      let avatarBufferOrUrl = DEFAULT_AVATAR;
-      try {
-        const pictureUrl = await ctx.transport.getProfilePictureUrl?.(userId);
-        if (pictureUrl) avatarBufferOrUrl = pictureUrl;
-      } catch (error) {
-        log.warn(`[${ctx.groupJid}] foto de perfil indisponível; usando avatar padrão (${errMsg(error)}).`);
-      }
+      const avatarBufferOrUrl = await resolveProfileAvatar(ctx, userId, 'perfil');
       try {
         const card = await generateProfileCard({
           name,
@@ -1389,11 +1447,66 @@ export function createRouter({
       await say(
         ctx,
         `💎 *VIP do Pisholau*\n` +
-          `Benefícios atuais: resgatar grátis qualquer tema da loja e usar um background personalizado no perfil com *${ctx.prefix}bgcustom*.\n\n` +
+          `Benefícios atuais: resgatar grátis qualquer tema da loja, atualizar sua foto de perfil com *${ctx.prefix}foto* e usar um background personalizado com *${ctx.prefix}bg*.\n\n` +
           `Seu VIP: *${active ? 'ativo ✅' : 'inativo 🔒'}*`,
       );
     },
-    async bgcustom(ctx) {
+    async foto(ctx) {
+      if (!isVip(ctx, db)) {
+        await say(ctx, '🔒 Este comando é exclusivo para usuários VIP.');
+        return;
+      }
+      if (typeof ctx.transport.downloadImage !== 'function') {
+        await say(ctx, '⚠️ O download de imagens não está disponível neste transporte.');
+        return;
+      }
+      let imageBuffer;
+      try {
+        imageBuffer = await ctx.transport.downloadImage(ctx.msg);
+      } catch (error) {
+        log.error(`[${ctx.groupJid}] falha ao baixar foto VIP: ${errMsg(error)}`);
+        await say(ctx, '⚠️ Não consegui baixar essa imagem. Tente enviá-la novamente ou responda à imagem com o comando.');
+        return;
+      }
+      if (!imageBuffer) {
+        await say(ctx, `📸 Envie uma imagem com *${ctx.prefix}foto* ou responda a uma imagem com esse comando.`);
+        return;
+      }
+      const rawPhoto = Buffer.isBuffer(imageBuffer)
+        ? imageBuffer
+        : imageBuffer instanceof Uint8Array ? Buffer.from(imageBuffer) : null;
+      if (!rawPhoto?.length) {
+        await say(ctx, '⚠️ Não consegui ler essa imagem. Envie uma imagem válida e tente novamente.');
+        return;
+      }
+      if (rawPhoto.length > MAX_VIP_PHOTO_INPUT_SIZE) {
+        await say(ctx, '⚠️ Essa imagem é grande demais. Envie uma imagem de até 16 MB.');
+        return;
+      }
+      try {
+        const image = await loadImage(rawPhoto);
+        if (!Number.isFinite(image.width) || !Number.isFinite(image.height)
+          || image.width <= 0 || image.height <= 0) {
+          throw new Error('dimensões inválidas da imagem');
+        }
+        const maxSide = 512;
+        const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+        const width = Math.max(1, Math.round(image.width * scale));
+        const height = Math.max(1, Math.round(image.height * scale));
+        const canvas = createCanvas(width, height);
+        canvas.getContext('2d').drawImage(image, 0, 0, width, height);
+        const png = canvas.toBuffer('image/png');
+        await mkdir(vipPhotoDirectory, { recursive: true });
+        for (const userId of vipPhotoIdsFor(ctx)) {
+          await writeFile(vipPhotoPath(userId), png);
+        }
+        await say(ctx, '✅ Sua foto de perfil personalizada foi salva e já aparece nos cards do bot.');
+      } catch (error) {
+        log.error(`[${ctx.groupJid}] falha ao salvar foto VIP: ${errMsg(error)}`);
+        await say(ctx, '⚠️ Não consegui processar essa imagem. Envie uma imagem válida e tente novamente.');
+      }
+    },
+    async bg(ctx) {
       if (!isVip(ctx, db)) {
         await say(ctx, '🔒 Este comando é exclusivo para usuários VIP.');
         return;
@@ -1412,7 +1525,7 @@ export function createRouter({
         return;
       }
       if (!imageBuffer) {
-        await say(ctx, `🖼️ Envie uma imagem com *${ctx.prefix}bgcustom* ou responda a uma imagem com esse comando.`);
+        await say(ctx, `🖼️ Envie uma imagem com *${ctx.prefix}bg* ou responda a uma imagem com esse comando.`);
         return;
       }
 
@@ -1633,13 +1746,7 @@ export function createRouter({
 
       const profile = db.getProfile(ctx.groupJid, ctx.senderJid);
       const level = getXpProgress(profile.xp);
-      let avatarBufferOrUrl = DEFAULT_AVATAR;
-      try {
-        const pictureUrl = await ctx.transport.getProfilePictureUrl?.(ctx.senderJid);
-        if (pictureUrl) avatarBufferOrUrl = pictureUrl;
-      } catch (error) {
-        log.warn(`[${ctx.groupJid}] foto de perfil indisponível para prévia; usando avatar padrão (${errMsg(error)}).`);
-      }
+      const avatarBufferOrUrl = await resolveProfileAvatar(ctx, ctx.senderJid, 'prévia');
       const card = await generateProfileCard({
         name: profile.user_name || ctx.senderName || jidToNumber(ctx.senderJid),
         avatarBufferOrUrl,
@@ -2076,19 +2183,88 @@ export function createRouter({
       feedbacks.markReplied(quotedId);
       return say(ctx, `✅ Resposta enviada no privado de ${feedback.name}.`);
     },
+    async aviso(ctx, args = [], rawText) {
+      if (!isOwner(ctx)) {
+        await say(ctx, '🔒 Apenas o dono do bot pode enviar avisos.');
+        return;
+      }
+      const message = String(rawText ?? args.join(' ')).trim();
+      if (!message) {
+        await say(ctx, `📢 Use: *${ctx.prefix}aviso <mensagem>*`);
+        return;
+      }
+      const provider = typeof getActiveGroups === 'function'
+        ? getActiveGroups
+        : typeof ctx.transport?.getActiveGroups === 'function'
+          ? ctx.transport.getActiveGroups.bind(ctx.transport)
+          : typeof ctx.getActiveGroups === 'function'
+            ? ctx.getActiveGroups
+            : null;
+      if (!provider) {
+        await say(ctx, '⚠️ Não consegui consultar os grupos ativos neste momento.');
+        return;
+      }
+      let activeGroups;
+      try {
+        activeGroups = await provider();
+      } catch (error) {
+        log.error(`falha ao listar grupos ativos para aviso: ${errMsg(error)}`);
+        await say(ctx, '⚠️ Não consegui consultar os grupos ativos neste momento.');
+        return;
+      }
+      const groups = [...new Set(
+        (Array.isArray(activeGroups) ? activeGroups : [])
+          .filter((jid) => typeof jid === 'string' && jid.trim())
+          .map((jid) => jid.trim()),
+      )];
+      if (!groups.length) {
+        await say(ctx, '⚠️ Nenhum grupo ativo encontrado para enviar o aviso.');
+        return;
+      }
+      const announcement = `📢 *AVISO*\n\n${message}`;
+      let sentCount = 0;
+      let failedCount = 0;
+      for (const [index, groupJid] of groups.entries()) {
+        if (index > 0 && announceDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, announceDelayMs));
+        }
+        try {
+          const sent = await ctx.transport.sendText(groupJid, announcement);
+          if (sent === false) failedCount++;
+          else sentCount++;
+        } catch (error) {
+          failedCount++;
+          log.error(`falha ao enviar aviso para ${groupJid}: ${errMsg(error)}`);
+        }
+      }
+      const groupLabel = sentCount === 1 ? 'grupo' : 'grupos';
+      const failureNote = failedCount
+        ? ` (${failedCount} ${failedCount === 1 ? 'grupo não recebeu' : 'grupos não receberam'})`
+        : '';
+      await say(ctx, `✅ Aviso enviado para ${sentCount} ${groupLabel}.${failureNote}`);
+    },
     async ajuda(ctx) {
       await say(ctx, helpText(ctx.prefix, isOwner(ctx)));
     },
     async ping(ctx) {
-      const startedAt = performance.now();
+      const localStartedAt = performance.now();
       const messageKey = await ctx.transport.sendTextAndGetKey(ctx.groupJid, '🏓 Calculando ping...');
       if (!messageKey) return;
 
-      const latency = (performance.now() - startedAt).toFixed(1);
+      const sentAt = performance.now();
+      const receivedAt = Number(ctx.receivedAt);
+      const MAX_PLAUSIBLE_PING_MS = 60_000;
+      let latency = Number.isFinite(receivedAt) ? sentAt - receivedAt : Number.NaN;
+      if (!Number.isFinite(latency) || latency < 0 || latency > MAX_PLAUSIBLE_PING_MS) {
+        // receivedAt só vale se vier do relógio monotônico interno; nunca mistura timestamp do WhatsApp.
+        latency = sentAt - localStartedAt;
+      }
+      if (!Number.isFinite(latency) || latency < 0) latency = 0;
+      latency = Math.min(latency, MAX_PLAUSIBLE_PING_MS);
       await ctx.transport.editText(
         ctx.groupJid,
         messageKey,
-        `🏓 Pong! • Latência: *${latency} ms* • Online há *${formatUptime(process.uptime())}*`,
+        `🏓 Pong! • Latência: *${latency.toFixed(1)} ms* • Online há *${formatUptime(process.uptime())}*`,
       );
     },
     async id(ctx) {
@@ -2108,6 +2284,7 @@ export function createRouter({
   globalCommands.marcar = globalCommands.todos;
   globalCommands.s = globalCommands.fig;
   globalCommands.sticker = globalCommands.fig;
+  globalCommands.bgcustom = globalCommands.bg;
   globalCommands.rename = globalCommands.renomear;
   globalCommands['sugestão'] = globalCommands.sugestao;
 
@@ -2161,7 +2338,7 @@ export function createRouter({
     if (rateLimited(ctx)) return;
 
     if (global) {
-      const rawArgs = ['bio', 'setregras', 'bug', 'sugestao', 'sugestão', 'responder'].includes(cmd)
+      const rawArgs = ['bio', 'setregras', 'bug', 'sugestao', 'sugestão', 'responder', 'aviso'].includes(cmd)
         ? commandText.slice(raw.length).trim()
         : undefined;
       return global(ctx, args, rawArgs);
@@ -2246,6 +2423,132 @@ export function createRouter({
     await inGame.onCommand(ctx, cmd, active, args);
   }
 
+  function findSoloSessionForOther(groupJid, senderJid) {
+    const senderKey = resolveCanonicalId(senderJid);
+    const sessions = typeof gameManager.sessions === 'function'
+      ? gameManager.sessions()
+      : [];
+    const active = sessions.filter((session) =>
+      session && !session.ended && session.groupJid === groupJid);
+    if (active.some((session) => session.mode === 'coop')) return null;
+    const soloForOther = active
+      .filter((session) => session.mode === 'solo'
+        && session.ownerId
+        && resolveCanonicalId(session.ownerId) !== senderKey)
+      .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    if (soloForOther.length) return soloForOther[0];
+    if (typeof gameManager.sessions !== 'function') {
+      const fallback = gameManager.get(groupJid);
+      if (fallback?.mode === 'solo'
+        && fallback.ownerId
+        && resolveCanonicalId(fallback.ownerId) !== senderKey) return fallback;
+    }
+    return null;
+  }
+
+  function isGameAnswerAttempt(text, session) {
+    const raw = String(text ?? '').trim();
+    if (!raw || raw.length > 120) return false;
+    const question = session?.data?.question;
+    const hasOptions = Array.isArray(question?.options);
+    if (session?.type === 'milhao' || hasOptions) {
+      const upper = raw.toUpperCase();
+      if (/^[A-D]$/.test(upper) || /^[1-4]$/.test(raw)) return true;
+      if (hasOptions) {
+        const normalized = raw
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '');
+        if (normalized && question.options.some((option) => {
+          const candidate = String(option ?? '').trim();
+          if (!candidate) return false;
+          if (candidate.toLowerCase() === raw.toLowerCase()) return true;
+          return candidate
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '') === normalized;
+        })) return true;
+      }
+    }
+    if (session?.type === 'termo' && /^[\p{L}]{5}$/u.test(raw)) return true;
+    return false;
+  }
+
+  async function handleIntruderAttempt(ctx, session) {
+    const cooldownKey = `${ctx.groupJid}|${resolveCanonicalId(ctx.senderJid)}`;
+    const now = Date.now();
+    const previous = intruderCooldown.get(cooldownKey) ?? 0;
+    if (now - previous < intruderCooldownLimitMs) return;
+    intruderCooldown.set(cooldownKey, now);
+    if (intruderCooldown.size > 5_000) {
+      for (const [key, timestamp] of intruderCooldown) {
+        if (now - timestamp > intruderCooldownLimitMs * 6) intruderCooldown.delete(key);
+      }
+    }
+
+    const playerJid = session.ownerId;
+    if (!playerJid) return;
+    const playerName = String(session.data?.starterName ?? '').trim()
+      || otherPlayerName(ctx, playerJid);
+    const intruderName = String(ctx.senderName ?? '').trim()
+      || displayNameFor(ctx, ctx.senderJid);
+    const gameName = byType.get(session.type)?.name ?? session.type;
+    const tagIntruder = `@${jidToNumber(ctx.senderJid)}`;
+    const tagPlayer = `@${jidToNumber(playerJid)}`;
+    const groupMembers = [
+      { name: intruderName, jid: ctx.senderJid, isOwner: isOwnerId(ctx.senderJid) },
+      { name: playerName, jid: playerJid, isOwner: isOwnerId(playerJid) },
+    ];
+    // A IA ordena membros por prioridade (dono primeiro); as etiquetas precisam seguir essa ordem.
+    const orderedMembers = [...groupMembers].sort(
+      (a, b) => Number(Boolean(b.isOwner)) - Number(Boolean(a.isOwner)),
+    );
+    const intruderTagIndex = orderedMembers.findIndex((member) => member.jid === ctx.senderJid) + 1;
+    const playerTagIndex = orderedMembers.findIndex((member) => member.jid === playerJid) + 1;
+    const history = getRecentChatMessages(ctx.groupJid);
+    const lastHistory = history.at(-1);
+    if (lastHistory && lastHistory.text === String(ctx.text ?? '').trim()) history.pop();
+
+    let reply = null;
+    try {
+      reply = await generateReply({
+        text: ctx.text,
+        userId: ctx.senderJid,
+        chatId: ctx.groupJid,
+        sender: intruderName,
+        prefix: ctx.prefix,
+        botKnowledge: botKnowledge(ctx.prefix),
+        history,
+        skipCooldown: true,
+        isOwner: isOwner(ctx),
+        ownerName: currentOwnerName(),
+        groupName: ctx.groupName ?? null,
+        groupMembers,
+        extraInstruction:
+          `esta mensagem é de ${intruderName} tentando responder à partida individual de ${gameName}, ` +
+          `que está aberta para ${playerName}. não processe a resposta, não diga se está certa ou errada e não revele a resposta. ` +
+          `responda como o pisholau de sempre, de forma ignorante e bem-humorada com ${intruderName}, ` +
+          `e deixe claro que quem está jogando é ${playerName}. ` +
+          `marque os dois usando as etiquetas [[${intruderTagIndex}]] para ${intruderName} ` +
+          `e [[${playerTagIndex}]] para ${playerName}.`,
+      });
+    } catch (error) {
+      log.error(`[${ctx.groupJid}] falha ao gerar bronca de intruso: ${errMsg(error)}`);
+    }
+
+    let answer = String(reply ?? '').trim()
+      || `${tagIntruder} calma la, quem ta jogando é ${playerName} (${tagPlayer}), deixa a partida de ${gameName} em paz`;
+    if (!new RegExp(`${tagIntruder}(?!\\d)`).test(answer)) answer = `${tagIntruder} ${answer}`;
+    if (!new RegExp(`${tagPlayer}(?!\\d)`).test(answer)) answer = `${answer} ${tagPlayer}`;
+    try {
+      await sendAiReply(ctx, answer, { memberMentions: [ctx.senderJid, playerJid] });
+    } catch (error) {
+      log.error(`[${ctx.groupJid}] falha ao responder intruso do jogo: ${errMsg(error)}`);
+    }
+  }
+
   /** Ponto de entrada: chamado para cada mensagem de texto recebida. */
   async function handle(rawCtx) {
     const startedAt = rawCtx.receivedAt ?? performance.now();
@@ -2316,6 +2619,14 @@ export function createRouter({
       const session = gameManager.get(ctx.groupJid, ctx.senderJid);
       if (session && (session.mode !== 'solo' || session.ownerId === ctx.senderJid)) {
         await byType.get(session.type)?.onMessage?.(ctx, session);
+      }
+
+      if (ctx.isGroup && !ctx.fromMe && !session) {
+        const soloForOther = findSoloSessionForOther(ctx.groupJid, ctx.senderJid);
+        if (soloForOther && isGameAnswerAttempt(text, soloForOther)) {
+          await handleIntruderAttempt(ctx, soloForOther);
+          return;
+        }
       }
 
       if (ctx.isGroup && !ctx.fromMe && !gameWasActive) {

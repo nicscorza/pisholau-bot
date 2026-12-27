@@ -1,0 +1,500 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { createDatabase } from '../src/db/database.js';
+import { GameManager } from '../src/core/gameManager.js';
+import {
+  AVISO_GROUP_DELAY_MS,
+  INTRUDER_REPLY_COOLDOWN_MS,
+  createRouter,
+} from '../src/core/router.js';
+import { generateReply } from '../src/services/ai.js';
+
+const OWNER = '5511999990000@s.whatsapp.net';
+const SENDER = '5511999990001@s.whatsapp.net';
+const GROUP = 'ajustes@g.us';
+const originalEnv = {
+  OWNER_JID: process.env.OWNER_JID,
+  OWNER_NAME: process.env.OWNER_NAME,
+  GROQ_API_KEY: process.env.GROQ_API_KEY,
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  GROQ_MODEL: process.env.GROQ_MODEL,
+  GROQ_FALLBACK_MODEL: process.env.GROQ_FALLBACK_MODEL,
+};
+const originalFetch = globalThis.fetch;
+
+test.after(() => {
+  globalThis.fetch = originalFetch;
+  for (const [key, value] of Object.entries(originalEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+async function createHarness({
+  games = [],
+  routerOptions = {},
+  transport: transportOverrides = {},
+} = {}) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pisholau-ajustes-'));
+  process.env.OWNER_JID = OWNER;
+  process.env.OWNER_NAME = 'Nícolas';
+  const db = createDatabase(':memory:');
+  const gameManager = new GameManager();
+  const sent = [];
+  const transport = {
+    async sendText(jid, text, mentions = [], quoted = null) {
+      sent.push({ type: 'text', jid, text, mentions, quoted });
+      return true;
+    },
+    async sendImage(jid, image, caption, mentions = []) {
+      sent.push({ type: 'image', jid, image, caption, mentions });
+      return true;
+    },
+    async getProfilePictureUrl() {
+      return null;
+    },
+    async getGroupMetadata() {
+      return { subject: 'Grupo Teste', participants: [] };
+    },
+    isConnected: () => true,
+    ...transportOverrides,
+  };
+  const router = createRouter({
+    games,
+    gameManager,
+    db,
+    cooldownMs: 0,
+    pendingAiMentionsPath: path.join(dir, 'pending.json'),
+    autoResponsesPath: path.join(dir, 'auto.json'),
+    vipPhotosDir: path.join(dir, 'perfil_vip'),
+    ...routerOptions,
+  });
+  const handle = (text, overrides = {}) => router.handle({
+    transport,
+    groupJid: GROUP,
+    senderJid: SENDER,
+    senderName: 'Ana',
+    text,
+    key: { id: `ajustes-${Math.random()}` },
+    msg: { message: { conversation: text } },
+    isGroup: true,
+    ...overrides,
+  });
+  return {
+    dir,
+    db,
+    gameManager,
+    sent,
+    transport,
+    router,
+    handle,
+    async cleanup() {
+      gameManager.endAll();
+      db.close();
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+function setGroqFetch(onRequest, content = 'resposta da ia') {
+  process.env.GROQ_API_KEY = 'test-key';
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GROQ_MODEL;
+  delete process.env.GROQ_FALLBACK_MODEL;
+  globalThis.fetch = async (_url, options) => {
+    onRequest?.(JSON.parse(options.body));
+    return {
+      ok: true,
+      async json() {
+        return { choices: [{ message: { content } }] };
+      },
+    };
+  };
+}
+
+test('!ping usa somente o receivedAt monotônico e nunca mostra latência negativa ou bizarra', async () => {
+  const t = await createHarness();
+  const notifications = [];
+  const pingTransport = {
+    async sendTextAndGetKey() {
+      return { id: 'ping-1', fromMe: true };
+    },
+    async editText(_jid, _key, text) {
+      notifications.push(text);
+      return true;
+    },
+  };
+
+  try {
+    const receivedAt = performance.now() - 120;
+    await t.handle('!ping', { transport: pingTransport, receivedAt });
+    const firstLatency = Number(notifications[0].match(/Latência: \*(\d+\.\d) ms\*/)[1]);
+    assert.ok(firstLatency >= 100 && firstLatency < 2_000);
+    assert.doesNotMatch(notifications[0], /WhatsApp|Processamento|NaN|undefined/);
+
+    // Um timestamp externo (Date.now) não pode ser misturado com performance.now().
+    await t.handle('!ping', { transport: pingTransport, receivedAt: Date.now() - 5_000 });
+    const externalLatency = Number(notifications[1].match(/Latência: \*(\d+\.\d) ms\*/)[1]);
+    assert.ok(externalLatency >= 0 && externalLatency < 2_000);
+
+    // receivedAt no futuro também não pode gerar latência negativa.
+    await t.handle('!ping', { transport: pingTransport, receivedAt: performance.now() + 60_000 });
+    const futureLatency = Number(notifications[2].match(/Latência: \*(\d+\.\d) ms\*/)[1]);
+    assert.ok(futureLatency >= 0 && futureLatency < 2_000);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('figurinhas usam termos em português e mostram erro amigável para vídeo inválido', async () => {
+  const t = await createHarness();
+  const sent = [];
+  const transport = {
+    async sendText(_jid, text) {
+      sent.push(text);
+      return true;
+    },
+    async downloadMedia() {
+      return [Buffer.from('isto não é um vídeo')];
+    },
+  };
+  try {
+    await t.handle('!figsom', { transport, senderJid: '5511999990011@s.whatsapp.net' });
+    assert.match(sent.at(-1), /Envie um vídeo/);
+    assert.doesNotMatch(sent.at(-1), /Envie uma vídeo/);
+
+    await t.handle('!fig', { transport, senderJid: '5511999990012@s.whatsapp.net' });
+    assert.match(sent.at(-1), /Envie uma imagem ou vídeo/);
+    assert.match(sent.at(-1), /cortar/);
+    assert.match(sent.at(-1), /inteiro/);
+    assert.match(sent.at(-1), /esticar/);
+    assert.doesNotMatch(sent.at(-1), /\b(crop|circle|stroke|fill|pad)\b/);
+
+    await t.handle('!fig', {
+      transport,
+      senderJid: '5511999990013@s.whatsapp.net',
+      msg: { message: { videoMessage: { mimetype: 'video/x-formato-estranho' } } },
+    });
+    assert.match(sent.at(-1), /Ops! Esse vídeo não pôde ser convertido/);
+    assert.match(sent.at(-1), /formato padrão/);
+
+    await t.handle('!fig', {
+      transport,
+      senderJid: '5511999990014@s.whatsapp.net',
+      msg: { message: { videoMessage: { mimetype: 'video/mp4' } } },
+    });
+    assert.match(sent.at(-1), /Ops! Esse vídeo não pôde ser convertido/);
+    assert.match(sent.at(-1), /formato padrão/);
+
+    await t.handle('!ajuda');
+    assert.match(t.sent.at(-1).text, /cortar.*inteiro.*esticar/s);
+    assert.doesNotMatch(t.sent.at(-1).text, /\bcrop\b|\bcircle\b|\bstroke\b/);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('!aviso é exclusivo do dono, envia aos grupos ativos com relatório e respeita o atraso padrão', async () => {
+  assert.equal(AVISO_GROUP_DELAY_MS, 2_500);
+  let providerCalls = 0;
+  const t = await createHarness({
+    routerOptions: {
+      avisoDelayMs: 0,
+      getActiveGroups: async () => {
+        providerCalls++;
+        return ['grupo-a@g.us', 'grupo-b@g.us', 'grupo-a@g.us', ' grupo-c@g.us '];
+      },
+    },
+  });
+  try {
+    await t.handle('!aviso mensagem importante');
+    assert.match(t.sent.at(-1).text, /Apenas o dono do bot pode enviar avisos/);
+    assert.equal(t.sent.length, 1);
+    assert.equal(providerCalls, 0);
+
+    await t.handle('!aviso mensagem importante', { senderJid: OWNER });
+    const announcements = t.sent.filter((item) => item.text.includes('*AVISO*'));
+    assert.deepEqual(
+      announcements.map((item) => item.jid),
+      ['grupo-a@g.us', 'grupo-b@g.us', 'grupo-c@g.us'],
+    );
+    for (const item of announcements) {
+      assert.equal(item.text, '📢 *AVISO*\n\nmensagem importante');
+    }
+    assert.match(t.sent.at(-1).text, /Aviso enviado para 3 grupos/);
+    assert.equal(providerCalls, 1);
+
+    const failing = await createHarness({
+      routerOptions: {
+        avisoDelayMs: 0,
+        getActiveGroups: async () => ['ok@g.us', 'falha@g.us'],
+      },
+    });
+    const deliver = failing.transport.sendText;
+    failing.transport.sendText = async (jid, text, mentions = [], quoted = null) => {
+      if (jid === 'falha@g.us') {
+        failing.sent.push({ type: 'text', jid, text, mentions, quoted });
+        return false;
+      }
+      return deliver(jid, text, mentions, quoted);
+    };
+    try {
+      await failing.handle('!aviso teste', { senderJid: OWNER });
+      assert.match(failing.sent.at(-1).text, /Aviso enviado para 1 grupo/);
+      assert.match(failing.sent.at(-1).text, /1 grupo não recebeu/);
+    } finally {
+      await failing.cleanup();
+    }
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('!foto salva PNG do VIP por ID canônico e tem prioridade sobre a foto do WhatsApp nos cards', async () => {
+  const t = await createHarness();
+  const lid = '256740427841637@lid';
+  const pn = '5521888888888@s.whatsapp.net';
+  const canvas = createCanvas(64, 32);
+  canvas.getContext('2d').fillStyle = '#ff3300';
+  canvas.getContext('2d').fillRect(0, 0, 64, 32);
+  const png = canvas.toBuffer('image/png');
+  let downloadCalls = 0;
+  let pictureCalls = 0;
+  const photoTransport = {
+    async sendText(jid, text, mentions = []) {
+      t.sent.push({ type: 'text', jid, text, mentions });
+      return true;
+    },
+    async sendImage(jid, image, caption, mentions = []) {
+      t.sent.push({ type: 'image', jid, image, caption, mentions });
+      return true;
+    },
+    async downloadImage(message) {
+      downloadCalls++;
+      assert.ok(message?.message?.imageMessage, 'deveria receber a mensagem com a imagem');
+      return png;
+    },
+    async getProfilePictureUrl() {
+      pictureCalls++;
+      return null;
+    },
+    async getGroupMetadata() {
+      return { subject: 'Grupo Teste', participants: [] };
+    },
+    isConnected: () => true,
+  };
+  try {
+    await t.handle('!foto', { transport: photoTransport, senderJid: pn });
+    assert.match(t.sent.at(-1).text, /exclusivo para usuários VIP/);
+
+    t.db.linkIdentity([lid, pn]);
+    t.db.addVip(pn);
+    await t.handle('!foto', {
+      transport: photoTransport,
+      senderJid: lid,
+      senderAltJids: [pn],
+      senderName: 'Bia',
+      msg: { message: { imageMessage: { caption: '!foto' } } },
+    });
+    assert.equal(downloadCalls, 1);
+    assert.match(t.sent.at(-1).text, /foto de perfil personalizada foi salva/);
+
+    for (const id of [lid, pn]) {
+      const file = path.join(t.dir, 'perfil_vip', `custom-${id.replace(/[^a-zA-Z0-9_-]/g, '_')}.png`);
+      const info = await stat(file);
+      assert.ok(info.size > 0);
+      const bytes = await readFile(file);
+      assert.deepEqual([...bytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+      const decoded = await loadImage(bytes);
+      assert.equal(decoded.width, 64);
+      assert.equal(decoded.height, 32);
+    }
+
+    await t.handle('!perfil', { transport: photoTransport, senderJid: pn, senderName: 'Bia' });
+    assert.equal(pictureCalls, 0, 'a foto VIP deve ter prioridade sobre a foto do WhatsApp');
+    const card = t.sent.at(-1);
+    assert.equal(card.type, 'image');
+    assert.deepEqual([...card.image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+
+    await t.handle('!foto', {
+      transport: {
+        ...photoTransport,
+        async downloadImage() {
+          return Buffer.from('imagem quebrada');
+        },
+      },
+      senderJid: pn,
+      senderName: 'Bia',
+      msg: { message: { imageMessage: { caption: '!foto' } } },
+    });
+    assert.match(t.sent.at(-1).text, /Não consegui processar essa imagem/);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('prompt da IA puxa sardinha do dono só no contexto e aceita instrução extra', async () => {
+  const prompts = [];
+  setGroqFetch((body) => prompts.push(body.messages[0].content), 'beleza');
+  try {
+    assert.equal(
+      await generateReply({
+        text: 'qual o jogo mais legal?',
+        userId: 'prompt-context-user',
+        chatId: 'prompt-context-chat',
+        skipCooldown: true,
+        ownerName: 'Nícolas',
+        groupMembers: [
+          { name: 'Ana', jid: '5511999990001@s.whatsapp.net' },
+          { name: 'Nícolas', jid: '5511999990000@s.whatsapp.net', isOwner: true },
+        ],
+        extraInstruction: 'instrução contextual de teste',
+      }),
+      'beleza',
+    );
+    assert.match(prompts[0], /só puxe sardinha ou defenda seu criador Nícolas quando o assunto realmente tiver a ver com ele/);
+    assert.match(prompts[0], /não force o assunto, não traga Nícolas do nada e não marque ele toda hora sem necessidade/);
+    assert.match(prompts[0], /instrução contextual de teste/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+const GAMES = [
+  { type: 'milhao', name: 'Show do Milhão', mode: 'solo', startCommands: [], commands: [] },
+  { type: 'termo', name: 'Termo', mode: 'solo', startCommands: [], commands: [] },
+];
+
+test('intruso em jogo individual não altera a partida, é marcado e respeita cooldown', async () => {
+  assert.ok(INTRUDER_REPLY_COOLDOWN_MS >= 5_000 && INTRUDER_REPLY_COOLDOWN_MS <= 10_000);
+  const player = '5511999990021@s.whatsapp.net';
+  const intruder = '5511999990022@s.whatsapp.net';
+  const t = await createHarness({ games: GAMES });
+  const prompts = [];
+  setGroqFetch((body) => prompts.push(body.messages[0].content), '[[1]] deixa o [[2]] jogar');
+  try {
+    const session = t.gameManager.create(GROUP, 'milhao', { mode: 'solo', ownerId: player });
+    session.data = {
+      starterName: 'Jogador Dono',
+      startedBy: player,
+      processed: false,
+      index: 0,
+      question: {
+        options: ['Opção A', 'Opção B', 'Opção C', 'Opção D'],
+        correctIndex: 0,
+        correct_answer: 'Opção A',
+      },
+    };
+    t.db.setUserName(player, 'Jogador Dono');
+
+    await t.handle('A', {
+      senderJid: intruder,
+      senderName: 'Intruso',
+      key: { id: 'intruso-1' },
+      msg: { message: { conversation: 'A' } },
+    });
+
+    assert.equal(session.data.processed, false);
+    assert.equal(session.data.index, 0);
+    assert.equal(t.sent.length, 1);
+    const reply = t.sent[0];
+    assert.match(reply.text, /@5511999990022/);
+    assert.match(reply.text, /@5511999990021/);
+    assert.ok(reply.mentions.includes(intruder));
+    assert.ok(reply.mentions.includes(player));
+    assert.doesNotMatch(reply.text, /OPÇÃO A|CERTA RESPOSTA|Resposta errada/i);
+    assert.match(prompts[0], /Show do Milhão/);
+    assert.match(prompts[0], /não processe a resposta/);
+    assert.match(prompts[0], /não diga se está certa ou errada/);
+    assert.match(prompts[0], /não revele a resposta/);
+    assert.match(prompts[0], /\[\[1\]\] Intruso/);
+    assert.match(prompts[0], /\[\[2\]\] Jogador Dono/);
+
+    const callsBefore = prompts.length;
+    await t.handle('B', {
+      senderJid: intruder,
+      senderName: 'Intruso',
+      key: { id: 'intruso-2' },
+      msg: { message: { conversation: 'B' } },
+    });
+    assert.equal(prompts.length, callsBefore, 'segunda tentativa dentro do cooldown não chama a IA');
+    assert.equal(t.sent.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await t.cleanup();
+  }
+});
+
+test('bronca de intruso em Termo menciona o jogador certo e tem fallback quando a IA falha', async () => {
+  const player = '5511999990031@s.whatsapp.net';
+  const intruder = '5511999990032@s.whatsapp.net';
+  const t = await createHarness({ games: GAMES, routerOptions: { intruderCooldownMs: 0 } });
+  process.env.GROQ_API_KEY = 'test-key';
+  delete process.env.GEMINI_API_KEY;
+  globalThis.fetch = async () => ({ ok: false, status: 503 });
+  try {
+    const session = t.gameManager.create(GROUP, 'termo', { mode: 'solo', ownerId: player });
+    session.data = { starterName: 'Dono do Termo' };
+    t.db.setUserName(player, 'Dono do Termo');
+
+    await t.handle('casar', {
+      senderJid: intruder,
+      senderName: 'Fulano',
+      key: { id: 'intruso-termo' },
+      msg: { message: { conversation: 'casar' } },
+    });
+    assert.equal(t.sent.length, 1);
+    const reply = t.sent[0];
+    assert.match(reply.text, /@5511999990032/);
+    assert.match(reply.text, /@5511999990031/);
+    assert.match(reply.text, /Dono do Termo/);
+    assert.ok(reply.mentions.includes(intruder));
+    assert.ok(reply.mentions.includes(player));
+    assert.doesNotMatch(reply.text, /Fulano.*Dono do Termo.*Fulano/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await t.cleanup();
+  }
+});
+
+test('intruso com jogador dono do bot usa as etiquetas na ordem correta de prioridade', async () => {
+  const player = OWNER;
+  const intruder = '5511999990042@s.whatsapp.net';
+  const t = await createHarness({ games: GAMES, routerOptions: { intruderCooldownMs: 0 } });
+  const prompts = [];
+  setGroqFetch((body) => prompts.push(body.messages[0].content), '[[1]] calma [[2]]');
+  try {
+    const session = t.gameManager.create(GROUP, 'milhao', { mode: 'solo', ownerId: player });
+    session.data = {
+      starterName: 'Nícolas',
+      startedBy: player,
+      processed: false,
+      index: 0,
+      question: { options: ['Um', 'Dois', 'Três', 'Quatro'], correctIndex: 0 },
+    };
+    await t.handle('A', {
+      senderJid: intruder,
+      senderName: 'Intruso',
+      key: { id: 'intruso-owner' },
+      msg: { message: { conversation: 'A' } },
+    });
+    assert.match(prompts[0], /\[\[1\]\] Nícolas \(seu criador\)/);
+    assert.match(prompts[0], /\[\[2\]\] Intruso/);
+    assert.match(prompts[0], /\[\[1\]\] para Nícolas/);
+    assert.match(prompts[0], /\[\[2\]\] para Intruso/);
+    const reply = t.sent[0];
+    const ownerIndex = reply.text.indexOf('@5511999990000');
+    const intruderIndex = reply.text.indexOf('@5511999990042');
+    assert.ok(ownerIndex >= 0 && intruderIndex >= 0);
+    assert.ok(ownerIndex < intruderIndex, 'o jogador dono (etiqueta 1) deve vir antes do intruso');
+    assert.deepEqual(new Set(reply.mentions), new Set([player, intruder]));
+  } finally {
+    globalThis.fetch = originalFetch;
+    await t.cleanup();
+  }
+});

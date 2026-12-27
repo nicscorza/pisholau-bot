@@ -17,6 +17,5 @@ icf
 negativas
 conjugações
 
-assets/gartic/desenhos-antigos/
-assets/gartic/desenhos.zip
-data/questions-old.json
+cd ~/zapgames
+git statusdata/questions-old.json

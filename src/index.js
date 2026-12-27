@@ -17,6 +17,7 @@ process.on('unhandledRejection', (err) => {
 
 const db = createDatabase(config.dbPath);
 const gameManager = new GameManager();
+let connection = null;
 const router = createRouter({
   games,
   gameManager,
@@ -24,6 +25,7 @@ const router = createRouter({
   prefix: config.prefix,
   cooldownMs: config.commandCooldownMs,
   logGroupId: config.announceGroupId,
+  getActiveGroups: async () => connection?.getActiveGroups?.() ?? [],
 });
 
 const resilience = createResilience({
@@ -37,7 +39,7 @@ const piscaBridge = createPiscaBridge();
 
 log.info(`Pisholau iniciando — jogos: ${games.map((g) => g.name).join(', ')}`);
 
-const connection = await connectToWhatsApp({
+connection = await connectToWhatsApp({
   authDir: config.authDir,
   logLevel: config.baileysLogLevel,
   prefix: config.prefix,

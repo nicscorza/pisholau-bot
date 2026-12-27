@@ -32,6 +32,50 @@ const COOLDOWN_MS = 10_000;
 const PROCESS_TIMEOUT_MS = 20_000;
 const lastStickerAt = new Map();
 const MAX_METADATA_LENGTH = 40;
+const SUPPORTED_VIDEO_MIMETYPES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/3gpp',
+  'video/x-m4v',
+  'image/gif',
+  'video/gif',
+]);
+const VIDEO_CONVERSION_MESSAGE =
+  'Ops! Esse vídeo não pôde ser convertido, tente um formato padrão como MP4, WEBM, MOV ou GIF.';
+const IMAGE_CONVERSION_MESSAGE =
+  'Ops! Essa imagem não pôde ser convertida, tente enviar em PNG, JPG ou WEBP.';
+
+function isSupportedStickerFit(fit) {
+  const value = String(fit ?? '').toLocaleLowerCase('pt-BR').trim();
+  return !value || ['crop', 'cortar', 'esticar', 'fill', 'inteiro', 'pad'].includes(value);
+}
+
+function stickerFitHelp(prefix, videoOnly = false) {
+  const command = videoOnly ? 'figsom' : 'fig';
+  const mediaPhrase = videoOnly ? 'Envie um vídeo' : 'Envie uma imagem ou vídeo';
+  return (
+    `📸 ${mediaPhrase} com *${prefix}${command}* ou responda à mídia com o comando.\n` +
+    `Modos de corte: *cortar* (padrão, corta o centro em quadrado), ` +
+    `*inteiro* (mantém tudo com fundo transparente) ou *esticar* (preenche o quadrado).\n` +
+    `Formatos aceitos: imagens PNG, JPG ou WEBP; vídeos/GIF em MP4, WEBM ou MOV.`
+  );
+}
+
+function isUnsupportedVideoMimetype(media) {
+  const mimetype = String(media?.message?.mimetype ?? '').toLowerCase().split(';')[0].trim();
+  if (!mimetype) return false;
+  if (SUPPORTED_VIDEO_MIMETYPES.has(mimetype)) return false;
+  // Alguns clientes enviam vídeos sem tipo específico; deixa o ffprobe decidir.
+  if (mimetype === 'application/octet-stream' || mimetype === 'binary/octet-stream') return false;
+  return mimetype.startsWith('video/') || mimetype.startsWith('image/');
+}
+
+function videoConversionError(cause) {
+  const error = new StickerError('Falha ao converter vídeo ou GIF.', VIDEO_CONVERSION_MESSAGE);
+  error.cause = cause;
+  return error;
+}
 
 export function normalizeStickerFit(fit) {
   switch (String(fit ?? '').toLocaleLowerCase('pt-BR')) {
@@ -203,26 +247,35 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
   const soundPath = path.join(directory, 'sound.ogg');
   const mode = normalizeStickerFit(fit);
   await writeFile(inputPath, input);
-  const durationText = await runProcess('ffprobe', [
-    '-v', 'error',
-    '-show_entries', 'format=duration',
-    '-of', 'default=noprint_wrappers=1:nokey=1',
-    inputPath,
-  ]);
+  let durationText;
+  let dimensionsText;
+  try {
+    durationText = await runProcess('ffprobe', [
+      '-v', 'error',
+      '-show_entries', 'format=duration',
+      '-of', 'default=noprint_wrappers=1:nokey=1',
+      inputPath,
+    ]);
+    dimensionsText = await runProcess('ffprobe', [
+      '-v', 'error',
+      '-select_streams', 'v:0',
+      '-show_entries', 'stream=width,height',
+      '-of', 'csv=s=x:p=0',
+      inputPath,
+    ]);
+  } catch (error) {
+    throw videoConversionError(error);
+  }
   const duration = Number(durationText);
   if (!Number.isFinite(duration) || duration <= 0) {
-    throw new StickerError('Duração de vídeo inválida.', '⚠️ Não consegui ler a duração do vídeo.');
+    throw videoConversionError(new Error('duração de vídeo inválida'));
   }
-  const dimensionsText = await runProcess('ffprobe', [
-    '-v', 'error',
-    '-select_streams', 'v:0',
-    '-show_entries', 'stream=width,height',
-    '-of', 'csv=s=x:p=0',
-    inputPath,
-  ]);
-  const [widthText, heightText] = dimensionsText.split('x');
+  const [widthText, heightText] = String(dimensionsText).split('x');
   const originalWidth = Number(widthText);
   const originalHeight = Number(heightText);
+  if (!Number.isFinite(originalWidth) || !Number.isFinite(originalHeight) || originalWidth <= 0 || originalHeight <= 0) {
+    throw videoConversionError(new Error('stream de vídeo ausente ou inválido'));
+  }
   const wasCropped = mode === 'crop'
     && Number.isFinite(originalWidth)
     && Number.isFinite(originalHeight)
@@ -236,27 +289,33 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
   ];
   let selectedProfile;
   let selectedDuration;
+  let conversionFailure = null;
   for (const targetDuration of durations) {
     for (const { scale, fps, quality } of ANIMATION_COMPRESSION_STEPS) {
-      await runProcess('ffmpeg', [
-        '-hide_banner', '-loglevel', 'error', '-y',
-        '-i', inputPath,
-        '-t', String(targetDuration),
-        '-an',
-        '-vf', mode === 'crop'
-          ? `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=increase:flags=lanczos,crop=${scale}:${scale},scale=512:512,format=rgba`
-          : mode === 'stretch'
-            ? `fps=${fps},scale=${scale}:${scale}:flags=lanczos,scale=512:512,format=rgba`
-            : `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=rgba`,
-        '-loop', '0',
-        '-c:v', 'libwebp',
-        '-lossless', '0',
-        '-q:v', String(quality),
-        '-compression_level', '6',
-        '-preset', 'default',
-        '-threads', '2',
-        outputPath,
-      ]);
+      try {
+        await runProcess('ffmpeg', [
+          '-hide_banner', '-loglevel', 'error', '-y',
+          '-i', inputPath,
+          '-t', String(targetDuration),
+          '-an',
+          '-vf', mode === 'crop'
+            ? `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=increase:flags=lanczos,crop=${scale}:${scale},scale=512:512,format=rgba`
+            : mode === 'stretch'
+              ? `fps=${fps},scale=${scale}:${scale}:flags=lanczos,scale=512:512,format=rgba`
+              : `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=rgba`,
+          '-loop', '0',
+          '-c:v', 'libwebp',
+          '-lossless', '0',
+          '-q:v', String(quality),
+          '-compression_level', '6',
+          '-preset', 'default',
+          '-threads', '2',
+          outputPath,
+        ]);
+      } catch (error) {
+        conversionFailure = error;
+        break;
+      }
       const outputInfo = await stat(outputPath);
       if (outputInfo.size <= MAX_OUTPUT_SIZE - OUTPUT_METADATA_RESERVE) {
         sticker = await readFile(outputPath);
@@ -265,36 +324,46 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
         break;
       }
     }
-    if (sticker) break;
+    if (sticker || conversionFailure) break;
   }
+  if (conversionFailure) throw videoConversionError(conversionFailure);
   if (!sticker) {
     throw new StickerError('Figurinha excede o limite de saída.', '⚠️ A figurinha animada ficou grande demais. Tente usar um vídeo menor.');
   }
   let sound;
   if (withSound) {
-    const audioStream = await runProcess('ffprobe', [
-      '-v', 'error',
-      '-select_streams', 'a:0',
-      '-show_entries', 'stream=codec_type',
-      '-of', 'default=noprint_wrappers=1:nokey=1',
-      inputPath,
-    ]);
+    let audioStream;
+    try {
+      audioStream = await runProcess('ffprobe', [
+        '-v', 'error',
+        '-select_streams', 'a:0',
+        '-show_entries', 'stream=codec_type',
+        '-of', 'default=noprint_wrappers=1:nokey=1',
+        inputPath,
+      ]);
+    } catch (error) {
+      throw videoConversionError(error);
+    }
     if (!audioStream) {
       throw new StickerError('Vídeo sem faixa de áudio.', '🔊 O vídeo precisa ter áudio para criar uma figurinha com som.');
     }
-    await runProcess('ffmpeg', [
-      '-hide_banner', '-loglevel', 'error', '-y',
-      '-i', inputPath,
-      '-map', '0:a:0',
-      '-vn',
-      '-t', String(selectedDuration),
-      '-c:a', 'libopus',
-      '-b:a', '32k',
-      '-ac', '1',
-      '-ar', '48000',
-      '-f', 'ogg',
-      soundPath,
-    ]);
+    try {
+      await runProcess('ffmpeg', [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-i', inputPath,
+        '-map', '0:a:0',
+        '-vn',
+        '-t', String(selectedDuration),
+        '-c:a', 'libopus',
+        '-b:a', '32k',
+        '-ac', '1',
+        '-ar', '48000',
+        '-f', 'ogg',
+        soundPath,
+      ]);
+    } catch (error) {
+      throw videoConversionError(error);
+    }
     sound = await readFile(soundPath);
   }
   return {
@@ -309,14 +378,25 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
 }
 
 export async function createSticker(ctx, { videoOnly = false, memberName = 'Jogador', fit } = {}) {
+  const prefix = ctx.prefix ?? '!';
   const media = getStickerMedia(ctx.msg?.message);
   if (!media) {
-    const acceptedMedia = videoOnly ? 'um vídeo' : 'uma imagem ou vídeo';
-    await ctx.transport.sendText(ctx.groupJid, `📸 Envie ${acceptedMedia} com ${ctx.prefix}${videoOnly ? 'figsom' : 'fig'}, ou responda à mídia com o comando.`);
+    await ctx.transport.sendText(ctx.groupJid, stickerFitHelp(prefix, videoOnly));
     return;
   }
   if (videoOnly && media.type !== 'video') {
-    await ctx.transport.sendText(ctx.groupJid, `🎞️ ${ctx.prefix}figsom funciona com vídeo. Envie um vídeo ou responda a um com o comando.`);
+    await ctx.transport.sendText(ctx.groupJid, `🎞️ ${prefix}figsom funciona com vídeo. Envie um vídeo ou responda a um com o comando.`);
+    return;
+  }
+  if (!isSupportedStickerFit(fit)) {
+    await ctx.transport.sendText(
+      ctx.groupJid,
+      `❓ Modo de corte não reconhecido. ${stickerFitHelp(prefix, videoOnly)}`,
+    );
+    return;
+  }
+  if (media.type === 'video' && isUnsupportedVideoMimetype(media)) {
+    await ctx.transport.sendText(ctx.groupJid, `😕 ${VIDEO_CONVERSION_MESSAGE}`);
     return;
   }
 
@@ -327,9 +407,19 @@ export async function createSticker(ctx, { videoOnly = false, memberName = 'Joga
   try {
     const input = await downloadMedia(media, ctx.transport);
     directory = await mkdtemp(path.join(tmpdir(), 'pisholau-sticker-'));
-    const result = media.type === 'image'
-      ? { ...await createStaticSticker(input, fit), wasTrimmed: false }
-      : await createAnimatedSticker(input, directory, { withSound: videoOnly, fit });
+    let result;
+    if (media.type === 'image') {
+      try {
+        result = { ...await createStaticSticker(input, fit), wasTrimmed: false };
+      } catch (error) {
+        if (error instanceof StickerError) throw error;
+        const conversion = new StickerError('Falha ao converter imagem.', IMAGE_CONVERSION_MESSAGE);
+        conversion.cause = error;
+        throw conversion;
+      }
+    } else {
+      result = await createAnimatedSticker(input, directory, { withSound: videoOnly, fit });
+    }
     result.buffer = await injectStickerExif(
       result.buffer,
       createStickerMetadata(memberName),
@@ -351,7 +441,7 @@ export async function createSticker(ctx, { videoOnly = false, memberName = 'Joga
           : '✂️ O vídeo tinha mais de 10s; usei apenas os 10 primeiros segundos.');
       }
       if (normalizeStickerFit(fit) === 'crop' && result.wasCropped) {
-        const command = videoOnly ? '!figsom inteiro' : '!fig inteiro';
+        const command = videoOnly ? `${prefix}figsom inteiro` : `${prefix}fig inteiro`;
         notices.push(`💡 Se cortou algum detalhe, envie com ${command} para manter a imagem toda.`);
       }
       if (notices.length) await ctx.transport.sendText(ctx.groupJid, notices.join(' '));
@@ -360,7 +450,9 @@ export async function createSticker(ctx, { videoOnly = false, memberName = 'Joga
     log.error(`[${ctx.groupJid}] falha ao criar figurinha: ${errMsg(error)}`);
     const message = error instanceof StickerError
       ? error.userMessage
-      : '😕 Não consegui criar a figurinha. Verifique a mídia e tente novamente.';
+      : media.type === 'video'
+        ? `😕 ${VIDEO_CONVERSION_MESSAGE}`
+        : `😕 ${IMAGE_CONVERSION_MESSAGE}`;
     await ctx.transport.sendText(ctx.groupJid, message);
   } finally {
     if (directory) await rm(directory, { recursive: true, force: true });
