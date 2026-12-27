@@ -54,7 +54,7 @@ for (const [fileName, family] of FALLBACK_FONTS) {
   const fontPath = installedFontPaths.get(fileName);
   if (fontPath) registerFont(fontPath, { family });
 }
-const FONT_FAMILY = [
+export const FONT_FAMILY = [
   '"Noto Sans Canadian Aboriginal"',
   '"DejaVu Sans"',
   '"Noto Sans Devanagari"',
@@ -314,7 +314,56 @@ function drawCover(ctx, image, x, y, width, height) {
   ctx.restore();
 }
 
-function drawHeader(ctx, theme, textColor, name, level, title, coins, wins) {
+export function drawGoldenRing(ctx, centerX, centerY, radius = 10) {
+  ctx.save();
+  // Aro dourado
+  const gradient = ctx.createLinearGradient(
+    centerX - radius,
+    centerY - radius,
+    centerX + radius,
+    centerY + radius,
+  );
+  gradient.addColorStop(0, '#fef08a');
+  gradient.addColorStop(0.45, '#f59e0b');
+  gradient.addColorStop(0.85, '#b45309');
+  gradient.addColorStop(1, '#fde68a');
+
+  ctx.beginPath();
+  ctx.arc(centerX, centerY + 2, radius, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(2.5, radius * 0.34);
+  ctx.strokeStyle = gradient;
+  ctx.shadowColor = 'rgba(245, 158, 11, 0.45)';
+  ctx.shadowBlur = 6;
+  ctx.stroke();
+
+  // Contorno fino interno/externo para destaque em qualquer tema
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.arc(centerX, centerY + 2, radius + ctx.lineWidth * 0.45, 0, Math.PI * 2);
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.65)';
+  ctx.stroke();
+
+  // Pequeno diamante no topo
+  const gemY = centerY + 2 - radius - radius * 0.18;
+  const gemW = Math.max(3, radius * 0.42);
+  const gemH = Math.max(3, radius * 0.36);
+  ctx.beginPath();
+  ctx.moveTo(centerX, gemY - gemH);
+  ctx.lineTo(centerX + gemW, gemY);
+  ctx.lineTo(centerX, gemY + gemH * 0.65);
+  ctx.lineTo(centerX - gemW, gemY);
+  ctx.closePath();
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#38bdf8';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawHeader(ctx, theme, textColor, name, level, title, coins, wins, isMarried = false, partnerName = null) {
   ctx.fillStyle = theme.primary;
   ctx.fillRect(0, 0, LAYOUT.width, LAYOUT.headerHeight);
 
@@ -331,14 +380,30 @@ function drawHeader(ctx, theme, textColor, name, level, title, coins, wins) {
 
   ctx.fillStyle = textColor;
   ctx.textBaseline = 'alphabetic';
-  fitText(ctx, name, 440, 36, 20);
+  const nameMaxWidth = isMarried ? 404 : 440;
+  fitText(ctx, name, nameMaxWidth, 36, 20);
   ctx.fillText(name, 175, 56);
+  if (isMarried) {
+    const nameWidth = Math.min(ctx.measureText(name).width, nameMaxWidth);
+    drawGoldenRing(ctx, 175 + nameWidth + 20, 44, 10);
+  }
 
   ctx.fillStyle = textColor;
   ctx.font = `600 19px ${FONT_FAMILY}`;
   const levelLabel = `Nível ${level} — ${title}`;
   fitText(ctx, levelLabel, 440, 19, 14);
-  ctx.fillText(levelLabel, 175, 92);
+  ctx.fillText(levelLabel, 175, isMarried && partnerName ? 86 : 92);
+
+  if (isMarried && partnerName) {
+    ctx.save();
+    drawGoldenRing(ctx, 183, 109, 6);
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = `600 14px ${FONT_FAMILY}`;
+    const marriedLabel = `Casado(a) com ${partnerName}`;
+    fitText(ctx, marriedLabel, 420, 14, 11);
+    ctx.fillText(marriedLabel, 197, 114);
+    ctx.restore();
+  }
 
   const drawStat = (label, value, x) => {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
@@ -377,6 +442,8 @@ export async function generateProfileCard({
   frameId,
   themeId,
   theme,
+  isMarried = false,
+  partnerName = null,
 }) {
   const canvas = createCanvas(LAYOUT.width, LAYOUT.height);
   const ctx = canvas.getContext('2d');
@@ -410,7 +477,21 @@ export async function generateProfileCard({
     ctx.fillRect(0, photo.y, LAYOUT.width, photo.height);
   }
 
-  drawHeader(ctx, selectedTheme, textColor, displayName, level, displayTitle, coins ?? 0, wins ?? 0);
+  const sanitizedPartnerName = isMarried && partnerName
+    ? sanitizeCardText(String(partnerName).replace(/^@/, '')) || null
+    : null;
+  drawHeader(
+    ctx,
+    selectedTheme,
+    textColor,
+    displayName,
+    level,
+    displayTitle,
+    coins ?? 0,
+    wins ?? 0,
+    Boolean(isMarried),
+    sanitizedPartnerName,
+  );
 
   ctx.fillStyle = selectedTheme.primary;
   ctx.fillRect(0, LAYOUT.footer.y, LAYOUT.width, LAYOUT.footer.height);
@@ -484,6 +565,8 @@ export async function generateLevelUpCard({
   frameId,
   themeId,
   theme,
+  isMarried = false,
+  partnerName = null,
 }) {
   const canvas = createCanvas(LAYOUT.width, LAYOUT.height);
   const ctx = canvas.getContext('2d');

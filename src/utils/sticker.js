@@ -9,6 +9,7 @@ import { errMsg, log } from '../core/logger.js';
 
 const MAX_INPUT_SIZE = 16 * 1024 * 1024;
 const MAX_OUTPUT_SIZE = 500 * 1024;
+const MAX_AUDIO_OUTPUT_SIZE = 1_000_000;
 const OUTPUT_METADATA_RESERVE = 1024;
 const MAX_VIDEO_SECONDS = 10;
 const ANIMATION_PROFILES = [
@@ -29,7 +30,7 @@ const ANIMATION_COMPRESSION_STEPS = [
 ];
 const ANIMATION_DURATIONS = [8, 6, 5, 4, 3, 2, 1];
 const COOLDOWN_MS = 10_000;
-const PROCESS_TIMEOUT_MS = 20_000;
+const PROCESS_TIMEOUT_MS = 30_000;
 const lastStickerAt = new Map();
 const MAX_METADATA_LENGTH = 40;
 const SUPPORTED_VIDEO_MIMETYPES = new Set([
@@ -189,15 +190,22 @@ function runProcess(command, args) {
     }
 
     child.stdout.setEncoding('utf8').on('data', (chunk) => {
-      stdout = (stdout + chunk).slice(-4096);
+      stdout = (stdout + chunk).slice(-8192);
     });
     child.stderr.setEncoding('utf8').on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(-4096);
+      stderr = (stderr + chunk).slice(-8192);
     });
-    child.once('error', (error) => finish(error));
+    child.once('error', (error) => {
+      log.error(`[sticker] erro ao iniciar ${command}: ${errMsg(error)}`);
+      finish(error);
+    });
     child.once('close', (code) => {
       if (code === 0) finish(null, stdout.trim());
-      else finish(new Error(`${command} terminou com código ${code}: ${stderr.trim()}`));
+      else {
+        const details = stderr.trim() || 'sem stderr';
+        log.error(`[sticker] ${command} falhou (código ${code}): ${details}`);
+        finish(new Error(`${command} terminou com código ${code}: ${details}`));
+      }
     });
   });
 }
@@ -296,13 +304,14 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
         await runProcess('ffmpeg', [
           '-hide_banner', '-loglevel', 'error', '-y',
           '-i', inputPath,
+          '-map', '0:v:0',
           '-t', String(targetDuration),
-          '-an',
+          '-an', '-sn', '-dn',
           '-vf', mode === 'crop'
-            ? `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=increase:flags=lanczos,crop=${scale}:${scale},scale=512:512,format=rgba`
+            ? `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=increase:flags=lanczos,crop=${scale}:${scale},scale=512:512,setsar=1,format=rgba`
             : mode === 'stretch'
-              ? `fps=${fps},scale=${scale}:${scale}:flags=lanczos,scale=512:512,format=rgba`
-              : `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=rgba`,
+              ? `fps=${fps},scale=${scale}:${scale}:flags=lanczos,scale=512:512,setsar=1,format=rgba`
+              : `fps=${fps},scale=${scale}:${scale}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
           '-loop', '0',
           '-c:v', 'libwebp',
           '-lossless', '0',
@@ -351,8 +360,8 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
       await runProcess('ffmpeg', [
         '-hide_banner', '-loglevel', 'error', '-y',
         '-i', inputPath,
-        '-map', '0:a:0',
-        '-vn',
+        '-map', '0:a?',
+        '-vn', '-sn', '-dn',
         '-t', String(selectedDuration),
         '-c:a', 'libopus',
         '-b:a', '32k',
@@ -364,7 +373,17 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
     } catch (error) {
       throw videoConversionError(error);
     }
-    sound = await readFile(soundPath);
+    try {
+      sound = await readFile(soundPath);
+    } catch (error) {
+      throw videoConversionError(error);
+    }
+    if (!sound.length) {
+      throw new StickerError('Vídeo sem faixa de áudio.', '🔊 O vídeo precisa ter áudio compatível para criar uma figurinha com som.');
+    }
+    if (sound.length > MAX_AUDIO_OUTPUT_SIZE) {
+      throw new StickerError('Áudio da figurinha excede o limite de saída.', '⚠️ O áudio do vídeo ficou grande demais para enviar como figurinha com som.');
+    }
   }
   return {
     buffer: sticker,
@@ -447,7 +466,8 @@ export async function createSticker(ctx, { videoOnly = false, memberName = 'Joga
       if (notices.length) await ctx.transport.sendText(ctx.groupJid, notices.join(' '));
     }
   } catch (error) {
-    log.error(`[${ctx.groupJid}] falha ao criar figurinha: ${errMsg(error)}`);
+    const causeDetail = error?.cause ? ` | causa: ${errMsg(error.cause)}` : '';
+    log.error(`[${ctx.groupJid}] falha ao criar figurinha: ${errMsg(error)}${causeDetail}`);
     const message = error instanceof StickerError
       ? error.userMessage
       : media.type === 'video'

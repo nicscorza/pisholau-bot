@@ -289,6 +289,7 @@ export async function connectToWhatsApp({
   allowSelfCommands,
   announceGroupId,
   onMessage,
+  onReaction = null,
   onIdentity = () => {},
   onDisconnect = () => {},
   onReconnect = () => {},
@@ -579,13 +580,52 @@ export async function connectToWhatsApp({
     currentSock.ev.on('creds.update', saveCreds);
     if (bridge) {
       currentSock.ws.on('CB:ack,class:message', ({ attrs }) => bridge.handleAck(attrs));
-      currentSock.ev.on('messages.reaction', (reactions) => {
-        if (sock !== currentSock) return;
-        for (const item of reactions) {
+    }
+    currentSock.ev.on('messages.reaction', (reactions) => {
+      if (sock !== currentSock) return;
+      for (const item of reactions) {
+        if (bridge) {
           bridge.handleReaction(currentSock, item).catch((e) => log.error(`erro na reação: ${errMsg(e)}`));
         }
-      });
-    }
+        if (onReaction) {
+          const { key, reaction } = item ?? {};
+          const emoji = reaction?.text?.trim() ?? '';
+          const reactor = reaction?.key ?? key;
+          const chatJid = reactor?.remoteJid ?? key?.remoteJid;
+          const fromMe = Boolean(reactor?.fromMe);
+          const isGroup = Boolean(chatJid?.endsWith('@g.us'));
+          const senderJid = fromMe
+            ? jidNormalizedUser(currentSock.user.id)
+            : (isGroup
+                ? [reactor?.participant, reactor?.participantAlt, reactor?.participantPn].map(normJid).find(Boolean)
+                : chatJid);
+          const senderAltJids = (fromMe
+            ? [currentSock.user.id, currentSock.user.lid]
+            : [
+                reactor?.participant,
+                reactor?.participantAlt,
+                reactor?.participantPn,
+                reactor?.participantLid,
+                reactor?.senderPn,
+                reactor?.senderLid,
+                ...(isGroup ? [] : [reactor?.remoteJidAlt]),
+              ]
+          ).map(normJid).filter(Boolean);
+          if (senderJid) learnIdentity([senderJid, ...senderAltJids]);
+          Promise.resolve(onReaction({
+            transport,
+            groupJid: chatJid,
+            targetKey: key,
+            targetMessageId: key?.id ?? null,
+            emoji,
+            senderJid,
+            senderAltJids,
+            fromMe,
+            isGroup,
+          })).catch((e) => log.error(`erro ao processar reação: ${errMsg(e)}`));
+        }
+      }
+    });
 
     currentSock.ev.on('connection.update', async ({ connection, lastDisconnect, qr, receivedPendingNotifications }) => {
       if (sock !== currentSock) return;

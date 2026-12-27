@@ -17,6 +17,12 @@ import {
   plural,
 } from './utils.js';
 import { CARD_THEMES, generateLevelUpCard, generateProfileCard } from '../utils/profileCard.js';
+import {
+  calculateShipPercent,
+  generateMarriageCard,
+  generateShipCard,
+  getShipTier,
+} from '../utils/shipCard.js';
 import { shopItems } from '../data/shopItems.js';
 import { getXpProgress } from '../utils/xpProgress.js';
 import { OWNER_JID, OWNER_NAME } from '../config.js';
@@ -105,6 +111,10 @@ const AI_REPLY_LINE_DELAY_MS = 500;
 export const MESSAGE_XP_COOLDOWN_MS = 7_000;
 export const MESSAGE_XP_AMOUNT = 1;
 export const AVISO_GROUP_DELAY_MS = 2_500;
+export const AVISO_CONFIRM_TIMEOUT_MS = 60_000;
+export const MARRIAGE_COST = 1000;
+export const DIVORCE_COST = 500;
+export const MARRIAGE_TIMEOUT_MS = 60_000;
 export const INTRUDER_REPLY_COOLDOWN_MS = 8_000;
 const MAX_VIP_PHOTO_INPUT_SIZE = 16 * 1024 * 1024;
 const XP_OFF_REMINDER_EVERY = 3;
@@ -170,6 +180,8 @@ export function createRouter({
   logGroupId = null,
   getActiveGroups = null,
   avisoDelayMs = AVISO_GROUP_DELAY_MS,
+  avisoConfirmTimeoutMs = AVISO_CONFIRM_TIMEOUT_MS,
+  marriageTimeoutMs = MARRIAGE_TIMEOUT_MS,
   vipPhotosDir = null,
   intruderCooldownMs = INTRUDER_REPLY_COOLDOWN_MS,
 }) {
@@ -179,10 +191,19 @@ export function createRouter({
   const announceDelayMs = Number.isFinite(Number(avisoDelayMs))
     ? Math.max(0, Number(avisoDelayMs))
     : AVISO_GROUP_DELAY_MS;
+  const avisoConfirmLimitMs = Number.isFinite(Number(avisoConfirmTimeoutMs))
+    ? Math.max(0, Number(avisoConfirmTimeoutMs))
+    : AVISO_CONFIRM_TIMEOUT_MS;
+  const marriageLimitMs = Number.isFinite(Number(marriageTimeoutMs))
+    ? Math.max(0, Number(marriageTimeoutMs))
+    : MARRIAGE_TIMEOUT_MS;
   const intruderCooldownLimitMs = Number.isFinite(Number(intruderCooldownMs))
     ? Math.max(0, Number(intruderCooldownMs))
     : INTRUDER_REPLY_COOLDOWN_MS;
   const intruderCooldown = new Map();
+  const pendingProposals = new Map();
+  const pendingAvisoConfirmations = new Map();
+  const coupleXpFraction = new Map();
   configureGreetingStore(path.join(dataDir, 'help-greeted.json'));
   const feedbacks = createFeedbackStore(path.join(dataDir, 'feedbacks.json'));
   const answeredStore = createJsonStore(path.join(dataDir, 'ai-answered.json'), []);
@@ -506,13 +527,35 @@ export function createRouter({
     const canEarn = enabled
       && (lastAt === undefined || now - lastAt >= messageXpCooldownMs);
     const name = displayNameFor(ctx, ctx.senderJid);
+    let xpToAward = canEarn ? MESSAGE_XP_AMOUNT : 0;
+    let coupleBonusApplied = false;
+    if (canEarn && typeof db.getMarriage === 'function') {
+      const marriage = db.getMarriage(ctx.senderJid);
+      if (marriage?.partner_jid) {
+        const partnerCanonical = resolveCanonicalId(marriage.partner_jid);
+        const activity = typeof db.getGroupActivity === 'function'
+          ? db.getGroupActivity(ctx.groupJid, 100)
+          : [];
+        const partnerInGroup = activity.some(
+          (row) => row?.user_id && resolveCanonicalId(row.user_id) === partnerCanonical,
+        );
+        if (partnerInGroup) {
+          coupleBonusApplied = true;
+          const prevFrac = coupleXpFraction.get(cooldownKey) ?? 0;
+          const nextFrac = prevFrac + MESSAGE_XP_AMOUNT * 0.1;
+          const bonusInt = Math.floor(nextFrac + 1e-9);
+          coupleXpFraction.set(cooldownKey, Math.max(0, nextFrac - bonusInt));
+          xpToAward += bonusInt;
+        }
+      }
+    }
     let result;
     try {
       result = db.recordGroupMessage(
         ctx.groupJid,
         ctx.senderJid,
         name,
-        canEarn ? MESSAGE_XP_AMOUNT : 0,
+        xpToAward,
         now,
       );
     } catch (error) {
@@ -526,7 +569,7 @@ export function createRouter({
         if (now - timestamp > 60_000) messageXpCooldown.delete(key);
       }
     }
-    return { ...result, userId: ctx.senderJid, name };
+    return { ...result, userId: ctx.senderJid, name, coupleBonusApplied };
   }
 
   async function sendLevelUpCard(ctx, result) {
@@ -1185,6 +1228,10 @@ export function createRouter({
           `• ${p}inventario / ${p}mochila — suas fichas de dica e pulo\n\n` +
           `*👤 Perfil & Ranking*\n` +
           `• ${p}perfil [@pessoa] — mostra seu card e estatísticas\n` +
+          `• ${p}casar @pessoa — pede em casamento (${MARRIAGE_COST} moedas de cada; +10% XP juntos)\n` +
+          `• ${p}aceitar [@pessoa] — aceita um pedido de casamento\n` +
+          `• ${p}divorcio — desfaz o casamento global (${DIVORCE_COST} moedas)\n` +
+          `• ${p}ship @pessoa [@pessoa2] — calcula compatibilidade e gera card\n` +
           `• ${p}bio <texto|limpar> — define ou apaga sua bio\n` +
           `• ${p}temas — lista temas, preços e temas desbloqueados\n` +
           `• ${p}tema <id> — equipa um tema grátis ou comprado\n` +
@@ -1388,7 +1435,21 @@ export function createRouter({
       ) {
         details.push('', '🎮 Ainda não há partidas registradas. Que tal começar a jogar?');
       }
+      const partnerJid = profile.married_to ?? null;
+      const partnerProfile = partnerJid ? db.getProfile(ctx.groupJid, partnerJid) : null;
+      const partnerRawName = partnerJid
+        ? (partnerProfile?.user_name?.trim() || displayNameFor(ctx, partnerJid))
+        : null;
+      const partnerName = partnerJid && partnerRawName && !(partnerJid.endsWith('@lid') && partnerRawName === jidToNumber(partnerJid))
+        ? partnerRawName
+        : (partnerJid ? 'Parceiro(a)' : null);
+      if (partnerJid) {
+        details.push('', `💍 Casado(a) com @${jidToNumber(partnerJid)}`);
+      }
       const message = formatMention(userId, details.join('\n'), '👤 Perfil');
+      if (partnerJid && !message.mentions.includes(partnerJid)) {
+        message.mentions.push(partnerJid);
+      }
       const avatarBufferOrUrl = await resolveProfileAvatar(ctx, userId, 'perfil');
       try {
         const card = await generateProfileCard({
@@ -1406,11 +1467,214 @@ export function createRouter({
           themeId: hasThemeAccess(ctx, db, profile.equipped_theme, userId)
             ? profile.equipped_theme
             : DEFAULT_THEME_ID,
+          isMarried: Boolean(partnerJid),
+          partnerName,
         });
         await ctx.transport.sendImage(ctx.groupJid, card, message.text, message.mentions);
       } catch (error) {
         log.warn(`[${ctx.groupJid}] falha ao gerar card do perfil; usando avatar padrão (${errMsg(error)}).`);
         await ctx.transport.sendImage(ctx.groupJid, DEFAULT_AVATAR, message.text, message.mentions);
+      }
+    },
+    async casar(ctx) {
+      const targetJid = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? null;
+      if (!targetJid) {
+        await say(ctx, `💍 Use: *${ctx.prefix}casar @pessoa* (ou responda à mensagem dela). Custo: *${MARRIAGE_COST} moedas* de cada um.`);
+        return;
+      }
+      const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
+      if (botIds.has(targetJid)) {
+        await say(
+          ctx,
+          `😂 Ei, calma lá! Eu já sou casado e 100% fiel ao meu dono *${OWNER_NAME}*! 💍`,
+        );
+        return;
+      }
+      const proposerCanonical = resolveCanonicalId(ctx.senderJid);
+      const targetCanonical = resolveCanonicalId(targetJid);
+      if (proposerCanonical === targetCanonical) {
+        await say(ctx, '😅 Você não pode se casar consigo mesmo!');
+        return;
+      }
+      const existingProposer = db.getMarriage?.(ctx.senderJid);
+      if (existingProposer) {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `💍 Você já é casado(a) com @${jidToNumber(existingProposer.partner_jid)}! Use *${ctx.prefix}divorcio* antes de pedir outra pessoa em casamento.`,
+          [existingProposer.partner_jid],
+        );
+        return;
+      }
+      const existingTarget = db.getMarriage?.(targetJid);
+      if (existingTarget) {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `💔 @${jidToNumber(targetJid)} já é casado(a) com outra pessoa!`,
+          [targetJid],
+        );
+        return;
+      }
+      const proposerCoins = db.getProfile(ctx.groupJid, ctx.senderJid).coins ?? 0;
+      const targetCoins = db.getProfile(ctx.groupJid, targetJid).coins ?? 0;
+      const missing = [];
+      if (proposerCoins < MARRIAGE_COST) {
+        missing.push(`@${jidToNumber(ctx.senderJid)} tem *${proposerCoins}* moedas`);
+      }
+      if (targetCoins < MARRIAGE_COST) {
+        missing.push(`@${jidToNumber(targetJid)} tem *${targetCoins}* moedas`);
+      }
+      if (missing.length) {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `💸 Para casar, cada um precisa de *${MARRIAGE_COST} moedas*!\nSaldo insuficiente: ${missing.join(' e ')}.`,
+          [ctx.senderJid, targetJid],
+        );
+        return;
+      }
+
+      const proposalKey = `${ctx.groupJid}|${targetCanonical}`;
+      const previous = pendingProposals.get(proposalKey);
+      if (previous) {
+        clearTimeout(previous.timer);
+        if (previous.messageId) pendingProposals.delete(`msg:${previous.messageId}`);
+      }
+
+      const proposalText =
+        `💍 *PEDIDO DE CASAMENTO!* 💍\n\n` +
+        `@${jidToNumber(ctx.senderJid)} está pedindo @${jidToNumber(targetJid)} em casamento!\n` +
+        `Custo: *${MARRIAGE_COST} moedas* de cada um.\n` +
+        `Bônus: *+10% de XP* quando interagirem no mesmo grupo!\n\n` +
+        `@${jidToNumber(targetJid)}, responda com *${ctx.prefix}aceitar @${jidToNumber(ctx.senderJid)}* ` +
+        `ou reaja com 👍 / 💍 / ❤️ nesta mensagem.\n` +
+        `⏱️ Tempo limite: *60 segundos*.`;
+      let messageKey = null;
+      if (typeof ctx.transport.sendTextAndGetKey === 'function') {
+        const res = await ctx.transport.sendTextAndGetKey(ctx.groupJid, proposalText, [ctx.senderJid, targetJid]);
+        if (res && typeof res === 'object') messageKey = res;
+      } else {
+        await ctx.transport.sendText(ctx.groupJid, proposalText, [ctx.senderJid, targetJid]);
+      }
+
+      const proposal = {
+        groupJid: ctx.groupJid,
+        proposerJid: ctx.senderJid,
+        proposerCanonical,
+        targetJid,
+        targetCanonical,
+        messageId: messageKey?.id ?? null,
+        proposalKey,
+        transport: ctx.transport,
+        timer: null,
+      };
+      proposal.timer = setTimeout(() => {
+        if (pendingProposals.get(proposalKey) !== proposal) return;
+        pendingProposals.delete(proposalKey);
+        if (proposal.messageId) pendingProposals.delete(`msg:${proposal.messageId}`);
+        Promise.resolve(proposal.transport.sendText(
+          proposal.groupJid,
+          `⏱️ O pedido de casamento de @${jidToNumber(proposal.proposerJid)} para @${jidToNumber(proposal.targetJid)} expirou sem resposta.`,
+          [proposal.proposerJid, proposal.targetJid],
+        )).catch((error) => log.error(`falha ao avisar expiração de casamento: ${errMsg(error)}`));
+      }, marriageLimitMs);
+      proposal.timer.unref?.();
+
+      pendingProposals.set(proposalKey, proposal);
+      if (proposal.messageId) pendingProposals.set(`msg:${proposal.messageId}`, proposal);
+    },
+    async aceitar(ctx) {
+      const targetCanonical = resolveCanonicalId(ctx.senderJid);
+      const proposal = pendingProposals.get(`${ctx.groupJid}|${targetCanonical}`);
+      if (!proposal) {
+        await say(ctx, '💍 Não há nenhum pedido de casamento pendente para você neste grupo.');
+        return;
+      }
+      const mentioned = ctx.mentionedJids?.[0] ?? null;
+      if (mentioned && resolveCanonicalId(mentioned) !== proposal.proposerCanonical) {
+        await say(ctx, `💍 Seu pedido pendente atual é de @${jidToNumber(proposal.proposerJid)}.`);
+        return;
+      }
+      await finalizeMarriageProposal(ctx, proposal);
+    },
+    async divorcio(ctx) {
+      const result = db.divorceUser(ctx.senderJid, DIVORCE_COST);
+      if (!result.ok) {
+        if (result.reason === 'not_married') {
+          await say(ctx, '🤔 Você não está casado(a) no momento.');
+          return;
+        }
+        if (result.reason === 'insufficient_funds') {
+          await say(
+            ctx,
+            `💸 O divórcio custa *${DIVORCE_COST} moedas*. Você tem apenas *${result.balance}*.`,
+          );
+          return;
+        }
+        await say(ctx, '⚠️ Não foi possível concluir o divórcio agora.');
+        return;
+      }
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `💔 *DIVÓRCIO REALIZADO!*\n\n` +
+        `@${jidToNumber(ctx.senderJid)} se divorciou de @${jidToNumber(result.partner_jid)}.\n` +
+        `Taxa paga: *${DIVORCE_COST} moedas*. Ambos agora estão solteiros globalmente.`,
+        [ctx.senderJid, result.partner_jid],
+      );
+    },
+    async ship(ctx) {
+      const mentioned = ctx.mentionedJids ?? [];
+      let userA;
+      let userB;
+      if (mentioned.length >= 2) {
+        [userA, userB] = mentioned;
+      } else if (mentioned.length === 1) {
+        userA = ctx.senderJid;
+        userB = mentioned[0];
+      } else if (ctx.repliedJid) {
+        userA = ctx.senderJid;
+        userB = ctx.repliedJid;
+      } else {
+        await say(ctx, `💘 Use: *${ctx.prefix}ship @pessoa* ou *${ctx.prefix}ship @pessoa1 @pessoa2*`);
+        return;
+      }
+      const canonicalA = resolveCanonicalId(userA);
+      const canonicalB = resolveCanonicalId(userB);
+      const married = Boolean(db.areMarried?.(userA, userB));
+      const percent = calculateShipPercent(canonicalA, canonicalB, { married });
+      const tier = getShipTier(percent);
+      const profileA = db.getProfile(ctx.groupJid, userA);
+      const profileB = db.getProfile(ctx.groupJid, userB);
+      const resolveLabel = (jid, prof) => {
+        const candidate = prof?.user_name?.trim()
+          || (jid === ctx.senderJid ? ctx.senderName?.trim() : null)
+          || displayNameFor(ctx, jid);
+        if (candidate && !(jid.endsWith('@lid') && candidate === jidToNumber(jid))) return candidate;
+        return `@${jidToNumber(jid)}`;
+      };
+      const nameA = resolveLabel(userA, profileA);
+      const nameB = resolveLabel(userB, profileB);
+      const caption =
+        `💘 *SHIP!* 💘\n\n` +
+        `@${jidToNumber(userA)} + @${jidToNumber(userB)} = *${percent}%*\n` +
+        `Classificação: *${tier.label}*` +
+        (married ? '\n💍 _Casal oficial — amor eterno 100%!_' : '');
+
+      try {
+        const [avatarA, avatarB] = await Promise.all([
+          resolveProfileAvatar(ctx, userA, 'ship'),
+          resolveProfileAvatar(ctx, userB, 'ship'),
+        ]);
+        const card = await generateShipCard({
+          nameA,
+          nameB,
+          avatarA,
+          avatarB,
+          percent,
+          married,
+        });
+        await ctx.transport.sendImage(ctx.groupJid, card, caption, [userA, userB]);
+      } catch (error) {
+        log.warn(`[${ctx.groupJid}] falha ao gerar card de ship; enviando texto (${errMsg(error)}).`);
+        await ctx.transport.sendText(ctx.groupJid, caption, [userA, userB]);
       }
     },
     async bio(ctx, args = [], rawText) {
@@ -2263,8 +2527,8 @@ export function createRouter({
         await say(ctx, '⚠️ Nenhum grupo ativo encontrado para enviar o aviso.');
         return;
       }
+      const groupLabel = groups.length === 1 ? 'grupo' : 'grupos';
       if (simulate) {
-        const groupLabel = groups.length === 1 ? 'grupo' : 'grupos';
         const groupList = groups.map((groupJid, index) => `${index + 1}. ${groupJid}`).join('\n');
         await say(
           ctx,
@@ -2275,22 +2539,43 @@ export function createRouter({
         );
         return;
       }
-      let sentCount = 0;
-      let failedCount = 0;
-      for (const [index, groupJid] of groups.entries()) {
-        if (index > 0 && announceDelayMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, announceDelayMs));
-        }
-        try {
-          const sent = await ctx.transport.sendText(groupJid, announcement);
-          if (sent === false) failedCount++;
-          else sentCount++;
-        } catch (error) {
-          failedCount++;
-          log.error(`falha ao enviar aviso para ${groupJid}: ${errMsg(error)}`);
-        }
+
+      const previewText =
+        `⚠️ *Confirmação de aviso*\n\n` +
+        `Prévia da mensagem para *${groups.length} ${groupLabel}*:\n\n` +
+        `${announcement}\n\n` +
+        `Reaja a esta mensagem com 👍 para *confirmar o envio* ou 👎 para *cancelar* (expira em ${Math.round(avisoConfirmLimitMs / 1000)}s).`;
+      let previewKey = null;
+      if (typeof ctx.transport.sendTextAndGetKey === 'function') {
+        const res = await ctx.transport.sendTextAndGetKey(ctx.groupJid, previewText);
+        if (res && typeof res === 'object') previewKey = res;
+      } else {
+        await ctx.transport.sendText(ctx.groupJid, previewText);
       }
-      await report(sentCount, failedCount);
+      if (!previewKey?.id) {
+        await say(ctx, '⚠️ Não consegui registrar a mensagem de confirmação para reação. Envio cancelado por segurança.');
+        return;
+      }
+
+      const confirmation = {
+        groupJid: ctx.groupJid,
+        messageId: previewKey.id,
+        groups,
+        announcement,
+        report,
+        transport: ctx.transport,
+        timer: null,
+      };
+      confirmation.timer = setTimeout(() => {
+        if (pendingAvisoConfirmations.get(previewKey.id) !== confirmation) return;
+        pendingAvisoConfirmations.delete(previewKey.id);
+        Promise.resolve(confirmation.transport.sendText(
+          confirmation.groupJid,
+          '⏱️ Tempo limite esgotado! Envio de aviso cancelado.',
+        )).catch((error) => log.error(`falha ao avisar cancelamento de aviso: ${errMsg(error)}`));
+      }, avisoConfirmLimitMs);
+      confirmation.timer.unref?.();
+      pendingAvisoConfirmations.set(previewKey.id, confirmation);
     },
     async ajuda(ctx) {
       await say(ctx, helpText(ctx.prefix, isOwner(ctx)));
@@ -2336,6 +2621,120 @@ export function createRouter({
   globalCommands.bgcustom = globalCommands.bg;
   globalCommands.rename = globalCommands.renomear;
   globalCommands['sugestão'] = globalCommands.sugestao;
+  globalCommands['divórcio'] = globalCommands.divorcio;
+
+  const isThumbUp = (emoji) => /^👍[\u{1f3fb}-\u{1f3ff}]?$/u.test(emoji);
+  const isThumbDown = (emoji) => /^👎[\u{1f3fb}-\u{1f3ff}]?$/u.test(emoji);
+  const isMarriageAcceptEmoji = (emoji) => isThumbUp(emoji) || ['💍', '❤️', '❤', '✅', '😍'].includes(emoji);
+  const isMarriageRejectEmoji = (emoji) => isThumbDown(emoji) || ['❌', '💔'].includes(emoji);
+
+  async function finalizeMarriageProposal(ctx, proposal) {
+    clearTimeout(proposal.timer);
+    pendingProposals.delete(proposal.proposalKey);
+    if (proposal.messageId) pendingProposals.delete(`msg:${proposal.messageId}`);
+
+    const result = db.marryUsers(proposal.proposerJid, proposal.targetJid, MARRIAGE_COST);
+    if (!result.ok) {
+      if (result.reason === 'already_married') {
+        await proposal.transport.sendText(
+          proposal.groupJid,
+          '💍 Um dos participantes já se casou com outra pessoa antes da confirmação!',
+          [proposal.proposerJid, proposal.targetJid],
+        );
+        return;
+      }
+      if (result.reason === 'insufficient_funds') {
+        await proposal.transport.sendText(
+          proposal.groupJid,
+          `💸 Casamento cancelado! Saldo insuficiente (cada um precisa de *${MARRIAGE_COST} moedas*).`,
+          [proposal.proposerJid, proposal.targetJid],
+        );
+        return;
+      }
+      await proposal.transport.sendText(
+        proposal.groupJid,
+        '⚠️ Não foi possível finalizar o casamento agora.',
+      );
+      return;
+    }
+
+    const nameA = displayNameFor(ctx, proposal.proposerJid);
+    const nameB = displayNameFor(ctx, proposal.targetJid);
+    const caption =
+      `🎉💍 *CASAMENTO REALIZADO!* 💍🎉\n\n` +
+      `Parabéns, @${jidToNumber(proposal.proposerJid)} e @${jidToNumber(proposal.targetJid)}!\n` +
+      `Vocês agora são oficialmente casados globalmente!\n` +
+      `💸 Foram descontadas *${MARRIAGE_COST} moedas* de cada um.\n` +
+      `✨ Bônus ativo: *+10% de XP* quando interagirem no mesmo grupo!`;
+    try {
+      const [avatarA, avatarB] = await Promise.all([
+        resolveProfileAvatar({ ...ctx, transport: proposal.transport, groupJid: proposal.groupJid }, proposal.proposerJid, 'casamento'),
+        resolveProfileAvatar({ ...ctx, transport: proposal.transport, groupJid: proposal.groupJid }, proposal.targetJid, 'casamento'),
+      ]);
+      const card = await generateMarriageCard({ nameA, nameB, avatarA, avatarB });
+      if (typeof proposal.transport.sendImage === 'function') {
+        await proposal.transport.sendImage(proposal.groupJid, card, caption, [proposal.proposerJid, proposal.targetJid]);
+      } else {
+        await proposal.transport.sendText(proposal.groupJid, caption, [proposal.proposerJid, proposal.targetJid]);
+      }
+    } catch (error) {
+      log.warn(`[${proposal.groupJid}] falha ao gerar arte de casamento; enviando texto (${errMsg(error)}).`);
+      await proposal.transport.sendText(proposal.groupJid, caption, [proposal.proposerJid, proposal.targetJid]);
+    }
+  }
+
+  async function handleReaction(reactionCtx) {
+    const messageId = reactionCtx?.targetMessageId ?? reactionCtx?.targetKey?.id;
+    const emoji = String(reactionCtx?.emoji ?? '').trim();
+    if (!messageId || !emoji) return;
+
+    const avisoConfirm = pendingAvisoConfirmations.get(messageId);
+    if (avisoConfirm) {
+      if (!isOwner(reactionCtx)) return;
+      if (isThumbUp(emoji)) {
+        clearTimeout(avisoConfirm.timer);
+        pendingAvisoConfirmations.delete(messageId);
+        let sentCount = 0;
+        let failedCount = 0;
+        for (const [index, groupJid] of avisoConfirm.groups.entries()) {
+          if (index > 0 && announceDelayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, announceDelayMs));
+          }
+          try {
+            const sent = await avisoConfirm.transport.sendText(groupJid, avisoConfirm.announcement);
+            if (sent === false) failedCount++;
+            else sentCount++;
+          } catch (error) {
+            failedCount++;
+            log.error(`falha ao enviar aviso para ${groupJid}: ${errMsg(error)}`);
+          }
+        }
+        await avisoConfirm.report(sentCount, failedCount);
+      } else if (isThumbDown(emoji)) {
+        clearTimeout(avisoConfirm.timer);
+        pendingAvisoConfirmations.delete(messageId);
+        await avisoConfirm.transport.sendText(avisoConfirm.groupJid, '❌ Envio de aviso cancelado.');
+      }
+      return;
+    }
+
+    const proposal = pendingProposals.get(`msg:${messageId}`);
+    if (proposal) {
+      if (resolveCanonicalId(reactionCtx.senderJid) !== proposal.targetCanonical) return;
+      if (isMarriageAcceptEmoji(emoji)) {
+        await finalizeMarriageProposal(reactionCtx, proposal);
+      } else if (isMarriageRejectEmoji(emoji)) {
+        clearTimeout(proposal.timer);
+        pendingProposals.delete(proposal.proposalKey);
+        pendingProposals.delete(`msg:${messageId}`);
+        await proposal.transport.sendText(
+          proposal.groupJid,
+          `💔 @${jidToNumber(proposal.targetJid)} recusou o pedido de casamento de @${jidToNumber(proposal.proposerJid)}.`,
+          [proposal.targetJid, proposal.proposerJid],
+        );
+      }
+    }
+  }
 
   async function handleCommand(ctx, text) {
     const commandText = text.slice(ctx.prefix.length).trim();
@@ -2728,5 +3127,5 @@ export function createRouter({
     }
   }
 
-  return { handle, reprocessPendingAiMentions };
+  return { handle, handleReaction, reprocessPendingAiMentions };
 }

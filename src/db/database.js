@@ -107,6 +107,15 @@ CREATE TABLE IF NOT EXISTS group_tip_progress (
   solo_games INTEGER NOT NULL DEFAULT 0,
   next_tip_index INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS marriages (
+  user_a TEXT NOT NULL,
+  user_b TEXT NOT NULL,
+  married_at TEXT NOT NULL,
+  PRIMARY KEY (user_a, user_b),
+  UNIQUE (user_a),
+  UNIQUE (user_b)
+);
 `;
 
 /** Cria o banco. Para começar do zero, remova o arquivo antes de iniciar o bot. */
@@ -381,6 +390,60 @@ export function createDatabase(dbPath) {
   const getCoinsStmt = db.prepare(
     'SELECT coins FROM user_profiles WHERE user_jid = ?',
   );
+  const getMarriageStmt = db.prepare(
+    'SELECT user_a, user_b, married_at FROM marriages WHERE user_a = ? OR user_b = ? LIMIT 1',
+  );
+  const insertMarriageStmt = db.prepare(
+    'INSERT INTO marriages (user_a, user_b, married_at) VALUES (?, ?, ?)',
+  );
+  const deleteMarriageStmt = db.prepare(
+    'DELETE FROM marriages WHERE user_a = ? AND user_b = ?',
+  );
+  function getMarriage(userJid) {
+    if (!userJid) return null;
+    const row = getMarriageStmt.get(userJid, userJid);
+    if (!row) return null;
+    return {
+      user_a: row.user_a,
+      user_b: row.user_b,
+      partner_jid: row.user_a === userJid ? row.user_b : row.user_a,
+      married_at: row.married_at,
+    };
+  }
+  const marryUsers = db.transaction((userA, userB, cost = 1000, nowMs = Date.now()) => {
+    if (!userA || !userB || userA === userB) {
+      return { ok: false, reason: 'invalid_pair' };
+    }
+    const existingA = getMarriage(userA);
+    if (existingA) return { ok: false, reason: 'already_married', user: userA, partner: existingA.partner_jid };
+    const existingB = getMarriage(userB);
+    if (existingB) return { ok: false, reason: 'already_married', user: userB, partner: existingB.partner_jid };
+    const balanceA = getCoinsStmt.get(userA)?.coins ?? 0;
+    const balanceB = getCoinsStmt.get(userB)?.coins ?? 0;
+    const missing = [];
+    if (balanceA < cost) missing.push({ jid: userA, balance: balanceA });
+    if (balanceB < cost) missing.push({ jid: userB, balance: balanceB });
+    if (missing.length) {
+      return { ok: false, reason: 'insufficient_funds', missing };
+    }
+    debitCoinsStmt.run(cost, userA);
+    debitCoinsStmt.run(cost, userB);
+    const [first, second] = userA < userB ? [userA, userB] : [userB, userA];
+    const marriedAt = new Date(nowMs).toISOString();
+    insertMarriageStmt.run(first, second, marriedAt);
+    return { ok: true, user_a: first, user_b: second, married_at: marriedAt, cost };
+  });
+  const divorceUser = db.transaction((userJid, cost = 500) => {
+    const marriage = getMarriage(userJid);
+    if (!marriage) return { ok: false, reason: 'not_married' };
+    const balance = getCoinsStmt.get(userJid)?.coins ?? 0;
+    if (balance < cost) {
+      return { ok: false, reason: 'insufficient_funds', balance, cost };
+    }
+    debitCoinsStmt.run(cost, userJid);
+    deleteMarriageStmt.run(marriage.user_a, marriage.user_b);
+    return { ok: true, partner_jid: marriage.partner_jid, cost };
+  });
   const listUserItemsStmt = db.prepare(`
     SELECT item_id, purchased_at
     FROM user_items
@@ -838,6 +901,7 @@ export function createDatabase(dbPath) {
       const records = Object.fromEntries(
         getProfileRecordsStmt.all(groupId).map(({ game_id, best_rounds }) => [game_id, best_rounds]),
       );
+      const marriage = getMarriage(userId);
       return {
         user_id: userId,
         user_name: userName,
@@ -851,10 +915,33 @@ export function createDatabase(dbPath) {
         equipped_bg: profile?.equipped_bg ?? 'default',
         equipped_frame: profile?.equipped_frame ?? null,
         equipped_theme: profile?.equipped_theme ?? 'padrao',
+        married_to: marriage?.partner_jid ?? null,
+        married_at: marriage?.married_at ?? null,
         wins,
         totalWins: wins.forca + wins.termo + wins.milhao,
         records,
       };
+    },
+    getMarriage,
+    areMarried(userA, userB) {
+      if (!userA || !userB || userA === userB) return false;
+      const marriage = getMarriage(userA);
+      return Boolean(marriage && marriage.partner_jid === userB);
+    },
+    marryUsers(userA, userB, cost = 1000, nowMs = Date.now()) {
+      if (!Number.isSafeInteger(cost) || cost < 0) {
+        throw new RangeError('o custo do casamento deve ser um inteiro não negativo');
+      }
+      if (!Number.isSafeInteger(nowMs)) {
+        throw new TypeError('o horário do casamento deve ser um timestamp inteiro');
+      }
+      return marryUsers(userA, userB, cost, nowMs);
+    },
+    divorceUser(userJid, cost = 500) {
+      if (!Number.isSafeInteger(cost) || cost < 0) {
+        throw new RangeError('o custo do divórcio deve ser um inteiro não negativo');
+      }
+      return divorceUser(userJid, cost);
     },
     getBio(_groupId, userId) {
       return getUserProfileStmt.get(userId)?.bio ?? '';
@@ -963,6 +1050,7 @@ export function createDatabase(dbPath) {
     transferCoins: [1, 2], claimDaily: [1], getProfile: [1], getBio: [1], setBio: [1],
     getEquippedBg: [1], setEquippedBg: [1], getEquippedFrame: [1], setEquippedFrame: [1],
     getEquippedTheme: [1], setEquippedTheme: [1], isVip: [0], addVip: [0], removeVip: [0],
+    getMarriage: [0], areMarried: [0, 1], marryUsers: [0, 1], divorceUser: [0],
   };
   for (const [name, positions] of Object.entries(userArgs)) {
     const original = api[name];

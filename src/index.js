@@ -47,6 +47,7 @@ connection = await connectToWhatsApp({
   allowSelfCommands: config.allowSelfCommands,
   announceGroupId: config.announceGroupId,
   onMessage: resilience.receive,
+  onReaction: router.handleReaction,
   onDisconnect: resilience.disconnected,
   onReconnect: resilience.reconnected,
   onConnectionOpen: router.reprocessPendingAiMentions,

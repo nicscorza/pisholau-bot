@@ -46,10 +46,16 @@ async function createHarness({
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const sent = [];
+  let nextMsgId = 1;
   const transport = {
     async sendText(jid, text, mentions = [], quoted = null) {
       sent.push({ type: 'text', jid, text, mentions, quoted });
       return true;
+    },
+    async sendTextAndGetKey(jid, text, mentions = []) {
+      const id = `msg-${nextMsgId++}`;
+      sent.push({ type: 'text', jid, text, mentions, keyId: id });
+      return { remoteJid: jid, id, fromMe: true };
     },
     async sendImage(jid, image, caption, mentions = []) {
       sent.push({ type: 'image', jid, image, caption, mentions });
@@ -218,7 +224,31 @@ test('!aviso é exclusivo do dono, envia aos grupos ativos com relatório e resp
     assert.equal(providerCalls, 0);
 
     await t.handle('!aviso mensagem importante', { senderJid: OWNER });
-    const announcements = t.sent.filter((item) => item.text.includes('*AVISO*'));
+    const preview = t.sent.at(-1);
+    assert.match(preview.text, /Confirmação de aviso/);
+    assert.equal(t.sent.filter((item) => item.jid !== GROUP).length, 0);
+
+    // Reação de não-dono é ignorada
+    await t.router.handleReaction({
+      transport: t.transport,
+      groupJid: GROUP,
+      targetMessageId: preview.keyId,
+      emoji: '👍',
+      senderJid: SENDER,
+      senderAltJids: [],
+    });
+    assert.equal(t.sent.filter((item) => item.jid !== GROUP).length, 0);
+
+    // Dono confirma com 👍
+    await t.router.handleReaction({
+      transport: t.transport,
+      groupJid: GROUP,
+      targetMessageId: preview.keyId,
+      emoji: '👍',
+      senderJid: OWNER,
+      senderAltJids: [],
+    });
+    const announcements = t.sent.filter((item) => item.jid !== GROUP && item.text.includes('*AVISO*'));
     assert.deepEqual(
       announcements.map((item) => item.jid),
       ['grupo-a@g.us', 'grupo-b@g.us', 'grupo-c@g.us'],
@@ -245,6 +275,15 @@ test('!aviso é exclusivo do dono, envia aos grupos ativos com relatório e resp
     };
     try {
       await failing.handle('!aviso teste', { senderJid: OWNER });
+      const failPreview = failing.sent.at(-1);
+      await failing.router.handleReaction({
+        transport: failing.transport,
+        groupJid: GROUP,
+        targetMessageId: failPreview.keyId,
+        emoji: '👍',
+        senderJid: OWNER,
+        senderAltJids: [],
+      });
       assert.match(failing.sent.at(-1).text, /Aviso enviado para 1 grupo/);
       assert.match(failing.sent.at(-1).text, /1 grupo não recebeu/);
     } finally {
