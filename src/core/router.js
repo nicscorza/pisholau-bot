@@ -25,7 +25,7 @@ import {
 } from '../utils/shipCard.js';
 import { shopItems } from '../data/shopItems.js';
 import { getXpProgress } from '../utils/xpProgress.js';
-import { OWNER_JID, OWNER_NAME } from '../config.js';
+import { getOwnerJids, OWNER_JID } from '../config.js';
 import { hasVipAccess } from '../db/database.js';
 import {
   createSticker,
@@ -101,6 +101,96 @@ export function mentionsBotName(text) {
   return /(?<![a-z0-9_])(?:pisholau|bot)(?![a-z0-9_])/i.test(normalized);
 }
 const isVip = (ctx, db) => senderIds(ctx).some((id) => hasVipAccess(db, id));
+
+const normalizeNameKey = (value) =>
+  String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const SYMBOL_NAME_ALIASES = {
+  '.': ['ponto', 'ponto final'],
+  ',': ['virgula', 'vírgula'],
+  '?': ['interrogacao', 'interrogação', 'ponto de interrogacao', 'ponto de interrogação'],
+  '!': ['exclamacao', 'exclamação', 'ponto de exclamacao', 'ponto de exclamação'],
+  '~': ['til'],
+  '-': ['traco', 'traço', 'hifen', 'hífen', 'menos'],
+  '_': ['underline', 'sublinhado', 'tracinho'],
+  '@': ['arroba'],
+  '#': ['cerquilha', 'jogo da velha', 'hashtag'],
+  '*': ['asterisco'],
+  '+': ['mais', 'soma'],
+  '=': ['igual'],
+  '...': ['reticencias', 'reticências'],
+};
+
+const cleanReference = (value) => normalizeNameKey(value)
+  .replace(/^(?:e\s+)?(?:o|a|os|as|um|uma|esse|essa|este|esta|aquele|aquela)\s+/, '')
+  .trim();
+
+const cleanAliasValue = (value) => {
+  let alias = String(value ?? '').trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .replace(/[.,;!?]+$/g, '')
+    .trim();
+  alias = alias.split(/\s+(?:e|mas|que|porque|quando|depois)\s+/i)[0].trim();
+  if (!alias || alias.length > 40 || /^[!\/#]/.test(alias)) return '';
+  return alias;
+};
+
+/** Reconhece frases curtas do tipo "o ponto se chama Renata" e "meu nome é Ana". */
+export function parseAliasStatements(rawText) {
+  const text = String(rawText ?? '')
+    .trim()
+    .replace(/^(?:pisholau|bot)\b[\s,:;-]*/i, '');
+  if (!text || text.length > 400) return [];
+  const results = [];
+  const aliasPattern = `([\\p{L}][^,.;!?\\n]{0,40}?)`;
+  const selfPatterns = [
+    new RegExp(`\\b(?:meu nome (?:é|e)|eu me chamo|me chama de|pode me chamar de)\\s+${aliasPattern}(?=\\s+(?:e|mas|que|porque)\\b|[,.;!?]|$)`, 'iu'),
+    new RegExp(`\\bmeu nome (?:é|e)\\s+${aliasPattern}`, 'iu'),
+  ];
+  for (const pattern of selfPatterns) {
+    const match = text.match(pattern);
+    if (match) {
+      const alias = cleanAliasValue(match[1]);
+      if (alias) {
+        results.push({ kind: 'self', alias });
+        break;
+      }
+    }
+  }
+  const verbs = '(?:se chama|chama-se|é chamad[oa] de|eh chamad[oa] de|pode (?:ser )?chamad[oa] de|pode (?:ser )?chamar de|na verdade (?:é|se chama)|na real (?:é|se chama))';
+  const pronounPattern = new RegExp(
+    `\\b(?:ele|ela|essa pessoa|esse cara|essa mina|o nome (?:dele|dela)|dele|dela)\\s+${verbs}\\s+${aliasPattern}(?=\\s+(?:e|mas|que|porque)\\b|[,.;!?]|$)`,
+    'iu',
+  );
+  const pronounMatch = text.match(pronounPattern);
+  if (pronounMatch) {
+    const alias = cleanAliasValue(pronounMatch[2]);
+    if (alias) results.push({ kind: 'pronoun', alias });
+  }
+  const generalPattern = new RegExp(
+    `(?:^|[,;]\\s*)([^,;.!?\\n]{1,70}?)\\s+${verbs}\\s+${aliasPattern}(?=\\s+(?:e|mas|que|porque)\\b|[,.;!?]|$)`,
+    'iu',
+  );
+  const generalMatch = text.match(generalPattern);
+  if (generalMatch) {
+    const alias = cleanAliasValue(generalMatch[2]);
+    let reference = String(generalMatch[1] ?? '').trim()
+      .replace(/^(?:e|então|entao|olha|tipo|tipo assim)\s+/i, '')
+      .trim();
+    reference = reference.replace(/^(?:o|a|um|uma|esse|essa|aquele|aquela)\s+/i, '').trim();
+    if (alias && reference) results.push({ kind: 'reference', reference, alias });
+  }
+  return results;
+}
+
+export function hasAliasStatement(text) {
+  return parseAliasStatements(text).length > 0;
+}
 const normalizeThemeName = (value) => String(value ?? '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
@@ -369,12 +459,16 @@ export function createRouter({
   const messageXpCooldownMs = Number.isFinite(Number(xpCooldownMs))
     ? Math.max(0, Number(xpCooldownMs))
     : MESSAGE_XP_COOLDOWN_MS;
-  const isOwner = (ctx) => senderIds(ctx).some((id) => {
+  const ownerJids = () => {
+    const ids = typeof getOwnerJids === 'function' ? getOwnerJids() : [];
+    return ids.length ? ids : (OWNER_JID ? [OWNER_JID] : []);
+  };
+  const isOwnerId = (id) => {
+    if (!id) return false;
     if (typeof db.isOwner === 'function') return db.isOwner(id);
-    const configuredOwner = process.env.OWNER_JID?.trim() || OWNER_JID;
-    return Boolean(configuredOwner) && id === configuredOwner;
-  });
-  const currentOwnerName = () => process.env.OWNER_NAME?.trim() || OWNER_NAME;
+    return ownerJids().some((ownerId) => id === ownerId);
+  };
+  const isOwner = (ctx) => senderIds(ctx).some((id) => isOwnerId(id));
   const isBotAddressed = (ctx) =>
     Boolean(ctx.isBotMentioned || ctx.isReplyToBot || ctx.isBotNameTriggered);
   const byType = new Map(games.map((g) => [g.type, g]));
@@ -432,11 +526,11 @@ export function createRouter({
       if (index > 0) {
         await new Promise((resolve) => setTimeout(resolve, AI_REPLY_LINE_DELAY_MS));
       }
-      const lineMentions = [...new Set([
-        ...(index === 0 && ctx.isGroup && ctx.senderJid ? [ctx.senderJid] : []),
-        ...memberMentions
-          .filter((jid) => new RegExp(`@${jidToNumber(jid)}(?!\\d)`).test(line)),
-      ])];
+      // Só menciona quem realmente aparece como @número na linha (nada de marcar o remetente por padrão).
+      const lineMentions = [...new Set(
+        memberMentions
+          .filter((jid) => jid && new RegExp(`@${jidToNumber(jid)}(?!\\d)`).test(line)),
+      )];
       let sent;
       try {
         sent = await ctx.transport.sendText(
@@ -458,12 +552,6 @@ export function createRouter({
   }
 
   const messageXpCooldown = new Map();
-  const isOwnerId = (id) => {
-    if (!id) return false;
-    if (typeof db.isOwner === 'function') return db.isOwner(id);
-    const configuredOwner = process.env.OWNER_JID?.trim() || OWNER_JID;
-    return Boolean(configuredOwner) && id === configuredOwner;
-  };
   const resolveCanonicalId = (id) =>
     (typeof db.resolveUserId === 'function' ? db.resolveUserId(id) : id) ?? id;
   const heavyCooldown = createCooldownLimiter();
@@ -511,20 +599,49 @@ export function createRouter({
     }
     return DEFAULT_AVATAR;
   }
+  const aliasForIds = (ids) => {
+    if (typeof db.getUserAlias !== 'function') return null;
+    for (const id of ids ?? []) {
+      if (!id) continue;
+      try {
+        const alias = db.getUserAlias(id);
+        if (alias && String(alias).trim()) return String(alias).trim();
+      } catch {
+        /* alias indisponível */
+      }
+    }
+    return null;
+  };
+  const isUsableName = (value, jid = null, { rejectSymbols = false } = {}) => {
+    const name = String(value ?? '').trim();
+    if (!name) return false;
+    if (/^\d+$/.test(name)) return false;
+    if (jid?.endsWith('@lid') && name === jidToNumber(jid)) return false;
+    if (rejectSymbols && /^[.\-_~,;:!?@#*+=]+$/.test(name)) return false;
+    return true;
+  };
   const displayNameFor = (ctx, userId) => {
+    const sameAsSender = resolveCanonicalId(userId) === resolveCanonicalId(ctx.senderJid);
+    const ids = [
+      userId,
+      resolveCanonicalId(userId),
+      ...(sameAsSender ? senderIds(ctx) : []),
+    ];
+    const alias = aliasForIds(ids);
     let savedName = null;
     try {
       savedName = db.getProfile(ctx.groupJid, userId)?.user_name ?? null;
     } catch {
       savedName = null;
     }
-    const pushName = ctx.senderName?.trim();
-    const isRawLidName = (value) => userId?.endsWith('@lid') && value === jidToNumber(userId);
-    return [pushName, savedName].find((value) => value && !isRawLidName(value))
+    const pushName = sameAsSender ? ctx.senderName?.trim() : null;
+    return [alias, pushName, savedName].find((value) => isUsableName(value, userId))
       || jidToNumber(userId)
       || 'Jogador';
   };
   const savedNameFor = (ctx, userId) => {
+    const alias = aliasForIds([userId, resolveCanonicalId(userId)]);
+    if (alias) return alias;
     try {
       const name = String(db.getProfile(ctx.groupJid, userId)?.user_name ?? '').trim();
       if (name) return name;
@@ -595,7 +712,9 @@ export function createRouter({
           fallbackName = '';
         }
       }
-      const name = fallbackName || jidToNumber(ids[0]) || 'Membro';
+      const alias = aliasForIds(ids);
+      const baseName = fallbackName || '';
+      const name = alias || baseName || jidToNumber(ids[0]) || 'Membro';
       const ownerFlag = Boolean(
         flags.isOwner
         || ids.some(isOwnerId)
@@ -604,7 +723,11 @@ export function createRouter({
       if (existing) {
         existing.ids = [...new Set([...existing.ids, ...ids])];
         existing.isOwner = existing.isOwner || ownerFlag;
-        if ((!existing.name || existing.name === jidToNumber(existing.jid)) && name) {
+        if (!existing.originalName && baseName) existing.originalName = baseName;
+        if (alias) existing.alias = alias;
+        if (existing.alias) {
+          existing.name = existing.alias;
+        } else if ((!existing.name || existing.name === jidToNumber(existing.jid)) && name) {
           existing.name = name;
         }
         if (activity) {
@@ -620,6 +743,8 @@ export function createRouter({
         jid: ids[0],
         ids,
         name,
+        alias: alias || null,
+        originalName: baseName || null,
         isOwner: ownerFlag,
         activityScore: activity
           ? (Number(activity.messages) || 0) * 100 + (Number(activity.xp) || 0)
@@ -676,15 +801,154 @@ export function createRouter({
     return { groupName, members: current.length ? current : notBot };
   }
 
-  /** Positiva favorece o criador; sorteio é aleatório de verdade (feito aqui, não pela IA). */
+  /** Sorteio/escolha é aleatório de verdade; nunca favorece o dono automaticamente. */
   function choosePerson(members, kind) {
-    if (kind === 'positive') {
-      const owner = members.find((member) => member.isOwner);
-      if (owner) return owner;
-    }
+    if (!members.length) return null;
     const others = kind === 'other' ? members.filter((member) => !member.isOwner) : members;
     const pool = others.length ? others : members;
     return pool[Math.floor(Math.random() * pool.length)] ?? null;
+  }
+
+  const findMemberByJid = (members, jid) => {
+    if (!jid) return null;
+    const canonical = resolveCanonicalId(jid);
+    return (members ?? []).find((member) =>
+      [member.jid, ...(member.ids ?? [])].filter(Boolean)
+        .some((id) => id === jid || resolveCanonicalId(id) === canonical)) ?? null;
+  };
+
+  /** Resolve o nome do dono exclusivamente a partir dos IDs/JIDs dele (nunca por nome fixo). */
+  async function resolveOwnerName(ctx, groupContext = null) {
+    const members = groupContext?.members ?? [];
+    const ownerMember = members.find((member) => member.isOwner || member.ids?.some(isOwnerId)) ?? null;
+    const ids = new Set([
+      ...ownerJids(),
+      ...ownerJids().map((id) => resolveCanonicalId(id)),
+      ...(ownerMember?.jid ? [ownerMember.jid] : []),
+      ...(ownerMember?.ids ?? []),
+    ]);
+    if (isOwner(ctx)) {
+      for (const id of senderIds(ctx)) {
+        ids.add(id);
+        ids.add(resolveCanonicalId(id));
+      }
+    }
+    const idList = [...ids].filter(Boolean);
+    const alias = aliasForIds(idList);
+    if (isUsableName(alias, null, { rejectSymbols: true })) return alias;
+    const memberAlias = ownerMember?.alias;
+    if (isUsableName(memberAlias, null, { rejectSymbols: true })) return memberAlias;
+    if (isOwner(ctx) && isUsableName(ctx.senderName, ctx.senderJid, { rejectSymbols: true })) {
+      return String(ctx.senderName).trim();
+    }
+    const memberName = ownerMember?.name ?? ownerMember?.originalName;
+    if (isUsableName(memberName, ownerMember?.jid, { rejectSymbols: true })) return String(memberName).trim();
+    for (const lookupName of ['getContactName', 'resolveContactName', 'getKnownName']) {
+      const lookup = ctx.transport?.[lookupName];
+      if (typeof lookup !== 'function') continue;
+      for (const id of idList) {
+        try {
+          const result = await lookup.call(ctx.transport, id);
+          const value = typeof result === 'string'
+            ? result
+            : (result?.name ?? result?.notify ?? result?.verifiedName ?? result?.alias ?? '');
+          if (isUsableName(value, id, { rejectSymbols: true })) return String(value).trim();
+        } catch {
+          /* contato indisponível */
+        }
+      }
+    }
+    for (const id of idList) {
+      try {
+        const name = db.getProfile(ctx.groupJid, id)?.user_name;
+        if (isUsableName(name, id, { rejectSymbols: true })) return String(name).trim();
+      } catch {
+        /* perfil indisponível */
+      }
+    }
+    return '';
+  }
+
+  const memberMatchesReference = (member, reference) => {
+    const refRaw = String(reference ?? '').trim().toLowerCase();
+    const refNorm = cleanReference(reference) || normalizeNameKey(reference);
+    if (!refRaw && !refNorm) return false;
+    const names = [
+      member.alias,
+      member.originalName,
+      member.name,
+    ].map((value) => String(value ?? '').trim()).filter(Boolean);
+    for (const name of names) {
+      if (name.toLowerCase() === refRaw) return true;
+      const normalized = normalizeNameKey(name);
+      if (normalized && refNorm && normalized === refNorm) return true;
+      for (const [symbol, aliases] of Object.entries(SYMBOL_NAME_ALIASES)) {
+        if (name === symbol && aliases.some((alias) => normalizeNameKey(alias) === refNorm)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  /** Aprende apelidos/nomes reais por JID/LID a partir de frases como "o ponto se chama Renata". */
+  async function learnAliasesFromMessage(ctx, text) {
+    if (!ctx.isGroup || ctx.fromMe) return false;
+    const statements = parseAliasStatements(text);
+    if (!statements.length) return false;
+    let groupContext = null;
+    try {
+      groupContext = await resolveGroupContext(ctx);
+    } catch {
+      groupContext = null;
+    }
+    const members = groupContext?.members ?? [];
+    const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
+    const explicitTargetIds = [...new Set([
+      ...(ctx.mentionedJids ?? []),
+      ctx.repliedJid,
+    ].filter((id) => id && !botIds.has(id)))];
+    let learned = false;
+    for (const statement of statements) {
+      const alias = cleanAliasValue(statement.alias);
+      if (!alias) continue;
+      let targetIds = [];
+      if (statement.kind === 'self') {
+        targetIds = senderIds(ctx);
+      } else if (statement.kind === 'pronoun') {
+        for (const targetId of explicitTargetIds) {
+          const member = findMemberByJid(members, targetId);
+          targetIds.push(...(member?.ids ?? [targetId]));
+        }
+      } else if (statement.kind === 'reference') {
+        const targetMember = explicitTargetIds
+          .map((id) => findMemberByJid(members, id))
+          .find(Boolean);
+        const normalizedRef = normalizeNameKey(statement.reference);
+        const refersToContextPerson = /^(?:ele|ela|dele|dela|pessoa|essa pessoa|esse cara|essa mina|cara|mina)$/
+          .test(cleanReference(statement.reference) || normalizedRef);
+        if (refersToContextPerson && targetMember) {
+          targetIds = targetMember.ids ?? [targetMember.jid];
+        } else {
+          const matches = members.filter((member) => memberMatchesReference(member, statement.reference));
+          const uniqueMatches = new Map();
+          for (const member of matches) {
+            uniqueMatches.set(resolveCanonicalId(member.jid), member);
+          }
+          if (uniqueMatches.size === 1) {
+            const [match] = uniqueMatches.values();
+            targetIds = match.ids ?? [match.jid];
+          } else if (uniqueMatches.size > 1) {
+            log.info(`[${ctx.groupJid}] apelido "${alias}" não aprendido: referência "${statement.reference}" é ambígua entre ${uniqueMatches.size} membros.`);
+          }
+        }
+      }
+      const cleanTargets = [...new Set(targetIds.filter((id) => typeof id === 'string' && id.trim()))];
+      if (!cleanTargets.length) continue;
+      for (const id of cleanTargets) db.setUserAlias?.(id, alias);
+      learned = true;
+    }
+    return learned;
   }
 
   async function awardGroupMessageXp(ctx) {
@@ -1011,19 +1275,30 @@ export function createRouter({
   }
 
   /** Gerado a partir do próprio !ajuda, para nunca divergir dos comandos reais. */
-  function botKnowledge(activePrefix) {
+  function botKnowledge(activePrefix, forOwner = false) {
     const starts = games
       .map((game) => `${game.name}: ${game.startCommands.map((c) => activePrefix + c).join(' ou ')}`)
       .join('\n');
     // Marcador no lugar do prefixo: "*" ou "_" sumiriam junto com o markdown.
-    const help = helpText('\u0002', false)
+    const help = helpText('\u0002', Boolean(forOwner))
       .replace(/[*_`]/g, '')
       .replace(/\p{Extended_Pictographic}\uFE0F?/gu, '')
       .replace(/^[ \t]+|[ \t]+$/gm, '')
       .replace(/\n{2,}/g, '\n')
       .replace(/<([^<>\n]+)>/g, '[$1]')
       .replaceAll('\u0002', activePrefix);
-    return `para começar cada jogo:\n${starts}\n${help}`;
+    const escapedPrefix = String(activePrefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const commandSet = new Set(
+      [...help.matchAll(new RegExp(`${escapedPrefix}([a-z0-9]+)`, 'gi'))]
+        .map((match) => `${activePrefix}${match[1]}`),
+    );
+    for (const game of games) {
+      for (const command of game.startCommands ?? []) commandSet.add(`${activePrefix}${command}`);
+      for (const command of game.commands ?? []) commandSet.add(`${activePrefix}${command}`);
+    }
+    const catalog = [...commandSet].filter((command) => command.length > activePrefix.length).join(', ');
+    return `comandos reais que existem (e somente estes; nunca combine nem invente outros):\n${catalog}\n\n` +
+      `para começar cada jogo:\n${starts}\n${help}`;
   }
   /** Comando exato quando a pessoa diz que quer jogar algo. */
   function playCommandFor(text, activePrefix) {
@@ -1086,25 +1361,52 @@ export function createRouter({
       }
       const members = groupContext?.members ?? [];
       const botIds = new Set(ctx.transport.getBotIds?.() ?? []);
-      // Se a pessoa já marcou alguém, não sorteamos outra por cima.
-      const namedSomeone = (ctx.mentionedJids ?? []).some((jid) => !botIds.has(jid));
-      const kind = namedSomeone ? null : detectPeopleQuestion(ctx.text);
-      const chosenMember = kind ? choosePerson(members, kind) : null;
+      // Se a pessoa já marcou ou citou/responder a alguém, não sorteamos outra pessoa por cima.
+      const mentionedTargets = (ctx.mentionedJids ?? []).filter((jid) => jid && !botIds.has(jid));
+      const repliedTarget = ctx.repliedJid && !botIds.has(ctx.repliedJid) ? ctx.repliedJid : null;
+      const explicitTarget = mentionedTargets[0] ?? repliedTarget ?? null;
+      const explicitMember = explicitTarget ? findMemberByJid(members, explicitTarget) : null;
+      const hasQuotedOrNamedPerson = Boolean(
+        explicitTarget || ctx.repliedJid || ctx.quotedText || mentionedTargets.length,
+      );
+      const kind = detectPeopleQuestion(ctx.text);
+      let chosenMember = null;
+      if (kind && explicitMember) {
+        // A pergunta é sobre pessoas e a mensagem já aponta alguém: usa essa pessoa, não sorteia outra.
+        chosenMember = explicitMember;
+      } else if (kind === 'sorteio') {
+        chosenMember = choosePerson(members, kind);
+      } else if (kind && !hasQuotedOrNamedPerson) {
+        chosenMember = choosePerson(members, kind);
+      }
+      const ownerName = await resolveOwnerName(ctx, groupContext);
+      const ownerJid = ownerJids()[0] ?? '';
+      const contextInstruction = explicitMember
+        ? ` a mensagem atual está respondendo/citando ${explicitMember.name} (id: ${explicitMember.jid}); ` +
+          'se for marcar alguém, marque somente essa pessoa se fizer sentido no contexto, nunca outra aleatória.'
+        : (ctx.quotedText
+          ? ' há uma mensagem citada no contexto; respeite o assunto e as pessoas citadas e não marque ninguém aleatório.'
+          : '');
       const reply = await generateReply({
         text,
         userId: ctx.senderJid,
         chatId: ctx.groupJid,
-        sender: ctx.senderName?.trim() || jidToNumber(ctx.senderJid),
+        sender: displayNameFor(ctx, ctx.senderJid),
         prefix: ctx.prefix,
-        botKnowledge: botKnowledge(ctx.prefix),
+        botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
         onCooldown: () => { cooledDown = true; },
         history,
         skipCooldown,
         isOwner: isOwner(ctx),
-        ownerName: currentOwnerName(),
+        ownerName,
+        ownerJid,
+        knownNames: members
+          .filter((member) => member.alias)
+          .map((member) => ({ jid: member.jid, ids: member.ids, alias: member.alias })),
         groupName: groupContext?.groupName ?? ctx.groupName ?? null,
         groupMembers: members,
         chosenMember,
+        extraInstruction: contextInstruction,
       });
       if (!reply) {
         releaseGreetingOnFailure();
@@ -1131,7 +1433,7 @@ export function createRouter({
       const playCommand = playCommandFor(ctx.text, ctx.prefix);
       if (recovering) message = `${pickRecoveryPhrase()}\n\n${message}`;
       const sent = await sendAiReply(ctx, message, {
-        memberMentions: members.map((member) => member.jid),
+        memberMentions: members.flatMap((member) => member.ids?.length ? member.ids : [member.jid]),
         commandHint: playCommand && !answer.includes(playCommand) ? `manda ${playCommand} pra começar` : null,
       });
       if (!sent) {
@@ -1218,17 +1520,19 @@ export function createRouter({
     if (messageKey) processingAiMessages.add(messageKey);
     let cooledDown = false;
     try {
+      const ownerName = await resolveOwnerName(ctx);
       const reply = await generateReply({
         text: ctx.text,
         userId: ctx.senderJid,
         chatId: ctx.groupJid,
-        sender: ctx.senderName?.trim() || jidToNumber(ctx.senderJid),
+        sender: displayNameFor(ctx, ctx.senderJid),
         prefix: ctx.prefix,
-        botKnowledge: botKnowledge(ctx.prefix),
+        botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
         onCooldown: () => { cooledDown = true; },
         history,
         isOwner: isOwner(ctx),
-        ownerName: currentOwnerName(),
+        ownerName,
+        ownerJid: ownerJids()[0] ?? '',
       });
       if (!reply) {
         if (isFirstInteraction) releasePrivateIntroduction(ctx.senderJid);
@@ -2111,9 +2415,10 @@ export function createRouter({
       }
       const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
       if (botIds.has(targetJid)) {
+        const ownerName = await resolveOwnerName(ctx);
         await say(
           ctx,
-          `😂 Ei, calma lá! Eu já sou casado e 100% fiel ao meu dono *${OWNER_NAME}*! 💍`,
+          `😂 Ei, calma lá! Eu já sou casado e 100% fiel ao meu dono${ownerName ? ` *${ownerName}*` : ''}! 💍`,
         );
         return;
       }
@@ -3716,8 +4021,8 @@ export function createRouter({
     if (!playerJid) return;
     const playerName = String(session.data?.starterName ?? '').trim()
       || otherPlayerName(ctx, playerJid);
-    const intruderName = String(ctx.senderName ?? '').trim()
-      || displayNameFor(ctx, ctx.senderJid);
+    const intruderName = displayNameFor(ctx, ctx.senderJid)
+      || String(ctx.senderName ?? '').trim();
     const gameName = byType.get(session.type)?.name ?? session.type;
     const tagIntruder = `@${jidToNumber(ctx.senderJid)}`;
     const tagPlayer = `@${jidToNumber(playerJid)}`;
@@ -3737,17 +4042,19 @@ export function createRouter({
 
     let reply = null;
     try {
+      const ownerName = await resolveOwnerName(ctx);
       reply = await generateReply({
         text: ctx.text,
         userId: ctx.senderJid,
         chatId: ctx.groupJid,
         sender: intruderName,
         prefix: ctx.prefix,
-        botKnowledge: botKnowledge(ctx.prefix),
+        botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
         history,
         skipCooldown: true,
         isOwner: isOwner(ctx),
-        ownerName: currentOwnerName(),
+        ownerName,
+        ownerJid: ownerJids()[0] ?? '',
         groupName: ctx.groupName ?? null,
         groupMembers,
         extraInstruction:
@@ -3814,6 +4121,14 @@ export function createRouter({
         return await handleCommand(ctx, text);
       }
 
+      if (ctx.isGroup && !ctx.fromMe && hasAliasStatement(text)) {
+        try {
+          await learnAliasesFromMessage(ctx, text);
+        } catch (error) {
+          log.warn(`[${ctx.groupJid}] falha ao aprender apelido: ${errMsg(error)}`);
+        }
+      }
+
       const explicitBotAddress = Boolean(ctx.isBotMentioned || ctx.isReplyToBot);
       const botNameTriggered =
         ctx.isGroup && !ctx.fromMe && !explicitBotAddress && mentionsBotName(text);
@@ -3824,7 +4139,7 @@ export function createRouter({
         : getRecentChatMessages(ctx.groupJid);
       const sender = ctx.fromMe
         ? 'Pisholau'
-        : ctx.senderName?.trim() || jidToNumber(ctx.senderJid);
+        : displayNameFor(ctx, ctx.senderJid);
       rememberChatMessage(ctx.groupJid, sender, text);
 
       if (ctx.isGroup && !ctx.fromMe) {

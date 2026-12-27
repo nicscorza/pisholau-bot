@@ -3,8 +3,26 @@ import dotenv from 'dotenv';
 dotenv.config();
 dotenv.config({ path: '.env.local', override: true });
 
-export const OWNER_JID = process.env.OWNER_JID?.trim() || '102302077702167@lid';
-export const OWNER_NAME = process.env.OWNER_NAME?.trim() || 'Nícolas';
+const parseOwnerIds = (raw) => [...new Set(
+  String(raw ?? '')
+    .split(/[,;\s]+/)
+    .map((id) => id.trim())
+    .filter(Boolean),
+)];
+
+const initialOwnerIds = parseOwnerIds(
+  process.env.OWNER_JID?.trim()
+  || process.env.OWNER_ID?.trim()
+  || '102302077702167@lid',
+);
+export const OWNER_JIDS = Object.freeze(initialOwnerIds);
+export const OWNER_JID = initialOwnerIds[0];
+
+/** IDs do dono (JID/LID) lidos dinamicamente; reconhecimento é sempre por ID, nunca por nome. */
+export function getOwnerJids() {
+  const raw = process.env.OWNER_JID?.trim() || process.env.OWNER_ID?.trim();
+  return raw ? parseOwnerIds(raw) : [...OWNER_JIDS];
+}
 
 const envNumber = (value, fallback) => {
   const parsed = Number(value);
@@ -21,7 +39,7 @@ export const config = {
   dbPath: process.env.DB_PATH || 'data/pisholau.db',
   authDir: process.env.AUTH_DIR || 'auth_info',
   ownerJid: OWNER_JID,
-  ownerName: OWNER_NAME,
+  ownerJids: [...OWNER_JIDS],
   baileysLogLevel: process.env.BAILEYS_LOG_LEVEL || 'silent',
   allowSelfCommands: process.env.ALLOW_SELF_COMMANDS === 'true',
   commandCooldownMs: Number(process.env.COMMAND_COOLDOWN_MS) || 2000,

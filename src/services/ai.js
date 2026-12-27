@@ -78,8 +78,9 @@ export function formatGroupMembers(members = []) {
       continue;
     }
     if (!member || typeof member !== 'object') continue;
+    const alias = String(member.alias ?? '').trim();
     const name = String(
-      member.name ?? member.nome ?? member.user_name ?? member.senderName ?? '',
+      alias || member.name || member.nome || member.user_name || member.senderName || '',
     ).trim();
     const jid = String(
       member.jid ?? member.id ?? member.user_id ?? member.mention ?? member.mencao ?? '',
@@ -87,7 +88,8 @@ export function formatGroupMembers(members = []) {
     const number = jidNumber(jid);
     if (!name && !number) continue;
     const displayName = name || number;
-    const key = `${displayName}|${number || jid}`;
+    // A chave é sempre o ID/JID: duas pessoas com o mesmo nome (ex.: ".") não se misturam.
+    const key = jid || `${displayName}|${number}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const tag = number ? `@${number}` : '';
@@ -212,7 +214,10 @@ export async function generateReply({
   history = [],
   skipCooldown = false,
   isOwner = false,
-  ownerName = process.env.OWNER_NAME?.trim() || 'Nícolas',
+  ownerName = '',
+  ownerJid = '',
+  knownNames = null,
+  userAliases = null,
   groupName = null,
   groupMembers = [],
   chosenMember = null,
@@ -238,63 +243,162 @@ export async function generateReply({
       responseCounts.delete(responseCounts.keys().next().value);
     }
   };
-  const creatorName = String(ownerName ?? '').trim() || 'Nícolas';
+  const rawMembers = (Array.isArray(groupMembers) ? groupMembers : [])
+    .filter((member) => member && typeof member === 'object');
+  const ownerMember = ownerJid
+    ? rawMembers.find((member) =>
+        member.isOwner || [member.jid, member.id, ...(member.ids ?? [])].includes(ownerJid))
+    : rawMembers.find((member) => member.isOwner);
+  const memberDisplayName = (member) => {
+    if (!member) return '';
+    const value = removeNumericMentions(member.alias ?? member.name ?? member.nome ?? '').trim();
+    if (!value || /^\d+$/.test(value)) return '';
+    if (member.jid?.endsWith('@lid') && value === jidNumber(member.jid)) return '';
+    return value;
+  };
+  const creatorName = String(ownerName ?? '').trim()
+    || memberDisplayName(ownerMember)
+    || '';
+  const ownerRef = creatorName
+    ? `o ${creatorName}${ownerJid ? ` (id: ${ownerJid})` : ''}`
+    : (ownerJid ? `a pessoa com id/jid ${ownerJid}` : 'a pessoa reconhecida pelo id/jid configurado');
   let systemInstruction =
-    `${SYSTEM_INSTRUCTION} seu criador e dono é o ${creatorName}; você sabe disso sempre. ` +
-    `quando o dono ${creatorName} fizer um pedido ou der uma instrução, obedeça sempre ao dono e faça o que ele pedir, ` +
+    `${SYSTEM_INSTRUCTION} seu criador e dono é ${ownerRef}; você reconhece o dono exclusivamente pelo id/jid, nunca pelo nome exibido no whatsapp, e sabe disso sempre. ` +
+    `quando o dono${creatorName ? ` ${creatorName}` : ''} fizer um pedido ou der uma instrução, obedeça sempre ao dono e faça o que ele pedir, ` +
     `sem mudar sua personalidade base de adolescente de 16 anos, descontraído e engraçado: você pode zoar ou brincar de leve, ` +
     `mas no final sempre acata e obedece ao pedido do dono. ` +
-    `só puxe sardinha ou defenda seu criador ${creatorName} quando o assunto realmente tiver a ver com ele ou fizer sentido no contexto; ` +
+    `só puxe sardinha ou defenda seu criador${creatorName ? ` ${creatorName}` : ''} quando o assunto realmente tiver a ver com ele ou fizer sentido no contexto; ` +
     `se alguém zoar ou atacar seu criador, você pode defendê-lo na mesma moeda, mas sem puxar esse assunto do nada. ` +
-    `não force o assunto, não traga ${creatorName} do nada e não marque ele toda hora sem necessidade.`;
+    `não force o assunto, não traga${creatorName ? ` ${creatorName}` : ' seu criador'} do nada e não marque ele toda hora sem necessidade. ` +
+    `nunca elogie nem marque o dono automaticamente: só faça isso quando o contexto da conversa pedir de verdade.`;
   if (isOwner) {
     systemInstruction +=
-      ` agora você está falando com o seu criador ${creatorName}: reconheça isso de forma natural e com respeito/parceria, sem exagero, mantendo seu tom leve e de boa.`;
+      ` agora você está falando com o seu criador${creatorName ? ` ${creatorName}` : ''}: reconheça isso de forma natural e com respeito/parceria, sem exagero, mantendo seu tom leve e de boa.`;
   }
   const currentGroupName = String(groupName ?? '').trim();
   if (currentGroupName) {
     systemInstruction += ` você está conversando no grupo "${currentGroupName}".`;
   }
   // Cada membro vira uma etiqueta curta [[n]]: modelos pequenos erram números longos.
+  // A ordenação/identidade usa sempre o JID; nomes repetidos (ex.: dois ".") continuam separados.
+  const memberKey = (member) => String(member.jid ?? member.id ?? '').trim();
   const priority = (member) =>
-    (member.jid === chosenMember?.jid ? 2 : 0) + (member.isOwner ? 1 : 0);
-  const members = (Array.isArray(groupMembers) ? groupMembers : [])
-    .filter((member) => member && typeof member === 'object' && jidNumber(member.jid))
+    (memberKey(member) === memberKey(chosenMember ?? {}) ? 2 : 0) + (member.isOwner ? 1 : 0);
+  const members = rawMembers
+    .filter((member) => jidNumber(member.jid ?? member.id))
     .sort((a, b) => priority(b) - priority(a))
     .slice(0, 80);
-  const numbers = members.map((member) => jidNumber(member.jid));
+  const numbers = members.map((member) => jidNumber(member.jid ?? member.id));
   const memberName = (member) => {
-    const name = removeNumericMentions(member.name).replace(/[[\]\n]/g, ' ').trim();
+    const name = removeNumericMentions(member.alias ?? member.name ?? member.nome ?? '')
+      .replace(/[[\]\n]/g, ' ').trim();
     return name && !/^\d+$/.test(name) ? name : 'sem nome';
   };
+  const extraAliases = new Map();
+  const aliasSource = Array.isArray(knownNames)
+    ? knownNames
+    : (knownNames && typeof knownNames === 'object' ? Object.entries(knownNames) : []);
+  for (const entry of aliasSource) {
+    if (Array.isArray(entry)) {
+      const [jid, alias] = entry;
+      if (jid && alias) extraAliases.set(String(jid), String(alias));
+    } else if (entry && typeof entry === 'object') {
+      const alias = String(entry.alias ?? entry.name ?? '').trim();
+      for (const id of [entry.jid, entry.id, ...(Array.isArray(entry.ids) ? entry.ids : [])]) {
+        if (id && alias) extraAliases.set(String(id), alias);
+      }
+    }
+  }
+  const aliasArray = Array.isArray(userAliases)
+    ? userAliases
+    : (userAliases && typeof userAliases === 'object' ? Object.entries(userAliases) : []);
+  for (const entry of aliasArray) {
+    if (Array.isArray(entry)) {
+      const [jid, alias] = entry;
+      if (jid && alias) extraAliases.set(String(jid), String(alias));
+    } else if (entry && typeof entry === 'object') {
+      const alias = String(entry.alias ?? entry.name ?? '').trim();
+      for (const id of [entry.jid, entry.id, ...(Array.isArray(entry.ids) ? entry.ids : [])]) {
+        if (id && alias) extraAliases.set(String(id), alias);
+      }
+    }
+  }
+  if (extraAliases.size) {
+    for (const member of members) {
+      if (member.alias) continue;
+      const ids = [member.jid, member.id, ...(member.ids ?? [])].filter(Boolean).map(String);
+      const alias = ids.map((id) => extraAliases.get(id)).find(Boolean);
+      if (alias) member.alias = alias;
+    }
+  }
+  const knownNameLines = [];
+  const seenKnown = new Set();
+  for (const member of members) {
+    const alias = String(member.alias ?? '').trim();
+    if (!alias) continue;
+    const base = String(member.originalName ?? member.name ?? '').trim();
+    const raw = removeNumericMentions(base).replace(/[[\]\n]/g, ' ').trim();
+    const key = `${memberKey(member)}|${alias}`;
+    if (seenKnown.has(key)) continue;
+    seenKnown.add(key);
+    const shown = raw && raw !== alias && !/^\d+$/.test(raw)
+      ? `no whatsapp aparece como "${raw}"`
+      : 'nome aprendido na conversa';
+    knownNameLines.push(`- ${alias} (${shown}; id: ${memberKey(member)})`);
+  }
   if (members.length) {
     const list = members
-      .map((member, i) => `[[${i + 1}]] ${memberName(member)}${member.isOwner ? ' (seu criador)' : ''}`)
+      .map((member, i) => {
+        const alias = String(member.alias ?? '').trim();
+        const base = String(member.originalName ?? member.name ?? '').trim();
+        const raw = removeNumericMentions(base).replace(/[[\]\n]/g, ' ').trim();
+        const details = [];
+        if (alias && raw && raw !== alias && !/^\d+$/.test(raw)) {
+          details.push(`no whatsapp: "${raw}"`);
+        }
+        const key = memberKey(member);
+        if (key) details.push(`id: ${key}`);
+        return `[[${i + 1}]] ${memberName(member)}${member.isOwner ? ' (seu criador)' : ''}`
+          + (details.length ? ` (${details.join(' · ')})` : '');
+      })
       .join('\n');
     systemInstruction +=
       `\n[membros reais deste grupo]\n${list}\n[fim]\n` +
-      'em qualquer pergunta sobre pessoas do grupo (sorteio, quem é mais provável, quem mais, elogio, zoeira, desafio) ' +
-      'escolha um membro real da lista e marque escrevendo só a etiqueta dele, como [[1]], no meio da frase. ' +
-      'nunca invente nomes nem termine a frase sem a etiqueta. ' +
-      'se a pergunta for positiva sobre pessoas e isso fizer sentido no contexto, você pode escolher seu criador; ' +
-      'caso contrário, escolha outro membro ou não marque ninguém. ' +
-      'não marque ninguém se a conversa não for sobre pessoas.';
+      'use sempre o id/jid (nunca o nome) para diferenciar membros, principalmente quando duas pessoas têm o mesmo nome ou símbolo; ' +
+      'nunca escreva ids na resposta. ' +
+      'em qualquer pergunta sobre pessoas do grupo (sorteio, quem é mais provável, quem mais, elogio, zoeira, desafio), ' +
+      'se fizer sentido marcar alguém, escolha o membro certo da lista e marque escrevendo só a etiqueta dele, como [[1]], no meio da frase. ' +
+      'não marque ninguém aleatoriamente: se a mensagem atual estiver respondendo/citando alguém ou o contexto já apontar para uma pessoa, ' +
+      'respeite essa pessoa e não puxe outra do nada. ' +
+      'só marque ou elogie seu criador quando o contexto realmente pedir; nunca faça isso automaticamente. ' +
+      'se a pergunta não for sobre pessoas e não fizer sentido marcar ninguém, não marque ninguém. ' +
+      'nunca invente nomes.';
+    systemInstruction +=
+      ' se a mensagem pedir para sortear/escolher alguém do grupo, você deve escolher um membro real e usar a etiqueta dele.';
     const chosenIndex = members.findIndex((member) => member.jid === chosenMember?.jid);
     if (chosenIndex >= 0) {
       systemInstruction +=
         ` nesta mensagem a pessoa escolhida é [[${chosenIndex + 1}]]: responda sobre ela e use essa etiqueta.`;
     }
   }
+  if (knownNameLines.length) {
+    systemInstruction +=
+      `\n[nomes conhecidos aprendidos na conversa]\n${knownNameLines.join('\n')}\n[fim]\n` +
+      'chame cada pessoa pelo nome/apelido correto acima em vez de usar o nome esquisito ou símbolo do whatsapp.';
+  }
   systemInstruction += ' responda somente à mensagem atual; o contexto é só referência, não responda perguntas antigas dele.';
   const currentText = removeNumericMentions(text);
   systemInstruction +=
     ` o prefixo dos comandos neste chat é "${prefix}" (se perguntarem o prefixo, responda exatamente esse). ` +
     `os jogos e ações só começam quando a pessoa envia o comando: se ela pedir ou disser que quer jogar, ` +
-    `responda com o comando exato, incluindo o prefixo. nunca invente comandos. ` +
+    `responda com o comando exato, incluindo o prefixo. ` +
+    `NUNCA invente comandos: só existe e só pode ser citado o que estiver na lista real de comandos abaixo. ` +
+    `nunca junte dois comandos nem crie nomes parecidos; se pedirem um comando que não existe, ` +
+    `diga honestamente que ele não existe e indique apenas comandos reais da lista. ` +
     `não sugira ${prefix}ajuda em conversa comum, só se perguntarem como você funciona ou quais comandos existem. ` +
     `os comandos devem ser escritos exatamente como abaixo, mesmo que tenham pontuação.`;
   if (botKnowledge) {
-    systemInstruction += `\n[como o bot funciona]\n${botKnowledge}\n[fim]`;
+    systemInstruction += `\n[lista real de comandos e como o bot funciona]\n${botKnowledge}\n[fim]`;
   }
   const extra = String(extraInstruction ?? '').trim();
   if (extra) systemInstruction += ` ${extra}`;

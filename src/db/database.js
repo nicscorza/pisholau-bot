@@ -2,7 +2,7 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import { OWNER_JID } from '../config.js';
+import { getOwnerJids } from '../config.js';
 import { createIdentityStore } from './identity.js';
 
 const SCHEMA = `
@@ -62,6 +62,12 @@ CREATE TABLE IF NOT EXISTS merged_profiles_archive (
   user_jid TEXT NOT NULL,
   data TEXT NOT NULL,
   merged_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_aliases (
+  jid TEXT PRIMARY KEY NOT NULL,
+  alias TEXT NOT NULL,
+  updated_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS group_settings (
@@ -453,7 +459,7 @@ export function createDatabase(dbPath) {
     return { ok: true, partner_jid: marriage.partner_jid, cost };
   });
   const ensureOwnerBotMarriageTx = db.transaction((rawBotJid, rawOwnerJid = null) => {
-    const configuredOwner = (rawOwnerJid || process.env.OWNER_JID?.trim() || OWNER_JID || '').trim();
+    const configuredOwner = (rawOwnerJid || getOwnerJids()[0] || '').trim();
     const botJid = identity.resolve((rawBotJid || process.env.BOT_JID?.trim() || '').trim());
     const ownerJid = identity.resolve(configuredOwner);
     if (!botJid || !ownerJid || botJid === ownerJid) {
@@ -475,7 +481,6 @@ export function createDatabase(dbPath) {
       deleteMarriageStmt.run(existingBot.user_a, existingBot.user_b);
     }
     upsertProfile.run({ userId: botJid, userName: 'Pisholau' });
-    upsertProfile.run({ userId: ownerJid, userName: process.env.OWNER_NAME?.trim() || null });
     const [first, second] = ownerJid < botJid ? [ownerJid, botJid] : [botJid, ownerJid];
     const marriedAt = new Date().toISOString();
     insertMarriageStmt.run(first, second, marriedAt);
@@ -841,11 +846,60 @@ export function createDatabase(dbPath) {
     WHERE (lid_jid = ? AND pn_jid = ?) OR (lid_jid = ? AND pn_jid = ?)
   `);
   function isOwnerJid(jid) {
-    const configuredOwner = process.env.OWNER_JID?.trim() || OWNER_JID;
-    if (!configuredOwner || !jid) return false;
-    if (jid === configuredOwner) return true;
-    if (identity.resolve(jid) === identity.resolve(configuredOwner)) return true;
-    return Boolean(ownerLinkStmt.get(jid, configuredOwner, configuredOwner, jid));
+    if (!jid) return false;
+    const candidate = String(jid).trim();
+    if (!candidate) return false;
+    const resolvedCandidate = identity.resolve(candidate);
+    for (const configuredOwner of getOwnerJids()) {
+      if (!configuredOwner) continue;
+      if (candidate === configuredOwner) return true;
+      if (resolvedCandidate === identity.resolve(configuredOwner)) return true;
+      if (ownerLinkStmt.get(candidate, configuredOwner, configuredOwner, candidate)) return true;
+    }
+    return false;
+  }
+
+  const setUserAliasStmt = db.prepare(`
+    INSERT INTO user_aliases (jid, alias, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(jid) DO UPDATE SET
+      alias = excluded.alias,
+      updated_at = excluded.updated_at
+  `);
+  const getUserAliasStmt = db.prepare('SELECT alias FROM user_aliases WHERE jid = ?');
+  const listUserAliasesStmt = db.prepare(
+    'SELECT jid, alias, updated_at FROM user_aliases ORDER BY updated_at DESC, jid',
+  );
+  function setUserAlias(jid, alias) {
+    if (typeof jid !== 'string' || !jid.trim()) return false;
+    const value = String(alias ?? '').trim();
+    if (!value) return false;
+    const now = new Date().toISOString();
+    const ids = new Set([jid.trim(), identity.resolve(jid.trim())]);
+    for (const id of ids) {
+      if (id) setUserAliasStmt.run(id, value, now);
+    }
+    return true;
+  }
+  function getUserAlias(jid) {
+    if (typeof jid !== 'string' || !jid.trim()) return null;
+    const candidates = [identity.resolve(jid.trim()), jid.trim()];
+    for (const candidate of candidates) {
+      const row = getUserAliasStmt.get(candidate);
+      if (row?.alias) return row.alias;
+    }
+    return null;
+  }
+  function getUserAliases(jids) {
+    if (!Array.isArray(jids)) {
+      return listUserAliasesStmt.all();
+    }
+    const result = {};
+    for (const jid of jids) {
+      const alias = getUserAlias(jid);
+      if (alias) result[jid] = alias;
+    }
+    return result;
   }
   if (process.env.BOT_JID?.trim()) {
     ensureOwnerBotMarriageTx(process.env.BOT_JID.trim());
@@ -857,6 +911,12 @@ export function createDatabase(dbPath) {
     pendingLinks: identity.pending,
     mergeLinkedProfiles: identity.mergePending,
     isOwner: isOwnerJid,
+    setUserAlias,
+    getUserAlias,
+    getUserAliases,
+    learnUserAlias: setUserAlias,
+    getUserKnownName: getUserAlias,
+    listUserAliases: getUserAliases,
     recordTipProgress,
     addWarning(groupId, userId) {
       addWarningStmt.run(groupId, userId);
@@ -1152,9 +1212,8 @@ export function createDatabase(dbPath) {
 }
 
 export function hasVipAccess(db, jid) {
-  const configuredOwner = process.env.OWNER_JID?.trim() || OWNER_JID;
   const isOwner = typeof db.isOwner === 'function'
     ? db.isOwner(jid)
-    : Boolean(configuredOwner && jid === configuredOwner);
+    : getOwnerJids().includes(jid);
   return Boolean(isOwner || db.isVip(jid));
 }

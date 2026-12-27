@@ -125,7 +125,9 @@ Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. N
 ## Interações automáticas
 
 - No grupo, a IA também responde quando alguém escreve `pisholau` ou `bot` como palavra inteira (sem diferenciar maiúsculas/minúsculas), usando o contexto recente da conversa. Comandos com prefixo e partidas ativas não são interrompidos por esse gatilho.
-- A IA sempre sabe que o criador do Pisholau é o `OWNER_NAME` configurado no `.env`, e reconhece de forma natural quando quem está falando é o dono. Ela só puxa sardinha ou defende o dono quando o assunto fizer sentido no contexto, sem forçar o tema nem marcar o dono sem necessidade.
+- O dono do bot é reconhecido exclusivamente pelo ID/JID/LID configurado em `OWNER_JID` (aceita vários IDs separados por vírgula), nunca pelo nome exibido. O nome do dono é resolvido automaticamente a partir do perfil, dos metadados do grupo, do pushName e dos apelidos aprendidos no banco (`user_aliases`). A IA só puxa sardinha, elogia ou marca o dono quando o assunto fizer sentido no contexto, sem forçar o tema nem marcar o dono sem necessidade.
+- A IA recebe a lista real de comandos (gerada a partir do próprio `!ajuda`) e nunca deve inventar comandos inexistentes; se pedirem um comando que não existe, ela responde com honestidade e indica apenas comandos reais.
+- Apelidos/nomes aprendidos em frases como `"o ponto se chama Renata"` são salvos por JID/LID na tabela `user_aliases` e injetados no contexto da IA. A aprendizagem só acontece quando a referência aponta para uma única pessoa no grupo (menção, resposta ou nome/símbolo único), evitando confundir homônimos.
 - Nos jogos individuais (como Show do Milhão e Termo), se outra pessoa tentar responder enquanto a partida é de outro jogador, o bot não processa nem revela a resposta: a própria IA responde de forma bem-humorada mencionando o intruso e o jogador dono da partida, com cooldown de 8 segundos por intruso para evitar flood.
 - O envio automático de frases diárias está desativado. Para comunicados nos grupos, use o `!aviso` (manual ou agendado) ou as mensagens programadas.
 - `data/auto-respostas.json` contém regras com `gatilhos`, `respostas` e `cooldownMinutos`. As respostas são acionadas por trechos de texto sem diferenciar maiúsculas/minúsculas e não são enviadas durante partidas ativas.
@@ -185,8 +187,7 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | Variável | Descrição | Padrão |
 | --- | --- | --- |
 | `PREFIX` | Prefixo dos comandos. | `!` |
-| `OWNER_JID` | JID do dono do bot (PN ou LID); controla comandos exclusivos do dono e tem acesso VIP. | *(vazio)* |
-| `OWNER_NAME` | Nome do criador/dono do bot, usado nas respostas da IA. | `Nícolas` |
+| `OWNER_JID` | JID/LID do dono do bot (PN ou LID), aceita vários separados por vírgula; controla comandos exclusivos do dono e tem acesso VIP. O nome do dono é resolvido automaticamente pelo ID. | *(vazio)* |
 | `DB_PATH` | Caminho do banco de dados SQLite. | `data/pisholau.db` |
 | `AUTH_DIR` | Pasta local onde o Baileys guarda a sessão do WhatsApp. | `auth_info` |
 | `BAILEYS_LOG_LEVEL` | Nível de log do Baileys: `silent`, `error`, `warn`, `info` ou `debug`. | `silent` |

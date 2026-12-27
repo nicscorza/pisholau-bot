@@ -119,9 +119,10 @@ test('banco de dados impede casamento múltiplo e gerencia casamento/divórcio g
   }
 });
 
-test('!casar recusa o próprio bot citando OWNER_NAME e valida saldo de ambos', async () => {
+test('!casar recusa o próprio bot citando o nome resolvido do dono pelo ID e valida saldo de ambos', async () => {
   const t = await createHarness();
   try {
+    t.db.setUserAlias(OWNER, 'Nícolas');
     await t.handle('!casar @bot', { mentionedJids: [BOT] });
     assert.match(t.sent.at(-1).text, /fiel ao meu dono/i);
     assert.match(t.sent.at(-1).text, /Nícolas/);
