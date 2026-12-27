@@ -68,7 +68,7 @@ Diferentes jogadores podem manter partidas individuais simultâneas no mesmo gru
 - `!ping` — informa a latência medida do recebimento interno da mensagem até a resposta e o tempo de atividade do bot.
 - `!prefixo` — mostra o prefixo atual do grupo e como alterá-lo; `!prefixo <novo>` altera o prefixo (somente administradores).
 - `!parar` — encerra a partida; em individuais, pode ser usado por quem iniciou ou por um admin; nas cooperativas, somente admins.
-- `!aviso <mensagem>` — exclusivo do dono do bot: envia um anúncio para todos os grupos ativos, com pausa de 2,5 segundos entre cada envio, e informa quantos grupos receberam.
+- `!aviso <mensagem>` — exclusivo do dono do bot: envia um anúncio para todos os grupos ativos, com pausa de 2,5 segundos entre cada envio, e informa quantos grupos receberam. Use `!aviso --simular <mensagem>` (ou `--dry`) para listar os grupos que receberiam o aviso sem enviar nada, ou `!aviso --aqui <mensagem>` para enviar somente no grupo atual.
 
 Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`), `milhao` e `xp`; use `geral` no final para consultar todos os grupos. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira, e o ranking de Gartic mostra o grupo com o maior recorde entre grupos.
 

@@ -1153,7 +1153,7 @@ export function createRouter({
           `• ${p}darvip @pessoa — concede VIP\n` +
           `• ${p}remvip @pessoa — remove VIP\n` +
           `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
-          `• ${p}aviso <texto> — envia um anúncio para todos os grupos ativos\n` +
+          `• ${p}aviso <texto> — envia um anúncio aos grupos ativos; use --simular/--dry para testar sem enviar ou --aqui para enviar só neste grupo\n` +
           `• ${p}responder <texto> — responde um bug/sugestão (no grupo de logs)`
         : '';
       return (
@@ -2188,11 +2188,53 @@ export function createRouter({
         await say(ctx, '🔒 Apenas o dono do bot pode enviar avisos.');
         return;
       }
-      const message = String(rawText ?? args.join(' ')).trim();
+      const raw = String(rawText ?? args.join(' ')).trim();
+      let simulate = false;
+      let hereOnly = false;
+      const message = raw
+        .replace(/(^|\s)--(simular|dry|aqui)(?=\s|$)/gi, (_match, leading, flag) => {
+          if (flag.toLowerCase() === 'aqui') hereOnly = true;
+          else simulate = true;
+          return leading;
+        })
+        .trim();
       if (!message) {
-        await say(ctx, `📢 Use: *${ctx.prefix}aviso <mensagem>*`);
+        await say(
+          ctx,
+          `📢 Use: *${ctx.prefix}aviso <mensagem>*\n` +
+          `• *--simular* ou *--dry* — lista os grupos que receberiam o aviso sem enviar nada\n` +
+          `• *--aqui* — envia somente no grupo atual`,
+        );
         return;
       }
+      const announcement = `📢 *AVISO*\n\n${message}`;
+      const report = async (sentCount, failedCount) => {
+        const groupLabel = sentCount === 1 ? 'grupo' : 'grupos';
+        const failureNote = failedCount
+          ? ` (${failedCount} ${failedCount === 1 ? 'grupo não recebeu' : 'grupos não receberam'})`
+          : '';
+        await say(ctx, `✅ Aviso enviado para ${sentCount} ${groupLabel}.${failureNote}`);
+      };
+
+      if (hereOnly && !simulate) {
+        if (!ctx.groupJid) {
+          await say(ctx, '⚠️ Não consegui identificar o grupo atual para enviar o aviso.');
+          return;
+        }
+        let sentCount = 0;
+        let failedCount = 0;
+        try {
+          const sent = await ctx.transport.sendText(ctx.groupJid, announcement);
+          if (sent === false) failedCount++;
+          else sentCount++;
+        } catch (error) {
+          failedCount++;
+          log.error(`falha ao enviar aviso para ${ctx.groupJid}: ${errMsg(error)}`);
+        }
+        await report(sentCount, failedCount);
+        return;
+      }
+
       const provider = typeof getActiveGroups === 'function'
         ? getActiveGroups
         : typeof ctx.transport?.getActiveGroups === 'function'
@@ -2221,7 +2263,18 @@ export function createRouter({
         await say(ctx, '⚠️ Nenhum grupo ativo encontrado para enviar o aviso.');
         return;
       }
-      const announcement = `📢 *AVISO*\n\n${message}`;
+      if (simulate) {
+        const groupLabel = groups.length === 1 ? 'grupo' : 'grupos';
+        const groupList = groups.map((groupJid, index) => `${index + 1}. ${groupJid}`).join('\n');
+        await say(
+          ctx,
+          `🧪 *Simulação de aviso* — nenhuma mensagem foi enviada.\n\n` +
+          `Mensagem:\n${message}\n\n` +
+          `Grupos que receberiam (${groups.length}):\n${groupList}\n\n` +
+          `Total: ${groups.length} ${groupLabel}.`,
+        );
+        return;
+      }
       let sentCount = 0;
       let failedCount = 0;
       for (const [index, groupJid] of groups.entries()) {
@@ -2237,11 +2290,7 @@ export function createRouter({
           log.error(`falha ao enviar aviso para ${groupJid}: ${errMsg(error)}`);
         }
       }
-      const groupLabel = sentCount === 1 ? 'grupo' : 'grupos';
-      const failureNote = failedCount
-        ? ` (${failedCount} ${failedCount === 1 ? 'grupo não recebeu' : 'grupos não receberam'})`
-        : '';
-      await say(ctx, `✅ Aviso enviado para ${sentCount} ${groupLabel}.${failureNote}`);
+      await report(sentCount, failedCount);
     },
     async ajuda(ctx) {
       await say(ctx, helpText(ctx.prefix, isOwner(ctx)));

@@ -498,3 +498,48 @@ test('intruso com jogador dono do bot usa as etiquetas na ordem correta de prior
     await t.cleanup();
   }
 });
+
+test('!aviso --simular/--dry lista grupos sem enviar e --aqui envia só no grupo atual', async () => {
+  let providerCalls = 0;
+  const t = await createHarness({
+    routerOptions: {
+      avisoDelayMs: 0,
+      getActiveGroups: async () => {
+        providerCalls++;
+        return ['grupo-a@g.us', GROUP, 'grupo-b@g.us'];
+      },
+    },
+  });
+  try {
+    await t.handle('!aviso --simular teste seguro', { senderJid: OWNER });
+    assert.equal(providerCalls, 1);
+    assert.equal(t.sent.length, 1);
+    assert.equal(t.sent[0].jid, GROUP);
+    assert.match(t.sent[0].text, /Simulação de aviso/);
+    assert.match(t.sent[0].text, /nenhuma mensagem foi enviada/i);
+    assert.ok(t.sent[0].text.includes('grupo-a@g.us'));
+    assert.ok(t.sent[0].text.includes(GROUP));
+    assert.ok(t.sent[0].text.includes('grupo-b@g.us'));
+    assert.match(t.sent[0].text, /Total: 3 grupos/);
+    assert.doesNotMatch(t.sent[0].text, /📢 \*AVISO\*/);
+
+    await t.handle('!aviso --dry outro teste', { senderJid: OWNER });
+    assert.equal(providerCalls, 2);
+    assert.equal(t.sent.length, 2);
+    assert.equal(t.sent.some((item) => item.text.includes('📢 *AVISO*')), false);
+
+    providerCalls = 0;
+    await t.handle('!aviso --aqui mensagem local', { senderJid: OWNER });
+    assert.equal(providerCalls, 0, '--aqui não deve consultar nem enviar aos outros grupos');
+    assert.equal(t.sent.length, 4);
+    const announcement = t.sent[2];
+    const report = t.sent[3];
+    assert.equal(announcement.jid, GROUP);
+    assert.equal(announcement.text, '📢 *AVISO*\n\nmensagem local');
+    assert.equal(report.jid, GROUP);
+    assert.match(report.text, /Aviso enviado para 1 grupo/);
+    assert.ok(t.sent.slice(2).every((item) => item.jid === GROUP));
+  } finally {
+    await t.cleanup();
+  }
+});
