@@ -7,7 +7,7 @@
     "🔕 Admins podem desativar novos jogos individuais com {prefix}individuais off e restringir cooperativos com {prefix}coop admin; {prefix}jogos off também bloqueia todos os jogos.",
     "🖼️ Transforme fotos, vídeos ou GIFs em figurinhas com {prefix}fig ou com som usando {prefix}figsom — também funciona direto com link!",
     "📥 Quer baixar um vídeo da internet? Use {prefix}baixar <link> (ou {prefix}fig <link> / {prefix}figsom <link> para virar figurinha).",
-    "🎵 Baixe músicas ou playlists inteiras em MP3 usando {prefix}mp3 <link ou nome da música>!",
+    "🎵 Baixe músicas em MP3 usando {prefix}mp3 <link ou nome da música>!",
     "🌤️ Quer saber o tempo agora? Mande {prefix}clima <cidade> e receba a temperatura e previsão na hora.",
     "🎲 Precisa decidir algo? Use {prefix}sorteioitem pizza, lanche, sushi, {prefix}sorteio numero 1 100 ou {prefix}sorteio pessoa mais legal do grupo; também tem {prefix}moeda e {prefix}dado 20.",
     "💍 Já conhece o sistema social? Use {prefix}casar @pessoa (300 moedas de cada; +10% XP juntos!) e teste a compatibilidade com {prefix}ship @pessoa.",
