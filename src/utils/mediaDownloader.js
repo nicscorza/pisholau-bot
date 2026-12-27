@@ -1,6 +1,6 @@
-// Download de vídeos, músicas (MP3) e playlists (.zip) via yt-dlp.
+// Download de vídeos, imagens e músicas individuais (MP3) via yt-dlp.
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { log } from '../core/logger.js';
@@ -8,11 +8,7 @@ import { log } from '../core/logger.js';
 export const MAX_VIDEO_DOWNLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 export const MAX_IMAGE_DOWNLOAD_BYTES = 16 * 1024 * 1024; // 16 MB
 export const MAX_AUDIO_DOWNLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
-export const MAX_PLAYLIST_ITEMS = 100;
-export const MAX_PLAYLIST_ZIP_BYTES = 100 * 1024 * 1024; // 100 MB (limite seguro para envio no WhatsApp)
 export const DOWNLOAD_TIMEOUT_MS = 120_000;
-export const PLAYLIST_TIMEOUT_MS = 1_200_000; // 20 min para até 100 músicas
-export const ZIP_TIMEOUT_MS = 180_000;
 
 const IMAGE_EXTENSIONS = new Set([
   '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.avif', '.tiff', '.tif', '.jfif',
@@ -20,21 +16,6 @@ const IMAGE_EXTENSIONS = new Set([
 const VIDEO_EXTENSIONS = new Set([
   '.mp4', '.webm', '.mov', '.m4v', '.3gp', '.mkv', '.avi', '.gif', '.flv',
 ]);
-
-export const UNZIP_INSTRUCTIONS =
-  `📦 *Como descompactar o arquivo .zip:*\n\n` +
-  `🤖 *Android:*\n` +
-  `1. Toque no arquivo *.zip* para baixar e abrir.\n` +
-  `2. Use o app *Arquivos* (Google Files), *Meus Arquivos* (Samsung) ou *ZArchiver*.\n` +
-  `3. Selecione o arquivo e toque em *Extrair aqui* / *Extrair*.\n\n` +
-  `🍎 *iPhone (iOS):*\n` +
-  `1. Toque no arquivo *.zip* → ícone de compartilhar → *Salvar em Arquivos*.\n` +
-  `2. Abra o app *Arquivos*.\n` +
-  `3. Toque no *.zip* uma vez — o iOS cria uma pasta com todas as músicas automaticamente!\n\n` +
-  `💻 *PC / Windows:*\n` +
-  `1. Baixe o arquivo *.zip*.\n` +
-  `2. Clique com o botão direito sobre ele.\n` +
-  `3. Escolha *Extrair Tudo...* → *Extrair*.`;
 
 export function extractUrl(text) {
   const match = String(text ?? '').match(/https?:\/\/[^\s<>'"]+/i);
@@ -47,9 +28,9 @@ export function parseSpotifyUrl(url) {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase();
     if (!host.includes('spotify.com')) return null;
-    const match = parsed.pathname.match(/^\/(?:intl-[a-z-]+\/)?(track|playlist|album)\/([a-zA-Z0-9]+)/i);
+    const match = parsed.pathname.match(/^\/(?:intl-[a-z-]+\/)?track\/([a-zA-Z0-9]+)/i);
     if (!match) return null;
-    return { type: match[1].toLowerCase(), id: match[2] };
+    return { type: 'track', id: match[1] };
   } catch {
     return null;
   }
@@ -157,12 +138,18 @@ function runBin(command, args, { timeoutMs = DOWNLOAD_TIMEOUT_MS, allowNonZeroEx
   });
 }
 
-function countYtDlpErrors(stderr) {
-  if (!stderr) return 0;
-  return String(stderr)
-    .split(/\r?\n/)
-    .filter((line) => /^\s*ERROR:/i.test(line))
-    .length;
+const YOUTUBE_ANTIBOT_PATTERN =
+  /sign in to confirm (?:that )?you(?:['’]re| are) not a bot/i;
+
+export function isYouTubeAntiBotError(errorOrMessage) {
+  const text = typeof errorOrMessage === 'string'
+    ? errorOrMessage
+    : [
+        errorOrMessage?.stderr,
+        errorOrMessage?.message,
+        errorOrMessage?.cause?.message,
+      ].filter(Boolean).join('\n');
+  return YOUTUBE_ANTIBOT_PATTERN.test(text);
 }
 
 /**
@@ -275,17 +262,6 @@ export async function downloadImageFromUrl(url, {
   return { buffer, size: buffer.length, contentType: contentType || 'image/jpeg' };
 }
 
-function sanitizeFileName(name, fallback = 'audio') {
-  const clean = String(name ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9._ -]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 60);
-  return clean || fallback;
-}
-
 export async function createDownloadTempDir(prefix = 'pisholau-dl-') {
   return mkdtemp(path.join(tmpdir(), prefix));
 }
@@ -331,23 +307,22 @@ export async function downloadVideo(url, outputDir, {
 }
 
 /**
- * Extrai faixas (título e artista) de um link público do Spotify (track, playlist ou album)
+ * Extrai título e artista de um link público de faixa individual do Spotify
  * via embed público e oEmbed, sem passar a URL DRM para o yt-dlp.
  */
 export async function extractSpotifyTracks(url, {
-  maxItems = MAX_PLAYLIST_ITEMS,
   fetchFn = globalThis.fetch,
 } = {}) {
   const parsed = parseSpotifyUrl(url);
   if (!parsed) {
-    throw new Error('Link do Spotify inválido.');
+    throw new Error('Link do Spotify inválido. Envie o link de uma faixa individual.');
   }
   if (typeof fetchFn !== 'function') {
     throw new Error('Fetch indisponível para consultar o Spotify.');
   }
 
   const tracks = [];
-  const embedUrl = `https://open.spotify.com/embed/${parsed.type}/${parsed.id}`;
+  const embedUrl = `https://open.spotify.com/embed/track/${parsed.id}`;
   try {
     const res = await fetchFn(embedUrl, {
       headers: {
@@ -363,25 +338,12 @@ export async function extractSpotifyTracks(url, {
         const nextData = JSON.parse(nextDataMatch[1]);
         const entity = nextData?.props?.pageProps?.state?.data?.entity;
         if (entity) {
-          if (parsed.type === 'track') {
-            const title = String(entity.name ?? entity.title ?? '').trim();
-            const artists = Array.isArray(entity.artists)
-              ? entity.artists.map((a) => a?.name).filter(Boolean).join(', ')
-              : String(entity.subtitle ?? '').trim();
-            if (title) {
-              tracks.push({ title, artist: artists });
-            }
-          } else if (Array.isArray(entity.trackList)) {
-            for (const item of entity.trackList) {
-              if (tracks.length >= maxItems) break;
-              const title = String(item?.title ?? item?.name ?? '').trim();
-              const artist = Array.isArray(item?.artists)
-                ? item.artists.map((a) => a?.name).filter(Boolean).join(', ')
-                : String(item?.subtitle ?? '').trim();
-              if (title) {
-                tracks.push({ title, artist });
-              }
-            }
+          const title = String(entity.name ?? entity.title ?? '').trim();
+          const artists = Array.isArray(entity.artists)
+            ? entity.artists.map((a) => a?.name).filter(Boolean).join(', ')
+            : String(entity.subtitle ?? '').trim();
+          if (title) {
+            tracks.push({ title, artist: artists });
           }
         }
       }
@@ -390,7 +352,7 @@ export async function extractSpotifyTracks(url, {
     log.warn(`[media] falha ao ler embed do Spotify (${embedUrl}): ${error?.message ?? error}`);
   }
 
-  if (!tracks.length && parsed.type === 'track') {
+  if (!tracks.length) {
     try {
       const oembedRes = await fetchFn(
         `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${parsed.id}`)}`,
@@ -407,12 +369,12 @@ export async function extractSpotifyTracks(url, {
   }
 
   if (!tracks.length) {
-    const err = new Error('Não foi possível extrair as faixas desse link do Spotify. Verifique se é público.');
-    err.code = parsed.type === 'track' ? 'SPOTIFY_TRACK_NOT_FOUND' : 'NO_TRACKS';
+    const err = new Error('Não foi possível extrair a faixa desse link do Spotify. Verifique se o link é público.');
+    err.code = 'SPOTIFY_TRACK_NOT_FOUND';
     throw err;
   }
 
-  return tracks.slice(0, maxItems);
+  return tracks;
 }
 
 /**
@@ -425,7 +387,7 @@ export async function downloadAudioMp3(queryOrUrl, outputDir, {
 } = {}) {
   let effectiveQuery = queryOrUrl;
   if (isSpotifyUrl(queryOrUrl)) {
-    const [track] = await extractSpotifyTracks(queryOrUrl, { maxItems: 1, fetchFn });
+    const [track] = await extractSpotifyTracks(queryOrUrl, { fetchFn });
     effectiveQuery = track.artist ? `${track.artist} - ${track.title}` : track.title;
   }
   const target = /^https?:\/\//i.test(effectiveQuery) ? effectiveQuery : `ytsearch1:${effectiveQuery}`;
@@ -452,138 +414,4 @@ export async function downloadAudioMp3(queryOrUrl, outputDir, {
   const buffer = await readFile(filePath);
   const title = files[0].replace(/\.mp3$/i, '');
   return { filePath, buffer, size: info.size, fileName: files[0], title };
-}
-
-/**
- * Baixa faixas extraídas do Spotify via busca no YouTube (ytsearch1) em MP3.
- */
-async function downloadSpotifyTracksToDir(url, tracksDir, {
-  maxItems = MAX_PLAYLIST_ITEMS,
-  maxTrackBytes = 15 * 1024 * 1024,
-  run = runBin,
-  fetchFn = globalThis.fetch,
-} = {}) {
-  const tracks = await extractSpotifyTracks(url, { maxItems, fetchFn });
-  let skippedCount = 0;
-  let nextIndex = 0;
-  const concurrency = Math.min(3, tracks.length);
-
-  async function worker() {
-    while (nextIndex < tracks.length) {
-      const i = nextIndex++;
-      const track = tracks[i];
-      const idx = String(i + 1).padStart(3, '0');
-      const searchQuery = track.artist ? `${track.artist} - ${track.title}` : track.title;
-      const outputTemplate = path.join(tracksDir, `${idx} - %(title).50s.%(ext)s`);
-      const args = [
-        '--no-playlist',
-        '--no-warnings',
-        '--no-part',
-        '--max-filesize', String(maxTrackBytes),
-        '-x',
-        '--audio-format', 'mp3',
-        '--audio-quality', '5',
-        '-o', outputTemplate,
-        `ytsearch1:${searchQuery}`,
-      ];
-      try {
-        await run('yt-dlp', args, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
-      } catch (error) {
-        skippedCount += 1;
-        log.warn(`[media] faixa do Spotify pulada ("${searchQuery}"): ${error?.message ?? error}`);
-      }
-    }
-  }
-
-  await Promise.all(Array.from({ length: concurrency }, () => worker()));
-  return { skippedCount, stderrText: '' };
-}
-
-/**
- * Baixa uma playlist (limitada a MAX_PLAYLIST_ITEMS faixas), converte para MP3 e compacta em .zip.
- * Continua mesmo se algumas faixas estiverem privadas/removidas/indisponíveis (yt-dlp retorna código 1
- * com --ignore-errors quando pula itens).
- */
-export async function downloadPlaylistZip(url, outputDir, {
-  maxItems = MAX_PLAYLIST_ITEMS,
-  maxTrackBytes = 15 * 1024 * 1024,
-  maxZipBytes = MAX_PLAYLIST_ZIP_BYTES,
-  run = runBin,
-  fetchFn = globalThis.fetch,
-} = {}) {
-  const tracksDir = path.join(outputDir, 'tracks');
-  await mkdir(tracksDir, { recursive: true });
-
-  let skippedCount = 0;
-  let stderrText = '';
-
-  if (isSpotifyUrl(url)) {
-    const spotifyResult = await downloadSpotifyTracksToDir(url, tracksDir, {
-      maxItems,
-      maxTrackBytes,
-      run,
-      fetchFn,
-    });
-    skippedCount = spotifyResult.skippedCount;
-  } else {
-    const outputTemplate = path.join(tracksDir, '%(playlist_index)03d - %(title).50s.%(ext)s');
-    const args = [
-      '--yes-playlist',
-      '--ignore-errors',
-      '--no-abort-on-error',
-      '--no-warnings',
-      '--no-part',
-      '--playlist-end', String(maxItems),
-      '--max-filesize', String(maxTrackBytes),
-      '-x',
-      '--audio-format', 'mp3',
-      '--audio-quality', '5',
-      '-o', outputTemplate,
-      url,
-    ];
-    const result = await run('yt-dlp', args, {
-      timeoutMs: PLAYLIST_TIMEOUT_MS,
-      allowNonZeroExit: true,
-    });
-    stderrText = result?.stderr ?? '';
-    skippedCount = countYtDlpErrors(stderrText);
-  }
-
-  const mp3Files = (await readdir(tracksDir))
-    .filter((f) => f.toLowerCase().endsWith('.mp3'))
-    .sort();
-  if (!mp3Files.length) {
-    const detail = stderrText ? `: ${stderrText.slice(-400)}` : '';
-    const err = new Error(`Nenhuma faixa MP3 pôde ser baixada da playlist${detail}`);
-    err.stderr = stderrText;
-    err.code = 'NO_TRACKS';
-    throw err;
-  }
-
-  const zipName = `${sanitizeFileName('playlist-pisholau', 'playlist')}.zip`;
-  const zipPath = path.join(outputDir, zipName);
-  await run('zip', ['-j', '-q', zipPath, ...mp3Files.map((f) => path.join(tracksDir, f))], {
-    timeoutMs: ZIP_TIMEOUT_MS,
-  });
-  const info = await stat(zipPath);
-  if (info.size > maxZipBytes) {
-    const sizeMb = (info.size / (1024 * 1024)).toFixed(1);
-    const limitMb = Math.round(maxZipBytes / (1024 * 1024));
-    const err = new Error(`O arquivo .zip da playlist ficou com ${sizeMb} MB, acima do limite de ${limitMb} MB para envio.`);
-    err.code = 'ZIP_TOO_LARGE';
-    err.size = info.size;
-    err.trackCount = mp3Files.length;
-    err.skippedCount = skippedCount;
-    throw err;
-  }
-  const buffer = await readFile(zipPath);
-  return {
-    zipPath,
-    buffer,
-    size: info.size,
-    fileName: zipName,
-    trackCount: mp3Files.length,
-    skippedCount,
-    maxItems,
-  };
 }

@@ -47,13 +47,11 @@ import {
   createDownloadTempDir,
   downloadAudioMp3,
   downloadImageFromUrl,
-  downloadPlaylistZip,
   downloadVideo,
   extractUrl,
   isPlaylistUrl,
-  MAX_PLAYLIST_ITEMS,
+  isYouTubeAntiBotError,
   resolveStickerMediaFromUrl,
-  UNZIP_INSTRUCTIONS,
 } from '../utils/mediaDownloader.js';
 import { generateReply } from '../services/ai.js';
 import { createAutoResponder } from '../services/autoResponses.js';
@@ -1420,9 +1418,8 @@ export function createRouter({
         `• ${p}baixar <link> fig [modo] — baixa vídeo e vira figurinha animada sem som (até 10s)\n` +
         `• ${p}baixar <link> figsom [modo] — baixa vídeo e vira figurinha com som (até 10s)\n` +
         `• ${p}fig <link> / ${p}figsom <link> — atalhos diretos para figurinha por link\n\n` +
-        `*🎵 Músicas e playlists:*\n` +
-        `• ${p}mp3 <link ou nome> — baixa música (YouTube, Spotify, etc.) e envia como áudio MP3\n` +
-        `• ${p}mp3 <link de playlist> — baixa até ${MAX_PLAYLIST_ITEMS} faixas (YouTube ou Spotify) em .zip com tutorial de extração\n\n` +
+        `*🎵 Músicas:*\n` +
+        `• ${p}mp3 <link ou nome> — baixa uma música individual (YouTube, Spotify, etc.) e envia como áudio MP3\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
     }
@@ -1508,7 +1505,7 @@ export function createRouter({
       `• *${p}figurinhas* — figurinhas, modos de corte e renomear\n` +
       `• *${p}economia* — moedas, loja, fichas e temas\n` +
       `• *${p}social* — perfil, casamento, ship e temas\n` +
-      `• *${p}downloads* — baixar vídeos, figurinhas e MP3/playlists\n` +
+      `• *${p}downloads* — baixar vídeos, figurinhas e músicas em MP3\n` +
       `• *${p}utilitarios* — clima, sorteios, enquetes, moeda e dado\n` +
       `• *${p}admin* — moderação e configurações do grupo\n` +
       `• *${p}sistema* — ajuda, ping, ID e suporte\n\n` +
@@ -1538,7 +1535,7 @@ export function createRouter({
       `• ${p}temas · ${p}vip — benefícios e personalização\n\n` +
       `📥 *Downloads* (${p}downloads)\n\n` +
       `• ${p}baixar <link> — baixa vídeo (YouTube, TikTok, IG, X)\n` +
-      `• ${p}mp3 <link/nome/playlist> — música MP3 ou playlist (até ${MAX_PLAYLIST_ITEMS} em .zip)\n\n` +
+      `• ${p}mp3 <link ou nome> — baixa uma música individual em MP3 (YouTube, Spotify)\n\n` +
       `🧰 *Utilitários* (${p}utilitarios)\n\n` +
       `• ${p}clima <cidade> — previsão do tempo\n` +
       `• ${p}sorteio [motivo] — sorteia membro · ${p}sorteioitem <opções> · ${p}sorteio numero <min> <max>\n` +
@@ -1730,38 +1727,22 @@ export function createRouter({
         await say(
           ctx,
           `🎵 Use:\n` +
-          `• *${ctx.prefix}mp3 <link ou nome da música>* — baixa e envia como áudio MP3\n` +
-          `• *${ctx.prefix}mp3 <link de playlist>* — baixa até ${MAX_PLAYLIST_ITEMS} faixas em *.zip*`,
+          `• *${ctx.prefix}mp3 <link ou nome da música>* — baixa e envia uma música individual como áudio MP3`,
         );
         return;
       }
       const url = extractUrl(query);
+      if (url && isPlaylistUrl(url)) {
+        await say(
+          ctx,
+          `🎵 O *${ctx.prefix}mp3* baixa uma música por vez.\n` +
+          `Envie o nome ou o link da faixa que você quer baixar.`,
+        );
+        return;
+      }
       let tempDir;
       try {
         tempDir = await createDownloadTempDir('pisholau-mp3-');
-        if (url && isPlaylistUrl(url)) {
-          await say(ctx, `⏳ Baixando playlist (limite de ${MAX_PLAYLIST_ITEMS} músicas) e compactando em .zip... Isso pode levar alguns minutos.`);
-          const { buffer, fileName, trackCount, skippedCount = 0 } = await downloadPlaylistZip(url, tempDir);
-          if (typeof ctx.transport.sendDocument !== 'function') {
-            await say(ctx, '⚠️ Envio de documento indisponível neste transporte.');
-            return;
-          }
-          const trackLabel = `${trackCount} ${trackCount === 1 ? 'faixa baixada' : 'faixas baixadas'}`;
-          const skippedLabel = skippedCount > 0
-            ? `, ${skippedCount} ${skippedCount === 1 ? 'pulada' : 'puladas'} (privadas/removidas/indisponíveis)`
-            : '';
-          const sent = await ctx.transport.sendDocument(ctx.groupJid, buffer, {
-            mimetype: 'application/zip',
-            fileName,
-            caption: `🎵 Playlist pronta! (${trackLabel}${skippedLabel})`,
-          });
-          if (!sent) {
-            await say(ctx, '😕 Não consegui enviar o arquivo .zip da playlist.');
-            return;
-          }
-          await say(ctx, UNZIP_INSTRUCTIONS);
-          return;
-        }
         await say(ctx, '⏳ Baixando e convertendo para MP3...');
         const { buffer, title } = await downloadAudioMp3(url || query, tempDir);
         if (typeof ctx.transport.sendAudio !== 'function') {
@@ -1774,15 +1755,20 @@ export function createRouter({
         });
         if (!sent) await say(ctx, `😕 Não consegui enviar *${title}*.`);
       } catch (error) {
+        const antiBotBlocked = error?.code === 'YOUTUBE_ANTIBOT'
+          || isYouTubeAntiBotError(error);
         const stderrNote = error?.stderr ? ` | stderr: ${String(error.stderr).slice(-1000)}` : '';
-        log.error(`[${ctx.groupJid}] falha no !mp3: ${errMsg(error)}${stderrNote}`);
+        const antiBotNote = antiBotBlocked ? ' | YouTube pediu verificação anti-bot' : '';
+        log.error(`[${ctx.groupJid}] falha no !mp3: ${errMsg(error)}${stderrNote}${antiBotNote}`);
         let userMsg = '😕 Não consegui baixar esse áudio. Tente outro link ou termo de busca.';
-        if (error?.code === 'ZIP_TOO_LARGE') {
-          userMsg = `⚠️ ${error.message}\nTente dividir a playlist em partes menores.`;
+        if (antiBotBlocked) {
+          userMsg =
+            '🤖 O YouTube pediu verificação anti-bot ("Sign in to confirm you\'re not a bot") e bloqueou o download.\n' +
+            'Tente novamente mais tarde.';
         } else if (error?.code === 'ETIMEDOUT') {
-          userMsg = '⏱️ O download excedeu o tempo limite. Se for uma playlist grande, tente com menos faixas.';
-        } else if (error?.code === 'NO_TRACKS') {
-          userMsg = '😕 Nenhuma faixa pôde ser baixada dessa playlist. Verifique se ela é pública e contém vídeos disponíveis.';
+          userMsg = '⏱️ O download excedeu o tempo limite. Tente novamente.';
+        } else if (error?.code === 'SPOTIFY_TRACK_NOT_FOUND') {
+          userMsg = '😕 Não encontrei essa faixa no Spotify. Verifique se o link é de uma música pública.';
         }
         await say(ctx, userMsg);
       } finally {

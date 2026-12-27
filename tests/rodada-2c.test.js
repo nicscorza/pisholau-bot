@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createDatabase } from '../src/db/database.js';
@@ -8,9 +8,7 @@ import { GameManager } from '../src/core/gameManager.js';
 import { createRouter, parseStickerCommandArgs } from '../src/core/router.js';
 import {
   detectMediaTypeFromUrl,
-  downloadPlaylistZip,
-  MAX_PLAYLIST_ITEMS,
-  PLAYLIST_TIMEOUT_MS,
+  downloadAudioMp3,
 } from '../src/utils/mediaDownloader.js';
 
 const OWNER = '5511999990000@s.whatsapp.net';
@@ -90,59 +88,24 @@ async function createHarness(routerOptions = {}) {
   };
 }
 
-test('playlist MP3 aceita até 100 faixas, timeout ampliado e continua se yt-dlp pular faixas indisponíveis', async () => {
-  assert.equal(MAX_PLAYLIST_ITEMS, 100);
-  assert.ok(PLAYLIST_TIMEOUT_MS >= 15 * 60 * 1000);
-
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'pisholau-pl-'));
+test('downloadAudioMp3 baixa apenas uma música individual e não usa cookies do yt-dlp', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pisholau-mp3-'));
   try {
     let seenArgs = null;
-    const mockRun = async (command, args, opts) => {
-      if (command === 'yt-dlp') {
-        seenArgs = args;
-        assert.equal(opts.allowNonZeroExit, true);
-        const tracksDir = path.join(dir, 'tracks');
-        await mkdir(tracksDir, { recursive: true });
-        await writeFile(path.join(tracksDir, '001 - Faixa A.mp3'), Buffer.from('mp3-a'));
-        await writeFile(path.join(tracksDir, '002 - Faixa B.mp3'), Buffer.from('mp3-b'));
-        return {
-          stdout: '',
-          stderr: 'ERROR: [youtube] xyz: Video unavailable\nERROR: [youtube] abc: Private video',
-          code: 1,
-        };
-      }
-      if (command === 'zip') {
-        const zipPath = args[2];
-        await writeFile(zipPath, Buffer.from('fake-zip-bytes'));
-        return { stdout: '', stderr: '', code: 0 };
-      }
-      throw new Error(`comando inesperado: ${command}`);
+    const mockRun = async (command, args) => {
+      assert.equal(command, 'yt-dlp');
+      seenArgs = args;
+      await writeFile(path.join(dir, 'Minha Faixa.mp3'), Buffer.from('mp3-bytes'));
+      return { stdout: '', stderr: '', code: 0 };
     };
 
-    const res = await downloadPlaylistZip('https://www.youtube.com/playlist?list=PL123', dir, {
-      run: mockRun,
-    });
-    assert.ok(seenArgs.includes('--yes-playlist'));
-    assert.ok(seenArgs.includes('--ignore-errors'));
-    assert.ok(seenArgs.includes('--no-abort-on-error'));
-    assert.equal(seenArgs[seenArgs.indexOf('--playlist-end') + 1], '100');
-    assert.equal(res.trackCount, 2);
-    assert.equal(res.skippedCount, 2);
-    assert.ok(res.size > 0);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('downloadPlaylistZip lança NO_TRACKS quando nenhuma faixa pôde ser baixada', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'pisholau-pl-empty-'));
-  try {
-    await assert.rejects(
-      () => downloadPlaylistZip('https://www.youtube.com/playlist?list=PL456', dir, {
-        run: async () => ({ stdout: '', stderr: 'ERROR: [youtube] 1: Private video', code: 1 }),
-      }),
-      (err) => err.code === 'NO_TRACKS' && /Private video/.test(err.message),
-    );
+    const res = await downloadAudioMp3('nome da música', dir, { run: mockRun });
+    assert.ok(seenArgs.includes('--no-playlist'));
+    assert.equal(seenArgs.at(-1), 'ytsearch1:nome da música');
+    assert.ok(!seenArgs.includes('--cookies'));
+    assert.ok(!seenArgs.includes('--cookies-from-browser'));
+    assert.equal(res.title, 'Minha Faixa');
+    assert.equal(res.buffer.toString(), 'mp3-bytes');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -161,7 +124,8 @@ test('!ajuda mostra comandos principais por categoria, IA e configs rápidas', a
     assert.match(main, /!daily/);
     assert.match(main, /!perfil/);
     assert.match(main, /!baixar <link>/);
-    assert.match(main, /100/);
+    assert.match(main, /!mp3 <link ou nome> — baixa uma música individual/);
+    assert.doesNotMatch(main, /playlist|\.zip/i);
     assert.match(main, /!sorteio/);
     assert.match(main, /!sorteioitem/);
     assert.match(main, /!advertir/);

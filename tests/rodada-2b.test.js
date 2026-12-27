@@ -17,7 +17,6 @@ import {
 import {
   extractUrl,
   isPlaylistUrl,
-  UNZIP_INSTRUCTIONS,
 } from '../src/utils/mediaDownloader.js';
 import { GROUP_ROUND_INTERVAL, SOLO_GAME_INTERVAL } from '../src/games/shared/tips.js';
 
@@ -239,6 +238,7 @@ test('novo !ajuda mostra essenciais e abre categorias (dono só para OWNER)', as
     await t.handle('!downloads', { senderJid: ALICE });
     assert.match(t.sent.at(-1).text, /!baixar/);
     assert.match(t.sent.at(-1).text, /!mp3/);
+    assert.doesNotMatch(t.sent.at(-1).text, /playlist|\.zip/i);
 
     await t.handle('!utilitarios', { senderJid: ALICE });
     assert.match(t.sent.at(-1).text, /!clima/);
@@ -357,13 +357,28 @@ test('utilitários: sorteio, enquete, moeda, dado e clima', async () => {
   }
 });
 
-test('mediaDownloader helpers detectam URLs, playlists e contêm tutorial de extração', () => {
+test('mediaDownloader helpers detectam URLs e playlists', () => {
   assert.equal(extractUrl('olha https://youtu.be/abc123 aqui'), 'https://youtu.be/abc123');
   assert.equal(extractUrl('sem link'), null);
   assert.equal(isPlaylistUrl('https://www.youtube.com/playlist?list=PL123'), true);
   assert.equal(isPlaylistUrl('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M'), true);
   assert.equal(isPlaylistUrl('https://www.youtube.com/watch?v=abc123'), false);
-  assert.match(UNZIP_INSTRUCTIONS, /Android/);
-  assert.match(UNZIP_INSTRUCTIONS, /iPhone/);
-  assert.match(UNZIP_INSTRUCTIONS, /Windows/);
+});
+
+test('!mp3 avisa que baixa uma música por vez ao receber link de playlist', async () => {
+  const t = await createHarness();
+  try {
+    await t.handle('!mp3 https://www.youtube.com/playlist?list=PL123');
+    assert.equal(t.sent.length, 1);
+    assert.equal(t.sent[0].type, 'text');
+    assert.match(t.sent[0].text, /baixa uma música por vez/i);
+    assert.match(t.sent[0].text, /nome ou o link da faixa/i);
+    assert.doesNotMatch(t.sent[0].text, /\.zip|compactando/i);
+
+    await t.handle('!mp3 https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M');
+    assert.equal(t.sent.length, 2);
+    assert.match(t.sent[1].text, /baixa uma música por vez/i);
+  } finally {
+    await t.cleanup();
+  }
 });
