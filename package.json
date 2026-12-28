@@ -19,6 +19,7 @@
     "@whiskeysockets/baileys": "^7.2.4",
     "better-sqlite3": "^12.2.0",
     "dotenv": "^16.4.7",
+    "google-tts-api": "^2.0.2",
     "grammy": "^1.48.0",
     "node-webpmux": "^3.2.1",
     "pino": "^9.6.0",

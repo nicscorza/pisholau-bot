@@ -63,7 +63,7 @@ function createHarness({ xpCooldownMs = 0, groupMetadata = null, pictureError = 
   return { db, sent, send };
 }
 
-test('XP por mensagem vale 1, ignora comandos/fromMe e respeita cooldown de 5 a 10s', async () => {
+test('XP por mensagem vale 1, ignora comandos/fromMe e respeita cooldown global de 5 a 10s por usuário', async () => {
   assert.ok(MESSAGE_XP_COOLDOWN_MS >= 5_000 && MESSAGE_XP_COOLDOWN_MS <= 10_000);
   const t = createHarness({ xpCooldownMs: 30 });
 
@@ -73,6 +73,10 @@ test('XP por mensagem vale 1, ignora comandos/fromMe e respeita cooldown de 5 a 
   await t.send('mensagem no cooldown');
   assert.equal(t.db.getProfile(GROUP, USER).xp, 1);
 
+  // O mesmo usuário não ganha XP em outro grupo enquanto o cooldown global não passa.
+  await t.send('mensagem em outro grupo no cooldown', { groupJid: GROUP_B });
+  assert.equal(t.db.getProfile(GROUP_B, USER).xp, 1);
+
   await t.send('!config');
   await t.send('mensagem do proprio bot', { fromMe: true });
   assert.equal(t.db.getProfile(GROUP, USER).xp, 1);
@@ -81,7 +85,7 @@ test('XP por mensagem vale 1, ignora comandos/fromMe e respeita cooldown de 5 a 
   assert.equal(t.db.getProfile(GROUP, OTHER).xp, 1);
 
   await new Promise((resolve) => setTimeout(resolve, 40));
-  await t.send('passou o cooldown');
+  await t.send('passou o cooldown em outro grupo', { groupJid: GROUP_B });
   assert.equal(t.db.getProfile(GROUP, USER).xp, 2);
   t.db.close();
 });

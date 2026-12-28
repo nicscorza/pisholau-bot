@@ -1,0 +1,37 @@
+[
+  {
+    "_comentario": "Exemplo comentado: este arquivo NÃO é carregado pelo bot. Copie os modelos para data/auto-respostas.json e troque os gatilhos/arquivos pelos seus.",
+    "gatilhos": ["mole"],
+    "respostas": [
+      "resposta em texto continua igual",
+      {
+        "_comentario": "Foto com legenda (legenda é opcional)",
+        "tipo": "foto",
+        "arquivo": "assets/respostas/exemplo-foto.jpg",
+        "legenda": "legenda da foto"
+      },
+      {
+        "_comentario": "Foto sem texto: só a mídia",
+        "tipo": "foto",
+        "arquivo": "assets/respostas/exemplo-foto-sem-texto.jpg"
+      },
+      {
+        "_comentario": "Vídeo com legenda",
+        "tipo": "video",
+        "arquivo": "assets/respostas/exemplo-video.mp4",
+        "legenda": "legenda do vídeo"
+      },
+      {
+        "_comentario": "Vídeo sem texto: só a mídia",
+        "tipo": "video",
+        "arquivo": "assets/respostas/exemplo-video-sem-texto.mp4"
+      },
+      {
+        "_comentario": "Áudio já baixado; enviado como nota de voz (OGG/Opus). Se não estiver em OGG/Opus, o bot converte com ffmpeg.",
+        "tipo": "audio",
+        "arquivo": "assets/respostas/exemplo-audio.ogg"
+      }
+    ],
+    "cooldownMinutos": 10
+  }
+]

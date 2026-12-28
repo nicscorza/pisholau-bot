@@ -55,7 +55,17 @@ import {
 } from '../utils/mediaDownloader.js';
 import { generateReply } from '../services/ai.js';
 import { createAutoResponder } from '../services/autoResponses.js';
+import {
+  MAX_TTS_CHARS,
+  normalizeTtsText,
+  synthesizeTtsOgg,
+} from '../services/tts.js';
 import { createCooldownLimiter } from '../utils/cooldown.js';
+import {
+  convertToOggOpus,
+  isOggOpusFile,
+  VOICE_MIMETYPE,
+} from '../utils/audio.js';
 import {
   collectDiagnostics,
   formatBytes,
@@ -416,6 +426,7 @@ export function createRouter({
   aiTriggerCooldownMs,
   triggerBackup = null,
   runDiagnostics = null,
+  ttsSynthesize = synthesizeTtsOgg,
   dbPath = null,
   onError = null,
   pendingAiMentionsPath = PENDING_AI_MENTIONS_PATH,
@@ -439,8 +450,18 @@ export function createRouter({
   const heavyCooldownMs = resolveOptionalCooldown(heavyCommandCooldownMs, 20_000);
   const aiCooldownMs = resolveOptionalCooldown(aiTriggerCooldownMs, 5_000);
   const heavyMediaCommands = new Set([
-    'dl', 'baixar', 'mp3', 'fig', 'figsom', 's', 'sticker', 'renomear', 'rename',
+    'dl', 'baixar', 'mp3', 'tts', 'falar', 'fig', 'figsom', 's', 'sticker', 'renomear', 'rename',
   ]);
+  const VIDEO_MIME_BY_EXT = new Map([
+    ['.mp4', 'video/mp4'],
+    ['.webm', 'video/webm'],
+    ['.mov', 'video/quicktime'],
+    ['.m4v', 'video/x-m4v'],
+    ['.3gp', 'video/3gpp'],
+    ['.gif', 'image/gif'],
+  ]);
+  const inferVideoMime = (filePath) =>
+    VIDEO_MIME_BY_EXT.get(path.extname(String(filePath ?? '')).toLowerCase()) || 'video/mp4';
   const reportError = (error, context = {}) => {
     if (typeof onError !== 'function') return;
     try {
@@ -569,6 +590,60 @@ export function createRouter({
       if (index === 0) await markAiMessageCompleted(ctx.groupJid, ctx.key);
     }
     return true;
+  }
+
+  /** Envia uma resposta automática: texto simples ou mídia (foto, vídeo ou áudio como nota de voz). */
+  async function sendAutoReply(ctx, reply) {
+    const quoted = ctx.msg ?? null;
+    const mentions = [ctx.senderJid];
+    if (typeof reply === 'string') {
+      return ctx.transport.sendText(ctx.groupJid, reply, mentions, quoted);
+    }
+    if (!reply || typeof reply !== 'object') return false;
+    const caption = typeof reply.caption === 'string' ? reply.caption : '';
+    if (reply.type === 'image') {
+      if (typeof ctx.transport.sendImage !== 'function') {
+        log.warn(`[${ctx.groupJid}] envio de foto indisponível no transporte; auto-resposta ignorada.`);
+        return false;
+      }
+      return ctx.transport.sendImage(ctx.groupJid, reply.filePath, caption, mentions, quoted);
+    }
+    if (reply.type === 'video') {
+      if (typeof ctx.transport.sendVideo !== 'function') {
+        log.warn(`[${ctx.groupJid}] envio de vídeo indisponível no transporte; auto-resposta ignorada.`);
+        return false;
+      }
+      return ctx.transport.sendVideo(ctx.groupJid, reply.filePath, caption, {
+        mimetype: inferVideoMime(reply.filePath),
+        mentions,
+        quoted,
+      });
+    }
+    if (reply.type === 'audio') {
+      if (typeof ctx.transport.sendAudio !== 'function') {
+        log.warn(`[${ctx.groupJid}] envio de áudio indisponível no transporte; auto-resposta ignorada.`);
+        return false;
+      }
+      let tempDir = null;
+      try {
+        let audioPath = reply.filePath;
+        if (!(await isOggOpusFile(audioPath))) {
+          tempDir = await createDownloadTempDir('pisholau-resposta-audio-');
+          const convertedPath = path.join(tempDir, 'voice.ogg');
+          await convertToOggOpus(audioPath, convertedPath);
+          audioPath = convertedPath;
+        }
+        return await ctx.transport.sendAudio(ctx.groupJid, audioPath, {
+          mimetype: VOICE_MIMETYPE,
+          ptt: true,
+          quoted,
+        });
+      } finally {
+        await cleanupTempDir(tempDir);
+      }
+    }
+    log.warn(`[${ctx.groupJid}] tipo de auto-resposta desconhecido: ${reply.type}`);
+    return false;
   }
 
   const messageXpCooldown = new Map();
@@ -992,7 +1067,10 @@ export function createRouter({
     const now = Date.now();
     const settings = ctx.groupSettings ?? db.getGroupSettings(ctx.groupJid);
     const enabled = Boolean(settings?.xp_enabled ?? 1);
-    const cooldownKey = `${ctx.groupJid}|${resolveCanonicalId(ctx.senderJid)}`;
+    // Cooldown global por usuário (JID/LID canônico): evita farm em vários grupos ao mesmo tempo.
+    const userId = resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid;
+    const cooldownKey = userId;
+    const coupleBonusKey = `${ctx.groupJid}|${userId}`;
     const lastAt = messageXpCooldown.get(cooldownKey);
     const canEarn = enabled
       && (lastAt === undefined || now - lastAt >= messageXpCooldownMs);
@@ -1015,10 +1093,10 @@ export function createRouter({
         );
         if (partnerInGroup) {
           coupleBonusApplied = true;
-          const prevFrac = coupleXpFraction.get(cooldownKey) ?? 0;
+          const prevFrac = coupleXpFraction.get(coupleBonusKey) ?? 0;
           const nextFrac = prevFrac + MESSAGE_XP_AMOUNT * 0.1;
           const bonusInt = Math.floor(nextFrac + 1e-9);
-          coupleXpFraction.set(cooldownKey, Math.max(0, nextFrac - bonusInt));
+          coupleXpFraction.set(coupleBonusKey, Math.max(0, nextFrac - bonusInt));
           xpToAward += bonusInt;
         }
       }
@@ -1834,7 +1912,8 @@ export function createRouter({
     if (key === 'utilitarios' || key === 'utils' || key === 'util') {
       return (
         `🧰 *Utilitários*\n\n` +
-        `• ${p}clima <cidade> — temperatura e previsão atual\n\n` +
+        `• ${p}clima <cidade> — temperatura e previsão atual\n` +
+        `• ${p}tts <texto> (${p}falar <texto>) — converte texto em áudio/voz (até ${MAX_TTS_CHARS} caracteres; responda uma mensagem de texto com o comando para ler a mensagem)\n\n` +
         `*Sorteios:*\n` +
         `• ${p}sorteio [motivo] — sorteia um membro aleatório do grupo\n` +
         `• ${p}sorteio numero <min> <max> (ou <max>) — sorteia um número\n` +
@@ -1921,7 +2000,7 @@ export function createRouter({
       `• ${p}economia — moedas, loja, fichas e temas\n` +
       `• ${p}social — perfil, casamento, ship e temas\n` +
       `• ${p}downloads — vídeos, figurinhas e músicas em MP3\n` +
-      `• ${p}utilitarios — clima, sorteios, enquetes, moeda e dado\n` +
+      `• ${p}utilitarios — clima, TTS, sorteios, enquetes, moeda e dado\n` +
       `• ${p}admin — moderação e configurações do grupo\n` +
       `• ${p}sistema — ajuda, ping, ID e suporte\n\n` +
       `⚙️ *Configurações rápidas do grupo:*\n` +
@@ -1952,6 +2031,7 @@ export function createRouter({
       `• ${p}mp3 <link ou nome> — baixa uma música individual em MP3\n\n` +
       `🧰 *Utilitários* (${p}utilitarios)\n\n` +
       `• ${p}clima <cidade> — previsão do tempo\n` +
+      `• ${p}tts <texto> (${p}falar <texto>) — texto em áudio/voz (até ${MAX_TTS_CHARS} caracteres; responda uma mensagem de texto com o comando)\n` +
       `• ${p}sorteio [motivo] · ${p}sorteio numero <min> <max> · ${p}sorteioitem <opções>\n` +
       `• ${p}enquete <pergunta | op1 | op2> · ${p}moeda · ${p}dado [lados]\n\n` +
       `🛡️ Moderação / Admin (${p}admin)\n\n` +
@@ -2186,6 +2266,52 @@ export function createRouter({
           userMsg = '😕 Não encontrei essa faixa no Spotify. Verifique se o link é de uma música pública.';
         }
         await say(ctx, userMsg);
+      } finally {
+        await cleanupTempDir(tempDir);
+      }
+    },
+    async tts(ctx, args = [], rawText) {
+      const argText = String(rawText ?? args.join(' ')).trim();
+      const quotedText = typeof ctx.quotedText === 'string' ? ctx.quotedText.trim() : '';
+      const text = normalizeTtsText(argText || quotedText);
+      if (!text) {
+        await say(
+          ctx,
+          `🔊 Use: *${ctx.prefix}tts <texto>* ou *${ctx.prefix}falar <texto>*\n` +
+            `Também funciona respondendo a uma mensagem de texto com *${ctx.prefix}tts*.\n` +
+            `Limite: *${MAX_TTS_CHARS} caracteres*.`,
+        );
+        return;
+      }
+      if (text.length > MAX_TTS_CHARS) {
+        await say(
+          ctx,
+          `⚠️ Texto muito longo para o TTS (*${text.length}/${MAX_TTS_CHARS}* caracteres). ` +
+            `Envie um texto de até *${MAX_TTS_CHARS} caracteres*.`,
+        );
+        return;
+      }
+      if (typeof ctx.transport.sendAudio !== 'function') {
+        await say(ctx, '⚠️ Envio de áudio indisponível neste transporte.');
+        return;
+      }
+      let tempDir;
+      try {
+        tempDir = await createDownloadTempDir('pisholau-tts-');
+        const result = await ttsSynthesize(text, { outputDir: tempDir });
+        const audio = result?.buffer ?? result?.filePath;
+        if (!audio || (Buffer.isBuffer(audio) && !audio.length)) {
+          throw new Error('áudio TTS vazio');
+        }
+        const sent = await ctx.transport.sendAudio(ctx.groupJid, audio, {
+          mimetype: result?.mimetype || VOICE_MIMETYPE,
+          ptt: true,
+          quoted: ctx.msg ?? null,
+        });
+        if (!sent) await say(ctx, '😕 Não consegui enviar o áudio.');
+      } catch (error) {
+        log.error(`[${ctx.groupJid}] falha no !tts: ${errMsg(error)}`);
+        await say(ctx, '😕 Não consegui gerar o áudio agora. Tente novamente em instantes.');
       } finally {
         await cleanupTempDir(tempDir);
       }
@@ -3884,6 +4010,7 @@ export function createRouter({
   // Aliases de !ajuda
   globalCommands.help = globalCommands.ajuda;
   globalCommands.menu = globalCommands.ajuda;
+  globalCommands.falar = globalCommands.tts;
   globalCommands.profile = globalCommands.perfil;
   globalCommands.dinheiro = globalCommands.money;
   globalCommands.moedas = globalCommands.money;
@@ -4083,7 +4210,7 @@ export function createRouter({
     if (global) {
       const rawArgs = [
         'bio', 'setregras', 'bug', 'sugestao', 'sugestão', 'responder', 'aviso',
-        'clima', 'sorteio', 'sorteioitem', 'sorteioitens', 'enquete', 'mp3', 'ship',
+        'clima', 'sorteio', 'sorteioitem', 'sorteioitens', 'enquete', 'mp3', 'tts', 'falar', 'ship',
       ].includes(cmd)
         ? commandText.slice(raw.length).trim()
         : undefined;
@@ -4388,7 +4515,11 @@ export function createRouter({
       if (ctx.isGroup && !ctx.fromMe && !gameWasActive) {
         const reply = await autoResponder.getReply(ctx.groupJid, text);
         if (reply) {
-          await ctx.transport.sendText(ctx.groupJid, reply, [ctx.senderJid], ctx.msg ?? null);
+          try {
+            await sendAutoReply(ctx, reply);
+          } catch (error) {
+            log.error(`[${ctx.groupJid}] falha ao enviar auto-resposta: ${errMsg(error)}`);
+          }
           return;
         }
       }

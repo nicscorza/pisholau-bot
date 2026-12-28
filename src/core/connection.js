@@ -205,14 +205,14 @@ export function createWhatsAppTransport(
     return sent;
   }
 
-  async function sendImage(jid, filePath, caption, mentions = [], returnKey = false) {
+  async function sendImage(jid, filePath, caption, mentions = [], returnKey = false, quoted = null) {
     let sentMessage;
     const sent = await sendWithRetry('falha ao enviar imagem', async () => {
       const image = Buffer.isBuffer(filePath) ? filePath : await readFile(filePath);
       const message = { image };
       if (caption) message.caption = caption;
       if (mentions.length) message.mentions = mentions;
-      sentMessage = await send(jid, message);
+      sentMessage = await send(jid, message, quoted ? { quoted } : {});
     }, isConnected, waitForConnection);
     if (sent && caption) rememberChatMessage(jid, 'Pisholau', caption);
     return sent ? (returnKey ? sentMessage?.key ?? true : true) : false;
@@ -239,10 +239,10 @@ export function createWhatsAppTransport(
       if (sent) rememberChatMessage(jid, 'Pisholau', text);
       return sent;
     },
-    sendImage: (jid, filePath, caption, mentions = []) =>
-      sendImage(jid, filePath, caption, mentions),
-    sendImageAndGetKey: (jid, filePath, caption, mentions = []) =>
-      sendImage(jid, filePath, caption, mentions, true),
+    sendImage: (jid, filePath, caption, mentions = [], quoted = null) =>
+      sendImage(jid, filePath, caption, mentions, false, quoted),
+    sendImageAndGetKey: (jid, filePath, caption, mentions = [], quoted = null) =>
+      sendImage(jid, filePath, caption, mentions, true, quoted),
     async sendSticker(jid, sticker, sound = null) {
       return sendWithRetry('falha ao enviar figurinha', async () => {
         await send(jid, { sticker, ...(sound ? { sound } : {}) });

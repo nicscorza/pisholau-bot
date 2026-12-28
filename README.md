@@ -68,6 +68,7 @@ Diferentes jogadores podem manter partidas individuais simultâneas no mesmo gru
 - `!ping` — informa a latência medida do recebimento interno da mensagem até a resposta e o tempo de atividade do bot.
 - `!prefixo` — mostra o prefixo atual do grupo e como alterá-lo; `!prefixo <novo>` altera o prefixo (somente administradores).
 - `!parar` — encerra a partida; em individuais, pode ser usado por quem iniciou ou por um admin; nas cooperativas, somente admins.
+- `!tts <texto>` (`!falar <texto>`) — converte o texto em áudio e envia como mensagem de voz (até 200 caracteres). Também funciona respondendo a uma mensagem de texto com `!tts`/`!falar`; usa o cooldown de comandos pesados e apaga os arquivos temporários ao final.
 - `!aviso <mensagem>` — exclusivo do dono do bot: envia um anúncio para todos os grupos ativos, com pausa de 2,5 segundos entre cada envio, e informa quantos grupos receberam. Use `!aviso --simular <mensagem>` (ou `--dry`) para listar os grupos que receberiam o aviso sem enviar nada, ou `!aviso --aqui <mensagem>` para enviar somente no grupo atual.
 
 Os identificadores aceitos em `!ranking` incluem `gartic`, `forca`, `termo`, `bandeira` (ou `bandeiras`), `milhao` e `xp`; use `geral` no final para consultar todos os grupos. Os recordes de sequência estão disponíveis para Gartic e Adivinhe a Bandeira, e o ranking de Gartic mostra o grupo com o maior recorde entre grupos.
@@ -103,7 +104,7 @@ Advertências e regras ficam no SQLite e são separadas por grupo.
 - As figurinhas recebem metadados EXIF de pacote e autor com `node-webpmux`.
 - `!renomear` e `!rename` alteram esses metadados em uma figurinha respondida: `!renomear Pacote | Autor`.
 
-Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Os jogos concedem apenas moedas: vitória na Forca e em Termo dão `10 moedas`, cada vitória no Show do Milhão dá moedas por dificuldade e cada acerto em Gartic ou Bandeiras dá `1 moeda`. O XP agora vem das mensagens: cada mensagem enviada no grupo rende `1 XP`, com cooldown de `7 segundos` por usuário e sem contar comandos nem mensagens do próprio bot (quando `!xp` está ativo no grupo). A progressão é `100 XP` para concluir o nível 1, `500 XP` no nível 2, `1.000 XP` no nível 3 e depois aumenta `500 XP` por nível. Ao subir de nível, o bot envia um card de level-up com o tema, o background e a foto do perfil (ou o avatar padrão). Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual, e as variantes `geral`/`geral xp` comparam todos os grupos. O ranking de Gartic também destaca o grupo com o maior recorde do jogo.
+Gartic e Adivinhe a Bandeira contabilizam acertos; Forca, Termo e Show do Milhão contabilizam partidas vencidas. Os jogos concedem apenas moedas: vitória na Forca e em Termo dão `10 moedas`, cada vitória no Show do Milhão dá moedas por dificuldade e cada acerto em Gartic ou Bandeiras dá `1 moeda`. O XP agora vem das mensagens: cada mensagem enviada no grupo rende `1 XP`, com cooldown global de `7 segundos` por usuário (JID/LID, somando todos os grupos) e sem contar comandos nem mensagens do próprio bot (quando `!xp` está ativo no grupo). A progressão é `100 XP` para concluir o nível 1, `500 XP` no nível 2, `1.000 XP` no nível 3 e depois aumenta `500 XP` por nível. Ao subir de nível, o bot envia um card de level-up com o tema, o background e a foto do perfil (ou o avatar padrão). Moedas podem ser usadas em backgrounds e em fichas de dica e pulo; fichas extras são consumidas quando os recursos grátis da partida acabam. O XP é acumulado e nunca diminui ao gastar moedas. `!perfil` mostra o progresso, o título, as moedas e as estatísticas por jogo. Moedas, XP, fichas, itens, VIP e as estatísticas do `!perfil` são do jogador e valem em qualquer conversa; `!ranking` e `!recorde` consideram apenas a conversa atual, e as variantes `geral`/`geral xp` comparam todos os grupos. O ranking de Gartic também destaca o grupo com o maior recorde do jogo.
 
 Os cards de perfil exibem nível, progresso de XP, saldo, vitórias e bio. O tema `padrao` é gratuito; os outros temas custam `100 moedas` cada, incluindo `dark`, `branco`, opções pastéis e opções escuras. Usuários VIP podem equipar qualquer tema sem comprá-lo, além de usar uma foto de perfil personalizada com `!foto` e um background personalizado com `!bg`. `!temas`, `!ver <tema>` e `!tema <id>` listam, pré-visualizam e equipam os temas.
 
@@ -130,7 +131,23 @@ Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. N
 - Apelidos/nomes aprendidos em frases como `"o ponto se chama Renata"` são salvos por JID/LID na tabela `user_aliases` e injetados no contexto da IA. A aprendizagem só acontece quando a referência aponta para uma única pessoa no grupo (menção, resposta ou nome/símbolo único), evitando confundir homônimos.
 - Nos jogos individuais (como Show do Milhão e Termo), se outra pessoa tentar responder enquanto a partida é de outro jogador, o bot não processa nem revela a resposta: a própria IA responde de forma bem-humorada mencionando o intruso e o jogador dono da partida, com cooldown de 8 segundos por intruso para evitar flood.
 - O envio automático de frases diárias está desativado. Para comunicados nos grupos, use o `!aviso` (manual ou agendado) ou as mensagens programadas.
-- `data/auto-respostas.json` contém regras com `gatilhos`, `respostas` e `cooldownMinutos`. As respostas são acionadas por trechos de texto sem diferenciar maiúsculas/minúsculas e não são enviadas durante partidas ativas.
+- `data/auto-respostas.json` contém regras com `gatilhos`, `respostas` e `cooldownMinutos`. Os gatilhos são comparados por **palavra/expressão inteira**, sem diferenciar maiúsculas/minúsculas nem acentos (`"mole"` não dispara em `"moleque"`, `"moleza"` ou `"demole"`), e as respostas não são enviadas durante partidas ativas.
+- Além de texto puro, cada item de `respostas` pode ser uma foto, vídeo (com legenda opcional ou só a mídia) ou áudio já baixado (enviado como nota de voz `ptt`, convertido para OGG/Opus com `ffmpeg` quando necessário). Coloque os arquivos em `assets/respostas/`; veja `assets/respostas/LEIA-ME.md` e o modelo comentado em `data/auto-respostas.exemplo.json`:
+
+```json
+{
+  "gatilhos": ["mole"],
+  "respostas": [
+    "resposta em texto",
+    { "tipo": "foto", "arquivo": "assets/respostas/meme.jpg", "legenda": "legenda opcional" },
+    { "tipo": "foto", "arquivo": "assets/respostas/meme-sem-texto.jpg" },
+    { "tipo": "video", "arquivo": "assets/respostas/clipe.mp4", "legenda": "opcional" },
+    { "tipo": "video", "arquivo": "assets/respostas/clipe-sem-texto.mp4" },
+    { "tipo": "audio", "arquivo": "assets/respostas/risada.ogg" }
+  ],
+  "cooldownMinutos": 10
+}
+```
 
 ### Mensagens programadas (broadcast)
 
@@ -161,6 +178,7 @@ Se `imagem` não for informada (ou estiver vazia), a mensagem é enviada só com
 
 - Node.js 20 ou superior e npm.
 - `@whiskeysockets/baileys` 7.2.4 ou superior.
+- `google-tts-api` para o comando de Text-to-Speech (`!tts` / `!falar`), instalado via `npm install`.
 - Ferramentas de sistema: `ffmpeg` e `ffprobe`, usadas para vídeos, animações e áudio.
 - Pacotes Node: `sharp` para imagens WebP, `node-webpmux` para metadados EXIF das figurinhas.
 - Em Linux, fontes Noto ajudam na renderização de texto e emojis nos cards de perfil; são opcionais se as fontes já estiverem instaladas.
