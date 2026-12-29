@@ -17,6 +17,7 @@ function createHarness(games) {
   const sent = [];
   const router = createRouter({ games, gameManager, db, cooldownMs: 0 });
   let id = 0;
+  const runId = Math.random().toString(36).slice(2);
   const send = (text, senderJid = PLAYER_A, { admin = false, ...extras } = {}) =>
     router.handle({
       transport: {
@@ -27,7 +28,7 @@ function createHarness(games) {
       senderJid,
       senderName: senderJid,
       text,
-      key: { id: ++id },
+      key: { id: `${runId}-${++id}` },
       isGroup: true,
       isAdmin: async () => admin,
       ...extras,
@@ -180,14 +181,20 @@ test('jogos, cooperativos e individuais podem ser reativados sem afetar a outra 
 
 test('IA on/off é aplicada à menção e exige admin para alterar', async () => {
   const originalFetch = globalThis.fetch;
-  const originalApiKey = process.env.GEMINI_API_KEY;
   const originalGroqApiKey = process.env.GROQ_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  delete process.env.GROQ_API_KEY;
+  const originalGroqModel = process.env.GROQ_MODEL;
+  const originalGroqFallback = process.env.GROQ_FALLBACK_MODEL;
+  const originalGroqFallback2 = process.env.GROQ_FALLBACK_MODEL_2;
+  const originalDeepSeekApiKey = process.env.DEEPSEEK_API_KEY;
+  process.env.GROQ_API_KEY = 'test-key';
+  delete process.env.GROQ_MODEL;
+  delete process.env.GROQ_FALLBACK_MODEL;
+  delete process.env.GROQ_FALLBACK_MODEL_2;
+  delete process.env.DEEPSEEK_API_KEY;
   globalThis.fetch = async () => ({
     ok: true,
     async json() {
-      return { candidates: [{ content: { parts: [{ text: 'resposta da ia' }] } }] };
+      return { choices: [{ message: { content: 'resposta da ia' } }] };
     },
   });
   const { db, gameManager, sent, send } = createHarness([]);
@@ -201,16 +208,25 @@ test('IA on/off é aplicada à menção e exige admin para alterar', async () =>
     assert.match(sent.at(-1), /Apenas administradores/);
     await send('!IA on', PLAYER_A, { admin: true });
     await send('Pisholau, oi de novo', PLAYER_B, { isBotMentioned: true });
-    await new Promise(setImmediate);
+    const deadline = Date.now() + 500;
+    while (!/resposta da ia/.test(sent.at(-1) ?? '') && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
     assert.match(sent.at(-1), /resposta da ia/);
   } finally {
     gameManager.endAll();
     db.close();
     globalThis.fetch = originalFetch;
-    if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = originalApiKey;
     if (originalGroqApiKey === undefined) delete process.env.GROQ_API_KEY;
     else process.env.GROQ_API_KEY = originalGroqApiKey;
+    if (originalGroqModel === undefined) delete process.env.GROQ_MODEL;
+    else process.env.GROQ_MODEL = originalGroqModel;
+    if (originalGroqFallback === undefined) delete process.env.GROQ_FALLBACK_MODEL;
+    else process.env.GROQ_FALLBACK_MODEL = originalGroqFallback;
+    if (originalGroqFallback2 === undefined) delete process.env.GROQ_FALLBACK_MODEL_2;
+    else process.env.GROQ_FALLBACK_MODEL_2 = originalGroqFallback2;
+    if (originalDeepSeekApiKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = originalDeepSeekApiKey;
   }
 });
 

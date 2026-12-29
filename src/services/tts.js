@@ -1,28 +1,58 @@
-// Text-to-Speech gratuito via Google Translate TTS + conversão para OGG/Opus.
-import * as googleTTS from 'google-tts-api';
-import { readFile, writeFile } from 'node:fs/promises';
+// Text-to-Speech via Microsoft Edge TTS (voz neural) + conversão para OGG/Opus.
+import { EdgeTTS } from 'node-edge-tts';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { config } from '../config.js';
 import { convertToOggOpus, VOICE_MIMETYPE } from '../utils/audio.js';
 
 export const MAX_TTS_CHARS = 200;
-// O endpoint do Google Translate TTS usa "pt" para português (pt-BR retorna vazio).
-export const TTS_LANG = 'pt';
+export const TTS_LANG = 'pt-BR';
+export const DEFAULT_TTS_VOICE = 'pt-BR-AntonioNeural';
+const EDGE_OUTPUT_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';
 
 export function normalizeTtsText(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim();
 }
 
-const defaultFetchAudioBase64 = (text, options) => googleTTS.getAudioBase64(text, options);
+/** Voz padrão masculina (pt-BR), ajustável por `voice`, `TTS_VOICE` ou config. */
+export function resolveTtsVoice(voice) {
+  return String(voice ?? '').trim()
+    || process.env.TTS_VOICE?.trim()
+    || config.ttsVoice?.trim()
+    || DEFAULT_TTS_VOICE;
+}
+
+export function buildEdgeTtsConfig({
+  voice,
+  lang = TTS_LANG,
+  timeoutMs = 15_000,
+} = {}) {
+  return {
+    voice: resolveTtsVoice(voice),
+    lang,
+    outputFormat: EDGE_OUTPUT_FORMAT,
+    saveSubtitles: false,
+    timeout: timeoutMs,
+  };
+}
+
+/** Gera o áudio MP3 temporário com o Edge TTS (sem chave de API). */
+export async function synthesizeWithEdgeTts(text, outputPath, options = {}) {
+  const tts = new EdgeTTS(buildEdgeTtsConfig(options));
+  await tts.ttsPromise(text, outputPath);
+  return outputPath;
+}
 
 /**
  * Sintetiza o texto em voz OGG/Opus dentro de `outputDir`.
- * Retorna `{ filePath, buffer, mimetype }`; quem chama cuida da limpeza de `outputDir`.
+ * Retorna `{ filePath, inputPath, buffer, mimetype }`; quem chama cuida da limpeza de `outputDir`.
  */
 export async function synthesizeTtsOgg(text, {
   outputDir,
+  voice,
   lang = TTS_LANG,
   timeoutMs = 15_000,
-  fetchAudioBase64 = defaultFetchAudioBase64,
+  synthesizeAudio = synthesizeWithEdgeTts,
 } = {}) {
   const clean = normalizeTtsText(text);
   if (!clean) {
@@ -37,18 +67,13 @@ export async function synthesizeTtsOgg(text, {
   }
   if (!outputDir) throw new Error('Diretório temporário do TTS não informado.');
 
-  const base64 = await fetchAudioBase64(clean, {
-    lang,
-    slow: false,
-    timeout: timeoutMs,
-  });
-  if (typeof base64 !== 'string' || !base64.trim()) {
-    throw new Error('Resposta vazia do serviço de TTS.');
-  }
-
   const mp3Path = path.join(outputDir, 'tts.mp3');
   const oggPath = path.join(outputDir, 'tts.ogg');
-  await writeFile(mp3Path, Buffer.from(base64, 'base64'));
+  await synthesizeAudio(clean, mp3Path, {
+    voice: resolveTtsVoice(voice),
+    lang,
+    timeoutMs,
+  });
   await convertToOggOpus(mp3Path, oggPath);
   const buffer = await readFile(oggPath);
   return { filePath: oggPath, inputPath: mp3Path, buffer, mimetype: VOICE_MIMETYPE };

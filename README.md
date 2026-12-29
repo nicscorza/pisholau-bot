@@ -178,7 +178,7 @@ Se `imagem` não for informada (ou estiver vazia), a mensagem é enviada só com
 
 - Node.js 20 ou superior e npm.
 - `@whiskeysockets/baileys` 7.2.4 ou superior.
-- `google-tts-api` para o comando de Text-to-Speech (`!tts` / `!falar`), instalado via `npm install`.
+- `node-edge-tts` para o comando de Text-to-Speech (`!tts` / `!falar`), instalado via `npm install`; usa a voz masculina `pt-BR-AntonioNeural` por padrão (ajustável em `TTS_VOICE`) sem chave de API.
 - Ferramentas de sistema: `ffmpeg` e `ffprobe`, usadas para vídeos, animações e áudio.
 - Pacotes Node: `sharp` para imagens WebP, `node-webpmux` para metadados EXIF das figurinhas.
 - Em Linux, fontes Noto ajudam na renderização de texto e emojis nos cards de perfil; são opcionais se as fontes já estiverem instaladas.
@@ -212,6 +212,11 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | `ALLOW_SELF_COMMANDS` | Permite testar comandos enviados pelo próprio número conectado. | `true` no exemplo |
 | `COMMAND_COOLDOWN_MS` | Intervalo mínimo entre comandos do mesmo usuário na mesma conversa, em milissegundos. | `2000` |
 | `GARTIC_TIME_SCALE` | Ajusta a velocidade dos tempos do Gartic; por exemplo, `0.2` acelera em 5 vezes. | `1` |
+| `TTS_VOICE` | Voz do Edge TTS usada em `!tts` / `!falar`. | `pt-BR-AntonioNeural` |
+| `GROQ_API_KEY` | Chave da Groq para a cascata de IA (3 modelos). | *(vazio)* |
+| `GROQ_MODELS` | Lista opcional de modelos Groq separados por vírgula; se vazia, usa `GROQ_MODEL`, `GROQ_FALLBACK_MODEL` e `GROQ_FALLBACK_MODEL_2`. | `openai/gpt-oss-120b,openai/gpt-oss-20b,llama-3.1-8b-instant` |
+| `DEEPSEEK_API_KEY` | Chave do DeepSeek, pronto para ser o provedor principal de VIP+/VIP Grupo (desativado por padrão enquanto o sistema VIP não existe). | *(vazio)* |
+| `DEEPSEEK_MODEL` | Modelo DeepSeek usado quando o provedor for acionado. | `deepseek-chat` |
 
 `GARTIC_TIME_SCALE` é opcional e está comentada no `.env.example`. Não compartilhe nem versione o `.env` ou os arquivos de sessão em `auth_info/`.
 

@@ -7,12 +7,24 @@ import { GameManager } from '../src/core/gameManager.js';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = {
-  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
   GROQ_API_KEY: process.env.GROQ_API_KEY,
+  GROQ_MODELS: process.env.GROQ_MODELS,
   GROQ_MODEL: process.env.GROQ_MODEL,
   GROQ_FALLBACK_MODEL: process.env.GROQ_FALLBACK_MODEL,
+  GROQ_FALLBACK_MODEL_2: process.env.GROQ_FALLBACK_MODEL_2,
+  DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
+  DEEPSEEK_MODEL: process.env.DEEPSEEK_MODEL,
   OWNER_NAME: process.env.OWNER_NAME,
   OWNER_JID: process.env.OWNER_JID,
+};
+
+const clearAiModelsEnv = () => {
+  delete process.env.GROQ_MODELS;
+  delete process.env.GROQ_MODEL;
+  delete process.env.GROQ_FALLBACK_MODEL;
+  delete process.env.GROQ_FALLBACK_MODEL_2;
+  delete process.env.DEEPSEEK_API_KEY;
+  delete process.env.DEEPSEEK_MODEL;
 };
 
 test.after(() => {
@@ -24,10 +36,8 @@ test.after(() => {
 });
 
 async function captureSystemPrompt(options) {
+  clearAiModelsEnv();
   process.env.GROQ_API_KEY = 'test-key';
-  delete process.env.GEMINI_API_KEY;
-  delete process.env.GROQ_MODEL;
-  delete process.env.GROQ_FALLBACK_MODEL;
   let prompt;
   globalThis.fetch = async (_url, request) => {
     prompt = JSON.parse(request.body).messages[0].content;
@@ -57,7 +67,7 @@ test('IA obedece ao dono mantendo a personalidade e se reconhece como criador', 
   assert.match(prompt, /falando com o seu criador Nícolas/);
 });
 
-test('prompt inclui nome do grupo, membros com menção e alvo de afinidade', async () => {
+test('prompt inclui nome do grupo, membros com id e alvo escolhido', async () => {
   const prompt = await captureSystemPrompt({
     text: 'quem você mais ama no grupo?',
     userId: 'group-prompt-user',
@@ -66,26 +76,22 @@ test('prompt inclui nome do grupo, membros com menção e alvo de afinidade', as
       { name: 'Ana', jid: '5511999999999@s.whatsapp.net' },
       { name: 'Nícolas', jid: '5521888888888@s.whatsapp.net' },
     ],
-    affinityTarget: {
-      type: 'love',
+    chosenMember: {
       name: 'Nícolas',
       jid: '5521888888888@s.whatsapp.net',
     },
   });
 
   assert.match(prompt, /você está conversando no grupo "Turma do Zap"/);
-  assert.match(prompt, /membros conhecidos deste grupo/);
-  assert.match(prompt, /Ana \(@5511999999999 · jid: 5511999999999@s\.whatsapp\.net\)/);
+  assert.match(prompt, /\[membros reais deste grupo\]/);
+  assert.match(prompt, /Ana \(id: 5511999999999@s\.whatsapp\.net\)/);
   assert.match(prompt, /Nícolas/);
-  assert.match(prompt, /quem você mais ama \/ mais gosta no grupo/);
-  assert.match(prompt, /a pessoa escolhida é Nícolas \(@5521888888888\)/);
+  assert.match(prompt, /nesta mensagem a pessoa escolhida é \[\[\d+\]\]/);
 });
 
 test('router escolhe e menciona membros reais em perguntas de amor/ódio no grupo', async () => {
+  clearAiModelsEnv();
   process.env.GROQ_API_KEY = 'test-key';
-  delete process.env.GEMINI_API_KEY;
-  delete process.env.GROQ_MODEL;
-  delete process.env.GROQ_FALLBACK_MODEL;
   const originalOwner = process.env.OWNER_JID;
   const ownerJid = '5521888888888@s.whatsapp.net';
   process.env.OWNER_JID = ownerJid;
@@ -154,15 +160,15 @@ test('router escolhe e menciona membros reais em perguntas de amor/ódio no grup
     assert.match(prompts[0], /Turma do Zap/);
     assert.match(prompts[0], /Ana/);
     assert.match(prompts[0], /Nícolas/);
-    assert.match(prompts[0], /a pessoa escolhida é Nícolas \(@5521888888888\)/);
-    assert.match(sent[0].text, /@5521888888888/);
-    assert.ok(sent[0].mentions.includes(ownerJid));
+    assert.match(prompts[0], /nesta mensagem a pessoa escolhida é \[\[\d+\]\]/);
+    assert.match(sent[0].text, /@(?:5511999999999|5521888888888|5541666666666)/);
+    assert.ok(sent[0].mentions.some((jid) => [ana, ownerJid, viewer].includes(jid)));
 
     await send('Pisholau, quem você mais odeia no grupo?');
     await waitForSent(2);
-    assert.match(prompts[1], /a pessoa escolhida é Ana \(@5511999999999\)/);
-    assert.match(sent[1].text, /@5511999999999/);
-    assert.ok(sent[1].mentions.includes(ana));
+    assert.match(prompts[1], /nesta mensagem a pessoa escolhida é \[\[\d+\]\]/);
+    assert.match(sent[1].text, /@(?:5511999999999|5541666666666)/);
+    assert.ok(sent[1].mentions.some((jid) => [ana, viewer].includes(jid)));
   } finally {
     gameManager.endAll();
     db.close();

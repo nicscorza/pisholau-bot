@@ -5,8 +5,12 @@ import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  DEFAULT_TTS_VOICE,
   MAX_TTS_CHARS,
+  TTS_LANG,
+  buildEdgeTtsConfig,
   normalizeTtsText,
+  resolveTtsVoice,
   synthesizeTtsOgg,
 } from '../src/services/tts.js';
 import { detectAudioCodec } from '../src/utils/audio.js';
@@ -27,38 +31,68 @@ function createTestMp3(filePath) {
   assert.equal(result.status, 0, `ffmpeg falhou: ${result.stderr}`);
 }
 
-test('synthesizeTtsOgg valida limite, converte para OGG/Opus e respeita idioma pt', async () => {
+test('Edge TTS usa voz masculina pt-BR por padrão e aceita TTS_VOICE', () => {
+  const originalVoice = process.env.TTS_VOICE;
+  try {
+    delete process.env.TTS_VOICE;
+    assert.equal(DEFAULT_TTS_VOICE, 'pt-BR-AntonioNeural');
+    assert.equal(TTS_LANG, 'pt-BR');
+    assert.equal(resolveTtsVoice(), 'pt-BR-AntonioNeural');
+    const config = buildEdgeTtsConfig({ timeoutMs: 12_345 });
+    assert.equal(config.voice, 'pt-BR-AntonioNeural');
+    assert.equal(config.lang, 'pt-BR');
+    assert.equal(config.saveSubtitles, false);
+    assert.equal(config.timeout, 12_345);
+    assert.match(config.outputFormat, /^audio\/.*mp3|audio-.*mp3/);
+
+    process.env.TTS_VOICE = 'pt-BR-FranciscaNeural';
+    assert.equal(resolveTtsVoice(), 'pt-BR-FranciscaNeural');
+    assert.equal(buildEdgeTtsConfig().voice, 'pt-BR-FranciscaNeural');
+    assert.equal(resolveTtsVoice('pt-BR-ThalitaNeural'), 'pt-BR-ThalitaNeural');
+  } finally {
+    if (originalVoice === undefined) delete process.env.TTS_VOICE;
+    else process.env.TTS_VOICE = originalVoice;
+  }
+});
+
+test('synthesizeTtsOgg valida limite, chama Edge TTS e converte para OGG/Opus', async () => {
   assert.equal(normalizeTtsText('  olá   mundo  '), 'olá mundo');
   const directory = await mkdtemp(path.join(os.tmpdir(), 'pisholau-tts-unit-'));
-  const mp3Path = path.join(directory, 'source.mp3');
+  const sourceMp3 = path.join(directory, 'source.mp3');
   const outputDir = path.join(directory, 'out');
-  createTestMp3(mp3Path);
-  const mp3Base64 = (await readFile(mp3Path)).toString('base64');
+  createTestMp3(sourceMp3);
+  const mp3Base64 = (await readFile(sourceMp3)).toString('base64');
   const calls = [];
 
   try {
     await assert.rejects(
       synthesizeTtsOgg('a'.repeat(MAX_TTS_CHARS + 1), {
         outputDir,
-        fetchAudioBase64: async () => {
+        synthesizeAudio: async () => {
           throw new Error('não deveria chamar o TTS acima do limite');
         },
       }),
       (error) => error.code === 'TTS_TEXT_TOO_LONG',
     );
+    await assert.rejects(
+      synthesizeTtsOgg('   ', { outputDir }),
+      (error) => error.code === 'TTS_EMPTY_TEXT',
+    );
 
     await mkdir(outputDir, { recursive: true });
     const result = await synthesizeTtsOgg('olá pessoal', {
       outputDir,
-      fetchAudioBase64: async (text, options) => {
-        calls.push({ text, options });
-        return mp3Base64;
+      synthesizeAudio: async (text, outputPath, options) => {
+        calls.push({ text, outputPath, options });
+        await writeFile(outputPath, Buffer.from(mp3Base64, 'base64'));
       },
     });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].text, 'olá pessoal');
-    assert.equal(calls[0].options.lang, 'pt');
-    assert.equal(calls[0].options.slow, false);
+    assert.equal(calls[0].outputPath, path.join(outputDir, 'tts.mp3'));
+    assert.equal(calls[0].options.voice, 'pt-BR-AntonioNeural');
+    assert.equal(calls[0].options.lang, 'pt-BR');
+    assert.equal(calls[0].options.timeoutMs, 15_000);
     assert.equal(result.mimetype, 'audio/ogg; codecs=opus');
     assert.deepEqual([...result.buffer.subarray(0, 4)], [79, 103, 103, 83]); // OggS
     assert.equal(await detectAudioCodec(result.filePath), 'opus');

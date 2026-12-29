@@ -9,9 +9,28 @@ import { createDatabase } from '../src/db/database.js';
 import { generateReply } from '../src/services/ai.js';
 
 const originalEnv = Object.fromEntries(
-  ['GEMINI_API_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'GROQ_FALLBACK_MODEL', 'OWNER_NAME']
-    .map((key) => [key, process.env[key]]),
+  [
+    'GROQ_API_KEY',
+    'GROQ_MODELS',
+    'GROQ_MODEL',
+    'GROQ_FALLBACK_MODEL',
+    'GROQ_FALLBACK_MODEL_2',
+    'DEEPSEEK_API_KEY',
+    'DEEPSEEK_MODEL',
+    'OWNER_NAME',
+  ].map((key) => [key, process.env[key]]),
 );
+const clearAiEnv = () => {
+  for (const key of [
+    'GROQ_API_KEY',
+    'GROQ_MODELS',
+    'GROQ_MODEL',
+    'GROQ_FALLBACK_MODEL',
+    'GROQ_FALLBACK_MODEL_2',
+    'DEEPSEEK_API_KEY',
+    'DEEPSEEK_MODEL',
+  ]) delete process.env[key];
+};
 const originalFetch = globalThis.fetch;
 
 test.after(() => {
@@ -39,10 +58,8 @@ test('gatilho de palavra reconhece pisholau e bot com fronteira de palavra', () 
 });
 
 test('IA sempre sabe o criador e reconhece quando fala com o dono', async () => {
+  clearAiEnv();
   process.env.GROQ_API_KEY = 'test-key';
-  delete process.env.GEMINI_API_KEY;
-  delete process.env.GROQ_MODEL;
-  delete process.env.GROQ_FALLBACK_MODEL;
   const systems = [];
   globalThis.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
@@ -79,19 +96,19 @@ test('IA sempre sabe o criador e reconhece quando fala com o dono', async () => 
 });
 
 test('grupo aciona IA por pisholau/bot com contexto, sem conflitar com prefixo, jogo ou fromMe', async () => {
-  process.env.GEMINI_API_KEY = 'test-key';
-  delete process.env.GROQ_API_KEY;
+  clearAiEnv();
+  process.env.GROQ_API_KEY = 'test-key';
   const directory = await mkdtemp(path.join(os.tmpdir(), 'pisholau-keyword-ai-'));
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const sent = [];
   const prompts = [];
   globalThis.fetch = async (_url, options) => {
-    prompts.push(JSON.parse(options.body).contents[0].parts[0].text);
+    prompts.push(JSON.parse(options.body).messages[1].content);
     return {
       ok: true,
       async json() {
-        return { candidates: [{ content: { parts: [{ text: 'resposta da ia' }] } }] };
+        return { choices: [{ message: { content: 'resposta da ia' } }] };
       },
     };
   };
@@ -100,6 +117,7 @@ test('grupo aciona IA por pisholau/bot com contexto, sem conflitar com prefixo, 
     gameManager,
     db,
     cooldownMs: 0,
+    pendingAiMentionsPath: path.join(directory, 'pending.json'),
     autoResponsesPath: path.join(directory, 'auto.json'),
   });
   const group = 'keyword-trigger@g.us';

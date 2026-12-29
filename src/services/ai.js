@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { log } from '../core/logger.js';
+import {
+  hasProviderCredentials,
+  requestChatCompletion,
+  resolveProviderCascade,
+} from './aiProviders.js';
 
-const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
-const DEFAULT_GROQ_MODEL = 'llama-3.1-8b-instant';
-const DEFAULT_GROQ_FALLBACK_MODEL = 'openai/gpt-oss-20b';
 const COOLDOWN_MS = 2_000;
-const GEMINI_TIMEOUT_MS = 8_000;
-const GROQ_TIMEOUT_MS = 15_000;
 const EXPRESSIONS_PATH = new URL('../../data/ai-expressoes.json', import.meta.url);
 const removeNumericMentions = (value) =>
   String(value ?? '')
@@ -117,90 +117,18 @@ async function loadExpressions() {
   }
 }
 
-async function generateWithGroq(text, systemInstruction, model, prefix, numbers) {
-  const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (!apiKey) return { reply: null, failure: 'GROQ_API_KEY ausente' };
-
-  try {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemInstruction },
-          { role: 'user', content: text },
-        ],
-        temperature: 0.85,
-        presence_penalty: 0.35,
-        frequency_penalty: 0.35,
-        max_tokens: 300,
-      }),
-    });
-    if (!response.ok) {
-      return { reply: null, failure: `HTTP ${response.status}` };
-    }
-
-    const data = await response.json();
-    const reply = cleanReply(data.choices?.[0]?.message?.content, prefix, numbers);
-    return reply
-      ? { reply, failure: null }
-      : { reply: null, failure: 'resposta vazia' };
-  } catch (error) {
-    const timedOut = error instanceof Error &&
-      ['TimeoutError', 'AbortError'].includes(error.name);
-    return {
-      reply: null,
-      failure: timedOut ? 'timeout' : 'erro de rede ou leitura da resposta',
-    };
-  }
-}
-
-async function generateWithGemini(text, systemInstruction, prefix, numbers) {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    log.warn('[Gemini] GEMINI_API_KEY ausente.');
-    return null;
-  }
-
-  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: [{ role: 'user', parts: [{ text }] }],
-        generationConfig: { maxOutputTokens: 180 },
-      }),
-    });
-    if (!response.ok) {
-      log.warn(`[Gemini] falhou (HTTP ${response.status}).`);
-      return null;
-    }
-
-    const data = await response.json();
-    const reply = cleanReply(data.candidates?.[0]?.content?.parts
-      ?.map((part) => part.text)
-      .filter(Boolean)
-      .join(''),
-      prefix,
-      numbers,
-    );
-    if (reply) return reply;
-    log.warn('[Gemini] falhou (resposta vazia).');
-  } catch (error) {
-    const timedOut = error instanceof Error &&
-      ['TimeoutError', 'AbortError'].includes(error.name);
-    log.warn(`[Gemini] falhou (${timedOut ? 'timeout' : 'erro de rede ou leitura'}).`);
-  }
-  return null;
+async function generateWithProvider(provider, model, text, systemInstruction, prefix, numbers) {
+  const result = await requestChatCompletion({
+    provider,
+    model,
+    systemInstruction,
+    userText: text,
+  });
+  if (!result.content) return { reply: null, failure: result.failure };
+  const reply = cleanReply(result.content, prefix, numbers);
+  return reply
+    ? { reply, failure: null }
+    : { reply: null, failure: 'resposta vazia' };
 }
 
 export async function generateReply({
@@ -222,6 +150,8 @@ export async function generateReply({
   groupMembers = [],
   chosenMember = null,
   extraInstruction = '',
+  // Reservado para o sistema VIP: quando true (VIP+/VIP Grupo), usa DeepSeek antes da cascata Groq.
+  preferDeepSeek = false,
 }) {
   const now = Date.now();
   if (!skipCooldown && now - (lastRequestAt.get(userId) ?? 0) < COOLDOWN_MS) {
@@ -418,29 +348,29 @@ export async function generateReply({
           `${cleanSender(name)}: ${removeNumericMentions(message)}`)
         .join('\n')}\n[Fim do contexto]\n\nMensagem atual de ${cleanSender(sender)}: ${currentText}`
     : currentText;
-  if (process.env.GROQ_API_KEY?.trim()) {
-    const models = [
-      process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL,
-      process.env.GROQ_FALLBACK_MODEL?.trim() || DEFAULT_GROQ_FALLBACK_MODEL,
-    ];
-    for (const model of models) {
-      const groq = await generateWithGroq(prompt, systemInstruction, model, prefix, numbers);
-      if (groq.reply) {
-        recordResponse();
-        return groq.reply;
-      }
-      log.warn(`[Groq] modelo ${model} falhou (${groq.failure}).`);
+  const cascade = resolveProviderCascade({ preferDeepSeek });
+  let attempted = false;
+  for (const { provider, model } of cascade) {
+    if (!hasProviderCredentials(provider)) {
+      if (!attempted) log.warn(`[IA] chave de ${provider} ausente; tentando próximo provedor.`);
+      continue;
     }
-    log.warn('[Groq] os modelos configurados falharam, tentando fallback no Gemini...');
-  } else {
-    log.warn('[Groq] GROQ_API_KEY ausente, tentando Gemini diretamente.');
+    attempted = true;
+    const result = await generateWithProvider(
+      provider,
+      model,
+      prompt,
+      systemInstruction,
+      prefix,
+      numbers,
+    );
+    if (result.reply) {
+      recordResponse();
+      return result.reply;
+    }
+    log.warn(`[IA:${provider}] modelo ${model} falhou (${result.failure}).`);
   }
-
-  const reply = await generateWithGemini(prompt, systemInstruction, prefix, numbers);
-  if (reply) {
-    recordResponse();
-    return reply;
-  }
+  if (!attempted) log.warn('[IA] nenhuma chave de IA configurada (GROQ_API_KEY/DEEPSEEK_API_KEY).');
   log.warn('[IA] nenhum modelo conseguiu responder; nenhuma resposta de texto será enviada.');
-  return reply;
+  return null;
 }

@@ -11,13 +11,40 @@ const GROUP = 'ai-router-test@g.us';
 const SENDER = '5511999999999@s.whatsapp.net';
 const SENDER_2 = '5511999999998@s.whatsapp.net';
 const SENDER_3 = '5511999999997@s.whatsapp.net';
+const AI_ENV_KEYS = [
+  'GROQ_API_KEY',
+  'GROQ_MODELS',
+  'GROQ_MODEL',
+  'GROQ_FALLBACK_MODEL',
+  'GROQ_FALLBACK_MODEL_2',
+  'DEEPSEEK_API_KEY',
+  'DEEPSEEK_MODEL',
+];
+const snapshotAiEnv = () => Object.fromEntries(
+  AI_ENV_KEYS.map((key) => [key, process.env[key]]),
+);
+const restoreAiEnv = (snapshot) => {
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+};
+const configureGroqEnv = () => {
+  for (const key of AI_ENV_KEYS) delete process.env[key];
+  process.env.GROQ_API_KEY = 'test-key';
+};
+const groqReply = (content) => ({
+  ok: true,
+  async json() {
+    return { choices: [{ message: { content } }] };
+  },
+});
 
 test('router envia menção/reply com contexto citado sem bloquear e ignora comandos e jogos ativos', async () => {
   const originalFetch = globalThis.fetch;
-  const originalApiKey = process.env.GEMINI_API_KEY;
-  const originalGroqApiKey = process.env.GROQ_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  delete process.env.GROQ_API_KEY;
+  const originalEnv = snapshotAiEnv();
+  configureGroqEnv();
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'pisholau-ai-router-'));
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const sent = [];
@@ -27,14 +54,15 @@ test('router envia menção/reply com contexto citado sem bloquear e ignora coma
   globalThis.fetch = async (_url, options) => {
     fetchCalls++;
     requestBody = JSON.parse(options.body);
-    return {
-      ok: true,
-      async json() {
-        return { candidates: [{ content: { parts: [{ text: 'Tudo certo!' }] } }] };
-      },
-    };
+    return groqReply('Tudo certo!');
   };
-  const router = createRouter({ games: [], gameManager, db, cooldownMs: 0 });
+  const router = createRouter({
+    games: [],
+    gameManager,
+    db,
+    cooldownMs: 0,
+    pendingAiMentionsPath: path.join(directory, 'pending.json'),
+  });
   const baseContext = {
     transport: {
       sendText: async (_jid, text, _mentions, quoted) => sent.push({ text, quoted }),
@@ -53,7 +81,7 @@ test('router envia menção/reply com contexto citado sem bloquear e ignora coma
       quotedText: 'Como você está?',
     });
     await new Promise(setImmediate);
-    assert.equal(requestBody.contents[0].parts[0].text, 'Mensagem citada: Como você está?\nMensagem atual: E você?');
+    assert.equal(requestBody.messages[1].content, 'Mensagem citada: Como você está?\nMensagem atual: E você?');
     assert.deepEqual(sent, [{
       text: 'tudo certo — manda !ajuda pra ver os comandos e jogos',
       quoted: quotedMessage,
@@ -71,33 +99,31 @@ test('router envia menção/reply com contexto citado sem bloquear e ignora coma
     gameManager.endAll();
     db.close();
     globalThis.fetch = originalFetch;
-    if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = originalApiKey;
-    if (originalGroqApiKey === undefined) delete process.env.GROQ_API_KEY;
-    else process.env.GROQ_API_KEY = originalGroqApiKey;
+    restoreAiEnv(originalEnv);
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
 test('router envia as últimas dez mensagens do grupo em ordem antes da menção', async () => {
   const originalFetch = globalThis.fetch;
-  const originalApiKey = process.env.GEMINI_API_KEY;
-  const originalGroqApiKey = process.env.GROQ_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  delete process.env.GROQ_API_KEY;
+  const originalEnv = snapshotAiEnv();
+  configureGroqEnv();
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'pisholau-ai-router-'));
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const group = 'ai-context-order@g.us';
   let requestBody;
   globalThis.fetch = async (_url, options) => {
     requestBody = JSON.parse(options.body);
-    return {
-      ok: true,
-      async json() {
-        return { candidates: [{ content: { parts: [{ text: 'Boa!' }] } }] };
-      },
-    };
+    return groqReply('Boa!');
   };
-  const router = createRouter({ games: [], gameManager, db, cooldownMs: 0 });
+  const router = createRouter({
+    games: [],
+    gameManager,
+    db,
+    cooldownMs: 0,
+    pendingAiMentionsPath: path.join(directory, 'pending.json'),
+  });
   const baseContext = {
     transport: { sendText: async () => true },
     groupJid: group,
@@ -124,7 +150,7 @@ test('router envia as últimas dez mensagens do grupo em ordem antes da menção
     });
     await new Promise(setImmediate);
 
-    const prompt = requestBody.contents[0].parts[0].text;
+    const prompt = requestBody.messages[1].content;
     const history = prompt
       .split('[Contexto recente da conversa]\n')[1]
       .split('\n[Fim do contexto]')[0]
@@ -141,19 +167,16 @@ test('router envia as últimas dez mensagens do grupo em ordem antes da menção
     gameManager.endAll();
     db.close();
     globalThis.fetch = originalFetch;
-    if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = originalApiKey;
-    if (originalGroqApiKey === undefined) delete process.env.GROQ_API_KEY;
-    else process.env.GROQ_API_KEY = originalGroqApiKey;
+    restoreAiEnv(originalEnv);
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
 test('router envia respostas em linhas separadas e só cita a primeira mensagem', async () => {
   const originalFetch = globalThis.fetch;
-  const originalApiKey = process.env.GEMINI_API_KEY;
-  const originalGroqApiKey = process.env.GROQ_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-key';
-  delete process.env.GROQ_API_KEY;
+  const originalEnv = snapshotAiEnv();
+  configureGroqEnv();
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'pisholau-ai-router-'));
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const group = 'ai-multiline-reply@g.us';
@@ -163,19 +186,16 @@ test('router envia respostas em linhas separadas e só cita a primeira mensagem'
     resolveLastMessage = resolve;
   });
   const quotedMessage = { key: { id: 'original-message' } };
-  globalThis.fetch = async () => ({
-    ok: true,
-    async json() {
-      return {
-        candidates: [{
-          content: {
-            parts: [{ text: 'PRIMEIRA IDEIA\n\nSEGUNDA IDEIA 😀\nTERCEIRA IDEIA\nQUARTA IDEIA' }],
-          },
-        }],
-      };
-    },
+  globalThis.fetch = async () => groqReply(
+    'PRIMEIRA IDEIA\n\nSEGUNDA IDEIA 😀\nTERCEIRA IDEIA\nQUARTA IDEIA',
+  );
+  const router = createRouter({
+    games: [],
+    gameManager,
+    db,
+    cooldownMs: 0,
+    pendingAiMentionsPath: path.join(directory, 'pending.json'),
   });
-  const router = createRouter({ games: [], gameManager, db, cooldownMs: 0 });
 
   try {
     await router.handle({
@@ -204,20 +224,17 @@ test('router envia respostas em linhas separadas e só cita a primeira mensagem'
     gameManager.endAll();
     db.close();
     globalThis.fetch = originalFetch;
-    if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = originalApiKey;
-    if (originalGroqApiKey === undefined) delete process.env.GROQ_API_KEY;
-    else process.env.GROQ_API_KEY = originalGroqApiKey;
+    restoreAiEnv(originalEnv);
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
 test('PV aciona a IA sem menção e apresenta o bot só no primeiro atendimento', async () => {
   const originalFetch = globalThis.fetch;
-  const originalApiKey = process.env.GEMINI_API_KEY;
-  const originalGroqApiKey = process.env.GROQ_API_KEY;
+  const originalEnv = snapshotAiEnv();
+  configureGroqEnv();
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'pisholau-ai-private-'));
   const user = 'ai-private-first-contact@s.whatsapp.net';
-  process.env.GEMINI_API_KEY = 'test-key';
-  delete process.env.GROQ_API_KEY;
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const sent = [];
@@ -228,16 +245,15 @@ test('PV aciona a IA sem menção e apresenta o bot só no primeiro atendimento'
   let fetchCalls = 0;
   globalThis.fetch = async () => {
     fetchCalls++;
-    return {
-      ok: true,
-      async json() {
-        return {
-          candidates: [{ content: { parts: [{ text: fetchCalls === 1 ? 'posso ajudar!' : 'claro, bora' }] } }],
-        };
-      },
-    };
+    return groqReply(fetchCalls === 1 ? 'posso ajudar!' : 'claro, bora');
   };
-  const router = createRouter({ games: [], gameManager, db, cooldownMs: 0 });
+  const router = createRouter({
+    games: [],
+    gameManager,
+    db,
+    cooldownMs: 0,
+    pendingAiMentionsPath: path.join(directory, 'pending.json'),
+  });
   const context = {
     transport: {
       isConnected: () => true,
@@ -274,26 +290,18 @@ test('PV aciona a IA sem menção e apresenta o bot só no primeiro atendimento'
     gameManager.endAll();
     db.close();
     globalThis.fetch = originalFetch;
-    if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = originalApiKey;
-    if (originalGroqApiKey === undefined) delete process.env.GROQ_API_KEY;
-    else process.env.GROQ_API_KEY = originalGroqApiKey;
+    restoreAiEnv(originalEnv);
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
 test('router reage com 🤐 e não envia texto quando os três modelos falham', async () => {
   const originalFetch = globalThis.fetch;
-  const originalEnv = Object.fromEntries(
-    ['GEMINI_API_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'GROQ_FALLBACK_MODEL']
-      .map((key) => [key, process.env[key]]),
-  );
+  const originalEnv = snapshotAiEnv();
   const directory = await mkdtemp(path.join(os.tmpdir(), 'pisholau-ai-queue-'));
   const queuePath = path.join(directory, 'pending.json');
-  process.env.GEMINI_API_KEY = 'test-key';
-  process.env.GROQ_API_KEY = 'test-key';
-  delete process.env.GROQ_MODEL;
-  delete process.env.GROQ_FALLBACK_MODEL;
-  globalThis.fetch = async (url) => ({ ok: false, status: url.includes('groq.com') ? 429 : 503 });
+  configureGroqEnv();
+  globalThis.fetch = async () => ({ ok: false, status: 429 });
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const sent = [];
@@ -313,7 +321,7 @@ test('router reage com 🤐 e não envia texto quando os três modelos falham', 
   try {
     await router.handle({
       transport: {
-        isConnected: () => true,
+        isConnected: () => false,
         sendText: async (_jid, text) => (sent.push(text), true),
         react: async (_jid, messageKey, emoji) => {
           reactions.push({ messageKey, emoji });
@@ -339,9 +347,11 @@ test('router reage com 🤐 e não envia texto quando os três modelos falham', 
     const queued = JSON.parse(await readFile(queuePath, 'utf8'));
     assert.equal(queued.length, 1);
     assert.deepEqual(Object.keys(queued[0]).sort(), [
+      'addressed',
       'jid',
       'messageKey',
       'sender',
+      'sentAt',
       'text',
       'timestamp',
     ]);
@@ -353,20 +363,14 @@ test('router reage com 🤐 e não envia texto quando os três modelos falham', 
     gameManager.endAll();
     db.close();
     globalThis.fetch = originalFetch;
-    for (const [keyName, value] of Object.entries(originalEnv)) {
-      if (value === undefined) delete process.env[keyName];
-      else process.env[keyName] = value;
-    }
+    restoreAiEnv(originalEnv);
     await rm(directory, { recursive: true, force: true });
   }
 });
 
 test('router recupera somente as cinco menções recentes e limpa toda a fila', async () => {
   const originalFetch = globalThis.fetch;
-  const originalEnv = Object.fromEntries(
-    ['GEMINI_API_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'GROQ_FALLBACK_MODEL']
-      .map((key) => [key, process.env[key]]),
-  );
+  const originalEnv = snapshotAiEnv();
   const directory = await mkdtemp(path.join(os.tmpdir(), 'pisholau-ai-recovery-'));
   const queuePath = path.join(directory, 'pending.json');
   const now = Date.now();
@@ -378,6 +382,7 @@ test('router recupera somente as cinco menções recentes e limpa toda a fila', 
       sender: `55119999999${number}@s.whatsapp.net`,
       text: `menção ${number}`,
       timestamp: now - (7 - number) * 60_000,
+      addressed: true,
     };
   });
   entries.push({
@@ -386,12 +391,10 @@ test('router recupera somente as cinco menções recentes e limpa toda a fila', 
     sender: SENDER,
     text: 'menção expirada',
     timestamp: now - 31 * 60_000,
+    addressed: true,
   });
   await writeFile(queuePath, JSON.stringify(entries));
-  process.env.GEMINI_API_KEY = 'test-key';
-  process.env.GROQ_API_KEY = 'test-key';
-  delete process.env.GROQ_MODEL;
-  delete process.env.GROQ_FALLBACK_MODEL;
+  configureGroqEnv();
   const requestTexts = [];
   globalThis.fetch = async (_url, options) => {
     const text = JSON.parse(options.body).messages[1].content;
@@ -437,10 +440,7 @@ test('router recupera somente as cinco menções recentes e limpa toda a fila', 
     gameManager.endAll();
     db.close();
     globalThis.fetch = originalFetch;
-    for (const [keyName, value] of Object.entries(originalEnv)) {
-      if (value === undefined) delete process.env[keyName];
-      else process.env[keyName] = value;
-    }
+    restoreAiEnv(originalEnv);
     await rm(directory, { recursive: true, force: true });
   }
 });

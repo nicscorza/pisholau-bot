@@ -44,6 +44,8 @@ export const config = {
   allowSelfCommands: process.env.ALLOW_SELF_COMMANDS === 'true',
   commandCooldownMs: Number(process.env.COMMAND_COOLDOWN_MS) || 2000,
   announceGroupId: process.env.ANNOUNCE_GROUP_ID?.trim() || '',
+  // Voz do Edge TTS (padrão masculina em pt-BR).
+  ttsVoice: process.env.TTS_VOICE?.trim() || 'pt-BR-AntonioNeural',
   // Cooldown de comandos pesados (mídia/figurinhas/MP3 e gatilhos de IA).
   heavyCommandCooldownMs: Math.max(0, envNumber(process.env.HEAVY_COMMAND_COOLDOWN_MS, 20_000)),
   aiTriggerCooldownMs: Math.max(0, envNumber(process.env.AI_TRIGGER_COOLDOWN_MS, 5_000)),

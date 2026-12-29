@@ -21,9 +21,12 @@ const originalEnv = {
   OWNER_JID: process.env.OWNER_JID,
   OWNER_NAME: process.env.OWNER_NAME,
   GROQ_API_KEY: process.env.GROQ_API_KEY,
-  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  GROQ_MODELS: process.env.GROQ_MODELS,
   GROQ_MODEL: process.env.GROQ_MODEL,
   GROQ_FALLBACK_MODEL: process.env.GROQ_FALLBACK_MODEL,
+  GROQ_FALLBACK_MODEL_2: process.env.GROQ_FALLBACK_MODEL_2,
+  DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
+  DEEPSEEK_MODEL: process.env.DEEPSEEK_MODEL,
 };
 const originalFetch = globalThis.fetch;
 
@@ -109,9 +112,12 @@ async function createHarness({
 
 function setGroqFetch(onRequest, content = 'resposta da ia') {
   process.env.GROQ_API_KEY = 'test-key';
-  delete process.env.GEMINI_API_KEY;
+  delete process.env.GROQ_MODELS;
   delete process.env.GROQ_MODEL;
   delete process.env.GROQ_FALLBACK_MODEL;
+  delete process.env.GROQ_FALLBACK_MODEL_2;
+  delete process.env.DEEPSEEK_API_KEY;
+  delete process.env.DEEPSEEK_MODEL;
   globalThis.fetch = async (_url, options) => {
     onRequest?.(JSON.parse(options.body));
     return {
@@ -474,7 +480,8 @@ test('bronca de intruso em Termo menciona o jogador certo e tem fallback quando 
   const intruder = '5511999990032@s.whatsapp.net';
   const t = await createHarness({ games: GAMES, routerOptions: { intruderCooldownMs: 0 } });
   process.env.GROQ_API_KEY = 'test-key';
-  delete process.env.GEMINI_API_KEY;
+  delete process.env.GROQ_MODELS;
+  delete process.env.DEEPSEEK_API_KEY;
   globalThis.fetch = async () => ({ ok: false, status: 503 });
   try {
     const session = t.gameManager.create(GROUP, 'termo', { mode: 'solo', ownerId: player });
