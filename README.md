@@ -221,12 +221,13 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | `COMMAND_COOLDOWN_MS` | Intervalo mínimo entre comandos do mesmo usuário na mesma conversa, em milissegundos. | `2000` |
 | `GARTIC_TIME_SCALE` | Ajusta a velocidade dos tempos do Gartic; por exemplo, `0.2` acelera em 5 vezes. | `1` |
 | `TTS_VOICE` | Voz do Edge TTS usada em `!tts` / `!falar`. | `pt-BR-AntonioNeural` |
-| `GROQ_API_KEY` | Chave da Groq para a cascata de IA (3 modelos). | *(vazio)* |
-| `GROQ_MODELS` | Lista opcional de modelos Groq separados por vírgula; se vazia, usa `GROQ_MODEL`, `GROQ_FALLBACK_MODEL` e `GROQ_FALLBACK_MODEL_2`. | `openai/gpt-oss-120b,openai/gpt-oss-20b,llama-3.1-8b-instant` |
+| `GROQ_API_KEY` | Chave da Groq para a cascata de IA (3 modelos gratuitos + 1 modelo pago para VIP+/VIP Grupo). | *(vazio)* |
+| `GROQ_MODELS` | Lista opcional de modelos Groq separados por vírgula; os 3 primeiros são gratuitos e os seguintes pagos. Se vazia, usa `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`, `GROQ_FALLBACK_MODEL_2` e `GROQ_FALLBACK_MODEL_3`. | `openai/gpt-oss-120b,openai/gpt-oss-20b,llama-3.1-8b-instant,llama-3.3-70b-versatile` |
 | `AI_HISTORY_LIMIT` | Quantidade máxima de mensagens recentes de contexto enviadas por chamada de IA (0 desativa o contexto). | `5` |
-| `AI_MAX_TOKENS` | Limite de tokens de saída por resposta da IA (mínimo 32). | `180` |
+| `AI_MAX_TOKENS` | Limite de tokens de saída por resposta da IA (mínimo 32). | `600` |
 | `DEEPSEEK_API_KEY` | Chave do DeepSeek, provedor principal de VIP+ e VIP Grupo (quando ausente ou sem cota, cai para o fallback Groq). | *(vazio)* |
 | `DEEPSEEK_MODEL` | Modelo DeepSeek usado quando o provedor for acionado. | `deepseek-chat` |
+| `AI_MODEL_COOLDOWN_MS` | Cooldown temporário por modelo após 429/timeout, em milissegundos. | `300000` |
 | `DEEPSEEK_INPUT_COST_PER_1M_BRL` | Custo estimado de entrada do DeepSeek em R$ por 1 milhão de tokens. | `1.5` |
 | `DEEPSEEK_OUTPUT_COST_PER_1M_BRL` | Custo estimado de saída do DeepSeek em R$ por 1 milhão de tokens. | `6` |
 | `VIP_PLUS_DAILY_BUDGET_BRL` | Cota diária padrão de DeepSeek do VIP+ em R$. | `0.05` |
@@ -240,15 +241,16 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | `VIP_FRIEND_AI_PER_HOUR` / `VIP_FRIEND_AI_PER_DAY` | Teto de segurança da IA para o VIP amigo por hora e por dia (reduzidos pela metade no modo economia). | `15` / `40` |
 | `VIP_COOLDOWN_REACTION_THRESHOLD` | Quantidade de reações `🤐` de cooldown antes do aviso amigável de alta demanda. | `5` |
 | `VIP_COOLDOWN_WARNING_INTERVAL_MS` | Intervalo mínimo entre avisos de alta demanda no mesmo escopo, em milissegundos. | `120000` |
-| `FREE_LIMIT_WARNING_INTERVAL_MS` | Intervalo mínimo entre avisos de limite gratuito no mesmo escopo, em milissegundos. | `30000` |
+| `FREE_LIMIT_WARNING_INTERVAL_MS` | Intervalo de referência para avisos de limite gratuito (o aviso é fixo em 15 min por grupo). | `900000` |
 
 ### Sistema VIP e IA
 
-- **VIP** (amigo/cortesia): benefícios de perfil/temas e IA apenas nos modelos Groq 1 e 2, sem DeepSeek, com teto de segurança por hora/dia (`VIP_FRIEND_AI_PER_HOUR`/`VIP_FRIEND_AI_PER_DAY`, padrão `15`/`40`, reduzido pela metade no modo economia).
-- **VIP+**: cota diária individual de DeepSeek (padrão `R$ 0,05/dia`); ao atingir a cota ou em erro, usa o fallback Groq com os 3 modelos.
-- **VIP Grupo**: cota compartilhada de DeepSeek (padrão `R$ 0,25/dia`, reiniciada à meia-noite), slots com o responsável no slot 1, cooldowns por usuário/grupo e fallback Groq com os 3 modelos. Convidados do grupo têm os benefícios do grupo, mas no privado continuam com IA gratuita (Groq 1 e 2) a menos que também sejam VIP+.
-- O modelo Groq 3 é reservado ao fallback de VIP+/VIP Grupo. Enquanto algum VIP+/VIP Grupo estiver em fallback Groq no dia, o modo economia reduz pela metade os limites gratuitos de IA.
-- Em cooldown, o bot reage com `🤐` em vez de mandar texto; após algumas reações seguidas envia um aviso amigável, com limite de um aviso a cada 2 minutos por escopo. Limites gratuitos avisam no máximo uma vez a cada 30 segundos e indicam `!vip`.
+- **Gratuito e VIP** (amigo/cortesia): usam os 3 modelos Groq gratuitos, sem DeepSeek e sem o modelo Groq pago. O VIP amigo tem teto de segurança por hora/dia (`VIP_FRIEND_AI_PER_HOUR`/`VIP_FRIEND_AI_PER_DAY`, padrão `15`/`40`, reduzido pela metade no modo economia).
+- **VIP+**: cota diária individual de DeepSeek (padrão `R$ 0,05/dia`); ao atingir a cota ou em erro, usa o fallback Groq com 4 modelos (3 gratuitos + 1 pago).
+- **VIP Grupo**: cota compartilhada de DeepSeek (padrão `R$ 0,25/dia`, reiniciada à meia-noite), slots com o responsável no slot 1, cooldowns por usuário/grupo e fallback Groq com 4 modelos (3 gratuitos + 1 pago). Convidados do grupo têm os benefícios do grupo, mas no privado continuam com IA gratuita (3 modelos Groq gratuitos) a menos que também sejam VIP+.
+- A cadeia completa tem 5 modelos: 3 Groq gratuitos + Groq pago + DeepSeek (os 2 últimos exclusivos de VIP+/VIP Grupo). Em 429/timeout, o modelo entra em cooldown temporário e é pulado nas próximas chamadas. Enquanto algum VIP+/VIP Grupo estiver em fallback Groq no dia, o modo economia reduz pela metade os limites gratuitos de IA.
+- A cota gratuita por hora/dia só é consumida quando a IA devolve uma resposta válida; erros de API, 429, timeout e reações `🤐` não contam.
+- Em cooldown, o bot reage com `🤐` em vez de mandar texto; após algumas reações seguidas envia um aviso amigável, com limite de um aviso a cada 2 minutos por escopo. O aviso de limite gratuito tem cooldown fixo de 15 minutos por grupo (dentro da janela o bot apenas reage com `🤐`) e indica `!vip`.
 
 `GARTIC_TIME_SCALE` é opcional e está comentada no `.env.example`. Não compartilhe nem versione o `.env` ou os arquivos de sessão em `auth_info/`.
 

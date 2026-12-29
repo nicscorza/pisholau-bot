@@ -25,7 +25,7 @@ export function getVipSettings(env = process.env) {
     vipFriendDailyLimit: envNumber(env, 'VIP_FRIEND_AI_PER_DAY', 40, { integer: true, minimum: 1 }),
     cooldownReactionThreshold: envNumber(env, 'VIP_COOLDOWN_REACTION_THRESHOLD', 5, { integer: true, minimum: 1 }),
     cooldownWarningIntervalMs: envNumber(env, 'VIP_COOLDOWN_WARNING_INTERVAL_MS', 120_000, { minimum: 0 }),
-    freeLimitWarningIntervalMs: envNumber(env, 'FREE_LIMIT_WARNING_INTERVAL_MS', 30_000, { minimum: 0 }),
+    freeLimitWarningIntervalMs: envNumber(env, 'FREE_LIMIT_WARNING_INTERVAL_MS', 15 * 60_000, { minimum: 0 }),
   };
 }
 
@@ -148,10 +148,10 @@ export function isGroupSlotMember(db, group, ids = [], nowMs = Date.now()) {
 
 /**
  * Resolve o acesso de IA de um remetente:
- * - grupo VIP + slot: cota compartilhada do grupo (DeepSeek -> fallback Groq 3 modelos)
- * - VIP+: cota individual (DeepSeek -> fallback Groq 3 modelos)
- * - VIP: somente Groq modelos 1 e 2
- * - grátis: somente Groq modelos 1 e 2, sujeito a limites e modo economia
+ * - grupo VIP + slot: cota compartilhada do grupo (DeepSeek -> fallback Groq com 3 grátis + 1 pago)
+ * - VIP+: cota individual (DeepSeek -> fallback Groq com 3 grátis + 1 pago)
+ * - VIP: somente os 3 modelos Groq gratuitos
+ * - grátis: somente os 3 modelos Groq gratuitos, sujeito a limites e modo economia
  */
 export function resolveAiAccess(db, {
   isGroup = false,

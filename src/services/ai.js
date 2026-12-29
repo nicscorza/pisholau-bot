@@ -1,8 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { log } from '../core/logger.js';
 import {
+  FREE_GROQ_MODEL_COUNT,
+  clearModelCooldown,
   estimateDeepSeekCostBrl,
   hasProviderCredentials,
+  isModelCooldownFailure,
+  isModelInCooldown,
+  markModelCooldown,
   requestChatCompletion,
   resolveProviderCascade,
 } from './aiProviders.js';
@@ -127,11 +132,25 @@ async function generateWithProvider(provider, model, text, systemInstruction, pr
     systemInstruction,
     userText: text,
   });
-  if (!result.content) return { reply: null, failure: result.failure, usage: result.usage };
+  if (!result.content) {
+    return {
+      reply: null,
+      failure: result.failure,
+      usage: result.usage,
+      status: result.status,
+      failureKind: result.failureKind,
+      timedOut: result.timedOut,
+    };
+  }
   const reply = cleanReply(result.content, prefix, numbers);
   return reply
     ? { reply, failure: null, usage: result.usage }
-    : { reply: null, failure: 'resposta vazia', usage: result.usage };
+    : {
+        reply: null,
+        failure: 'resposta vazia',
+        failureKind: 'empty',
+        usage: result.usage,
+      };
 }
 
 export async function generateReply({
@@ -156,8 +175,8 @@ export async function generateReply({
   extraInstruction = '',
   // VIP+/VIP Grupo: usa DeepSeek antes da cascata Groq.
   preferDeepSeek = false,
-  /** Limite de modelos Groq permitidos (2 para grátis/VIP, 3 para fallback VIP). */
-  maxGroqModels = 3,
+  /** Limite de modelos Groq permitidos; por padrão usa 3 grátis ou todos os pagos. */
+  maxGroqModels = null,
   /** Marca que o DeepSeek foi esgotado/indisponível e a resposta já é fallback Groq. */
   fallbackFromDeepSeek = false,
   /** Callback opcional com o uso/custo estimado do provedor que respondeu. */
@@ -340,9 +359,20 @@ export async function generateReply({
           `${cleanSender(name)}: ${removeNumericMentions(message)}`)
         .join('\n')}\n[Fim do contexto]\n\nMensagem atual de ${cleanSender(sender)}: ${currentText}`
     : currentText;
-  const cascade = resolveProviderCascade({ preferDeepSeek, maxGroqModels });
+  const groqLimit = maxGroqModels === null || maxGroqModels === undefined
+    ? (preferDeepSeek ? null : FREE_GROQ_MODEL_COUNT)
+    : maxGroqModels;
+  const cascade = resolveProviderCascade({ preferDeepSeek, maxGroqModels: groqLimit });
+  // Modelos em cooldown temporário (após 429/timeout) são pulados até expirar.
+  const candidates = cascade.filter(
+    ({ provider, model }) => !isModelInCooldown(provider, model, now),
+  );
+  if (cascade.length && !candidates.length) {
+    log.info('[IA] todos os modelos estão em cooldown temporário; aguardando expirar.');
+    return null;
+  }
   let attempted = false;
-  for (const { provider, model } of cascade) {
+  for (const { provider, model } of candidates) {
     if (!hasProviderCredentials(provider)) {
       if (!attempted) log.warn(`[IA] chave de ${provider} ausente; tentando próximo provedor.`);
       continue;
@@ -357,6 +387,7 @@ export async function generateReply({
       numbers,
     );
     if (result.reply) {
+      clearModelCooldown(provider, model);
       recordResponse();
       if (typeof onUsage === 'function') {
         const tokensIn = Math.max(0, Number(result.usage?.tokensIn) || 0);
@@ -380,6 +411,10 @@ export async function generateReply({
       return result.reply;
     }
     log.warn(`[IA:${provider}] modelo ${model} falhou (${result.failure}).`);
+    if (isModelCooldownFailure(result)) {
+      markModelCooldown(provider, model);
+      log.info(`[IA:${provider}] modelo ${model} em cooldown temporário.`);
+    }
   }
   if (!attempted) log.warn('[IA] nenhuma chave de IA configurada (GROQ_API_KEY/DEEPSEEK_API_KEY).');
   log.warn('[IA] nenhum modelo conseguiu responder; nenhuma resposta de texto será enviada.');

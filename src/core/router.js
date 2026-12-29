@@ -262,6 +262,7 @@ export const MESSAGE_XP_AMOUNT = 1;
 export const LEVEL_UP_COIN_REWARD = 100;
 export const AVISO_GROUP_DELAY_MS = 2_500;
 export const AVISO_CONFIRM_TIMEOUT_MS = 60_000;
+export const FREE_LIMIT_WARNING_COOLDOWN_MS = 15 * 60 * 1000;
 export const MARRIAGE_COST = 300;
 export const DIVORCE_COST = 150;
 export const MARRIAGE_TIMEOUT_MS = 60_000;
@@ -762,12 +763,29 @@ export function createRouter({
     return { limited: false, remainingMs: 0 };
   }
 
-  async function warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, settings, now, vipFriend = false }) {
-    const key = `${scopeType}:${scopeId}`;
+  async function warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, now, vipFriend = false }) {
+    // Cooldown fixo de 15 min por grupo (ou por usuário no PV): dentro da janela
+    // não reenvia o aviso, apenas reage com 🤐 para sinalizar o bloqueio.
+    const key = ctx.isGroup
+      ? `group:${ctx.groupJid}`
+      : `user:${resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid}`;
     const lastWarning = freeLimitWarningAt.get(key);
-    const interval = Math.max(0, Number(settings.freeLimitWarningIntervalMs) || 0);
-    if (lastWarning !== undefined && now - lastWarning < interval) return;
+    if (lastWarning !== undefined && now - lastWarning < FREE_LIMIT_WARNING_COOLDOWN_MS) {
+      try {
+        if (typeof ctx.transport?.react === 'function') {
+          await ctx.transport.react(ctx.groupJid, ctx.key, '🤐');
+        }
+      } catch (error) {
+        log.warn(`[${ctx.groupJid}] falha ao reagir ao limite de IA: ${errMsg(error)}`);
+      }
+      return false;
+    }
     freeLimitWarningAt.set(key, now);
+    if (freeLimitWarningAt.size > 5_000) {
+      for (const [entryKey, timestamp] of freeLimitWarningAt) {
+        if (now - timestamp >= FREE_LIMIT_WARNING_COOLDOWN_MS) freeLimitWarningAt.delete(entryKey);
+      }
+    }
     const where = ctx.isGroup ? 'deste grupo' : 'seu atendimento privado';
     const message = vipFriend
       ? `⏳ O limite de IA do VIP amigo foi atingido (${hourLimit}/hora e ${dayLimit}/dia). ` +
@@ -775,11 +793,13 @@ export function createRouter({
       : `⏳ O limite gratuito de IA ${where} foi atingido (${hourLimit}/hora e ${dayLimit}/dia). ` +
         `Use *${ctx.prefix}vip* para liberar mais respostas.`;
     await say(ctx, message);
+    return true;
   }
 
   /**
    * Valida acesso VIP, cooldown e limites gratuitos antes de chamar a IA.
-   * Retorna `{ access, now }` quando liberado, ou `null` após reação/aviso.
+   * A cota só é consumida depois de uma resposta válida da IA (ver recordAiUsageFromGate).
+   * Retorna `{ access, now, freeQuota }` quando liberado, ou `null` após reação/aviso.
    */
   async function prepareAiRequest(ctx, { skipCooldown = false } = {}) {
     const now = Date.now();
@@ -799,6 +819,7 @@ export function createRouter({
         return null;
       }
     }
+    let freeQuota = null;
     const vipFriend = access.tierAccess === 'vip' && !isOwner(ctx) && !access.ownerOverride;
     if (access.tierAccess === 'free' || vipFriend) {
       const settings = access.settings;
@@ -810,25 +831,49 @@ export function createRouter({
       const scopeId = scopeType === 'group'
         ? ctx.groupJid
         : (resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid);
-      const usage = typeof db.consumeFreeAiUsage === 'function'
-        ? db.consumeFreeAiUsage({
+      const hourKey = getHourKey(now);
+      const check = typeof db.checkFreeAiUsage === 'function'
+        ? db.checkFreeAiUsage({
             date: access.dateKey,
-            hourKey: getHourKey(now),
+            hourKey,
             scopeType,
             scopeId,
             hourLimit,
             dayLimit,
           })
-        : { allowed: true };
-      if (!usage.allowed) {
-        await warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, settings, now, vipFriend });
+        : (() => {
+            const usage = typeof db.getFreeAiUsage === 'function'
+              ? db.getFreeAiUsage({ date: access.dateKey, hourKey, scopeType, scopeId })
+              : { hour: 0, day: 0 };
+            return {
+              allowed: usage.hour < hourLimit && usage.day < dayLimit,
+              ...usage,
+            };
+          })();
+      if (!check.allowed) {
+        await warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, now, vipFriend });
         return null;
       }
+      freeQuota = {
+        date: access.dateKey,
+        hourKey,
+        scopeType,
+        scopeId,
+      };
     }
-    return { access, now };
+    return { access, now, freeQuota };
   }
 
-  const recordAiUsageFromGate = (access, usage) => {
+  const recordAiUsageFromGate = (gateOrAccess, usage) => {
+    const gate = gateOrAccess?.access ? gateOrAccess : { access: gateOrAccess, freeQuota: null };
+    const access = gate.access;
+    if (gate.freeQuota && typeof db.recordFreeAiUsage === 'function') {
+      try {
+        db.recordFreeAiUsage(gate.freeQuota);
+      } catch (error) {
+        log.warn(`[IA] falha ao registrar cota gratuita de IA: ${errMsg(error)}`);
+      }
+    }
     if (!access?.scope || typeof db.recordAiUsage !== 'function') return;
     db.recordAiUsage({
       date: access.dateKey,
@@ -1719,9 +1764,9 @@ export function createRouter({
         chosenMember,
         extraInstruction: contextInstruction,
         preferDeepSeek: Boolean(gate.access?.canUseDeepSeek),
-        maxGroqModels: gate.access?.scope ? 3 : 2,
+        maxGroqModels: gate.access?.scope ? Number.POSITIVE_INFINITY : 3,
         fallbackFromDeepSeek: Boolean(gate.access?.scope && !gate.access?.canUseDeepSeek),
-        onUsage: (usage) => recordAiUsageFromGate(gate.access, usage),
+        onUsage: (usage) => recordAiUsageFromGate(gate, usage),
       });
       if (!reply) {
         releaseGreetingOnFailure();
@@ -1853,9 +1898,9 @@ export function createRouter({
         ownerName,
         ownerJid: ownerJids()[0] ?? '',
         preferDeepSeek: Boolean(gate.access?.canUseDeepSeek),
-        maxGroqModels: gate.access?.scope ? 3 : 2,
+        maxGroqModels: gate.access?.scope ? Number.POSITIVE_INFINITY : 3,
         fallbackFromDeepSeek: Boolean(gate.access?.scope && !gate.access?.canUseDeepSeek),
-        onUsage: (usage) => recordAiUsageFromGate(gate.access, usage),
+        onUsage: (usage) => recordAiUsageFromGate(gate, usage),
       });
       if (!reply) {
         if (isFirstInteraction) releasePrivateIntroduction(ctx.senderJid);
@@ -2735,7 +2780,7 @@ export function createRouter({
     } else if (userVip && userVip.active && userVip.tier === 'vip') {
       plan = 'VIP';
       expiry = userVip.row.expires_at;
-      provider = 'Groq (modelos 1 e 2)';
+      provider = 'Groq (3 modelos grátis)';
       active = true;
     } else if (userVip && !userVip.active) {
       plan = userVip.tier === 'vip+' ? 'VIP+ (expirado)' : 'VIP (expirado)';
@@ -2743,7 +2788,7 @@ export function createRouter({
       active = false;
     } else if (owner) {
       plan = 'Dono do bot';
-      provider = 'Groq (modelos 1 e 2)';
+      provider = 'Groq (3 modelos grátis)';
       active = true;
     }
     if (!slotsLine && groupVip?.active) {
@@ -3670,9 +3715,9 @@ export function createRouter({
         ctx,
         `💎 *VIP do Pisholau*\n` +
           `Planos:\n` +
-          `• *VIP* (amigo/cortesia): benefícios de perfil e temas, IA só nos modelos Groq 1 e 2;\n` +
-          `• *VIP+*: cota diária individual de DeepSeek (padrão R$ 0,05/dia) e fallback Groq com 3 modelos;\n` +
-          `• *VIP Grupo*: cota compartilhada de DeepSeek (padrão R$ 0,25/dia), até 5 slots e fallback Groq com 3 modelos.\n\n` +
+          `• *VIP* (amigo/cortesia): benefícios de perfil e temas, IA nos 3 modelos Groq gratuitos;\n` +
+          `• *VIP+*: cota diária individual de DeepSeek (padrão R$ 0,05/dia) e fallback Groq com 4 modelos (3 grátis + 1 pago);\n` +
+          `• *VIP Grupo*: cota compartilhada de DeepSeek (padrão R$ 0,25/dia), até 5 slots e fallback Groq com 4 modelos (3 grátis + 1 pago).\n\n` +
           `Concessão:\n` +
           `• O dono do bot concede VIP amigo com *${ctx.prefix}darvip*;\n` +
           `• O responsável de um VIP Grupo adiciona pessoas aos slots com *${ctx.prefix}darvip*.\n\n` +
@@ -5388,7 +5433,7 @@ export function createRouter({
         groupName: ctx.groupName ?? null,
         groupMembers,
         preferDeepSeek: Boolean(intruderAccess.canUseDeepSeek),
-        maxGroqModels: intruderAccess.scope ? 3 : 2,
+        maxGroqModels: intruderAccess.scope ? Number.POSITIVE_INFINITY : 3,
         fallbackFromDeepSeek: Boolean(intruderAccess.scope && !intruderAccess.canUseDeepSeek),
         onUsage: (usage) => recordAiUsageFromGate(intruderAccess, usage),
         extraInstruction:
@@ -5442,11 +5487,12 @@ export function createRouter({
       const text = (ctx.text ?? '').trim();
       if (!text) return;
 
-      // Prefixo do comando: o do grupo/configuração ou, quando não há prefixo
-      // personalizado no grupo, o padrão "!" continua sendo aceito.
+      // Prefixo do comando: o do grupo/configuração ou o padrão "!". Comandos
+      // válidos iniciados por "!" sempre têm prioridade, mesmo com prefixo
+      // personalizado no grupo, e nunca caem em gatilhos de IA.
       const commandPrefix = text.startsWith(activePrefix)
         ? activePrefix
-        : (!groupPrefix && activePrefix !== '!' && text.startsWith('!') ? '!' : null);
+        : (text.startsWith('!') ? '!' : null);
 
       if (ctx.isGroup && !ctx.groupSettings.bot_enabled) {
         if (!commandPrefix) return;

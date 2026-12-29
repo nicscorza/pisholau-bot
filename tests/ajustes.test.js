@@ -599,6 +599,34 @@ test('parseAvisoArgs preserva quebras de linha e parágrafos ao remover flags', 
   assert.equal(parseAvisoArgs(body).message, body);
 });
 
+test('!aviso --aqui Se o bot reagir com "🤐", sempre executa como comando e nunca cai na IA', async () => {
+  let aiCalls = 0;
+  setGroqFetch(() => { aiCalls++; }, 'resposta da ia');
+  const t = await createHarness({
+    routerOptions: {
+      avisoDelayMs: 0,
+      getActiveGroups: async () => ['outro@g.us'],
+    },
+  });
+  try {
+    // Mesmo com prefixo personalizado no grupo, !aviso tem prioridade sobre a IA.
+    t.db.setGroupPrefix(GROUP, '/');
+    const phrase = 'Se o bot reagir com "🤐",';
+    await t.handle(`!aviso --aqui ${phrase}`, {
+      senderJid: OWNER,
+      isBotMentioned: true,
+    });
+    await new Promise(setImmediate);
+    assert.equal(aiCalls, 0, 'comando !aviso não pode acionar a IA');
+    assert.equal(t.sent[0].jid, GROUP);
+    assert.equal(t.sent[0].text, `📢 *AVISO*\n\n${phrase}`);
+    assert.match(t.sent[1].text, /Aviso enviado para 1 grupo/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await t.cleanup();
+  }
+});
+
 test('!aviso --aqui com Pisholau não cai na IA e preserva múltiplas linhas', async () => {
   let aiCalls = 0;
   let providerCalls = 0;

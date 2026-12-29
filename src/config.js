@@ -66,7 +66,7 @@ export const config = {
   vipFriendAiPerDay: Math.max(1, Math.floor(envNumber(process.env.VIP_FRIEND_AI_PER_DAY, 40))),
   vipCooldownReactionThreshold: Math.max(1, Math.floor(envNumber(process.env.VIP_COOLDOWN_REACTION_THRESHOLD, 5))),
   vipCooldownWarningIntervalMs: Math.max(0, envNumber(process.env.VIP_COOLDOWN_WARNING_INTERVAL_MS, 120_000)),
-  freeLimitWarningIntervalMs: Math.max(0, envNumber(process.env.FREE_LIMIT_WARNING_INTERVAL_MS, 30_000)),
+  freeLimitWarningIntervalMs: Math.max(0, envNumber(process.env.FREE_LIMIT_WARNING_INTERVAL_MS, 15 * 60_000)),
   deepseekInputCostPer1mBrl: Math.max(0, envNumber(process.env.DEEPSEEK_INPUT_COST_PER_1M_BRL, 1.5)),
   deepseekOutputCostPer1mBrl: Math.max(0, envNumber(process.env.DEEPSEEK_OUTPUT_COST_PER_1M_BRL, 6)),
   // Backup automático do banco.

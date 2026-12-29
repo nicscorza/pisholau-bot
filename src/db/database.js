@@ -964,7 +964,7 @@ export function createDatabase(dbPath) {
     ON CONFLICT(date, hour_key, scope_type, scope_id) DO UPDATE SET
       count = ai_free_usage.count + 1
   `);
-  const consumeFreeUsageTx = db.transaction((options = {}) => {
+  const checkFreeUsage = (options = {}) => {
     const {
       date, hourKey, scopeType, scopeId,
       hourLimit = Number.POSITIVE_INFINITY,
@@ -972,11 +972,19 @@ export function createDatabase(dbPath) {
     } = options;
     const hour = getFreeUsageHourStmt.get(date, hourKey, scopeType, scopeId)?.count ?? 0;
     const day = getFreeUsageDayStmt.get(date, scopeType, scopeId)?.total ?? 0;
-    if (hour >= hourLimit || day >= dayLimit) {
-      return { allowed: false, hour, day };
-    }
+    return { allowed: hour < hourLimit && day < dayLimit, hour, day };
+  };
+  const recordFreeUsageTx = db.transaction((options = {}) => {
+    const { date, hourKey, scopeType, scopeId } = options;
     upsertFreeUsageStmt.run({ date, hourKey, scopeType, scopeId });
-    return { allowed: true, hour: hour + 1, day: day + 1 };
+    const hour = getFreeUsageHourStmt.get(date, hourKey, scopeType, scopeId)?.count ?? 0;
+    const day = getFreeUsageDayStmt.get(date, scopeType, scopeId)?.total ?? 0;
+    return { allowed: true, hour, day };
+  });
+  const consumeFreeUsageTx = db.transaction((options = {}) => {
+    const checked = checkFreeUsage(options);
+    if (!checked.allowed) return checked;
+    return recordFreeUsageTx(options);
   });
   const getProfileRecordsStmt = db.prepare(`
     SELECT game_id, best_rounds
@@ -1601,6 +1609,13 @@ export function createDatabase(dbPath) {
       const nowIso = new Date(nowMs).toISOString();
       const row = hasGroqFallbackStmt.get(date, nowIso, date, nowIso);
       return Boolean(row?.found_group || row?.found_user);
+    },
+    // Verifica a cota sem consumir: o consumo só é confirmado após resposta válida da IA.
+    checkFreeAiUsage(options = {}) {
+      return checkFreeUsage(options);
+    },
+    recordFreeAiUsage(options = {}) {
+      return recordFreeUsageTx(options);
     },
     consumeFreeAiUsage(options = {}) {
       return consumeFreeUsageTx(options);

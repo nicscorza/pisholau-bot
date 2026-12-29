@@ -7,7 +7,7 @@ import { createDatabase } from '../src/db/database.js';
 const GROUP = 'prefix-test@g.us';
 const SENDER = '5511999999999@s.whatsapp.net';
 
-test('prefixo de grupo atualizado é exclusivo e continua válido após readição do bot', async () => {
+test('prefixo de grupo atualizado continua válido após readição do bot e ! segue funcionando', async () => {
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const sent = [];
@@ -30,16 +30,19 @@ test('prefixo de grupo atualizado é exclusivo e continua válido após readiç�
     const beforeHelp = sent.length;
     await rejoinedRouter.handle({ ...context, text: '#ajuda' });
     assert.equal(sent.length, beforeHelp + 1);
+    // Comandos iniciados por "!" continuam aceitos como prefixo padrão.
     await rejoinedRouter.handle({ ...context, text: '!ajuda' });
-    assert.equal(sent.length, beforeHelp + 1);
+    assert.equal(sent.length, beforeHelp + 2);
 
     await rejoinedRouter.handle({ ...context, text: '#prefixo $' });
     assert.equal(db.getGroupPrefix(GROUP), '$');
     const beforeNewPrefixHelp = sent.length;
     await rejoinedRouter.handle({ ...context, text: '$ajuda' });
     assert.equal(sent.length, beforeNewPrefixHelp + 1);
+    await rejoinedRouter.handle({ ...context, text: '!ajuda' });
+    assert.equal(sent.length, beforeNewPrefixHelp + 2);
     await rejoinedRouter.handle({ ...context, text: '#ajuda' });
-    assert.equal(sent.length, beforeNewPrefixHelp + 1);
+    assert.equal(sent.length, beforeNewPrefixHelp + 2);
   } finally {
     gameManager.endAll();
     db.close();

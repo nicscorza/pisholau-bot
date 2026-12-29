@@ -1,4 +1,4 @@
-// Provedores de IA em cascata (Groq em 3 modelos; DeepSeek pronto para VIP+/VIP Grupo).
+// Provedores de IA em cascata (3 modelos Groq gratuitos + 2 exclusivos para pagantes: Groq pago e DeepSeek).
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 const GROQ_TIMEOUT_MS = 15_000;
@@ -10,12 +10,78 @@ export function resolveAiMaxTokens(env = process.env) {
   return Math.min(1024, Math.floor(parsed));
 }
 
-export const DEFAULT_GROQ_MODELS = Object.freeze([
+// Os 3 primeiros modelos Groq são gratuitos (grátis/VIP comum).
+// O 4º modelo Groq e o DeepSeek são exclusivos para pagantes (VIP+/VIP Grupo).
+export const DEFAULT_FREE_GROQ_MODELS = Object.freeze([
   'openai/gpt-oss-120b',
   'openai/gpt-oss-20b',
   'llama-3.1-8b-instant',
 ]);
+export const DEFAULT_PAID_GROQ_MODELS = Object.freeze([
+  'llama-3.3-70b-versatile',
+]);
+export const DEFAULT_GROQ_MODELS = Object.freeze([
+  ...DEFAULT_FREE_GROQ_MODELS,
+  ...DEFAULT_PAID_GROQ_MODELS,
+]);
+export const FREE_GROQ_MODEL_COUNT = DEFAULT_FREE_GROQ_MODELS.length;
+export const ALL_GROQ_MODEL_COUNT = DEFAULT_GROQ_MODELS.length;
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-chat';
+
+// Cooldown temporário por modelo após 429/timeout: evita bater no modelo fora do ar.
+export const DEFAULT_MODEL_COOLDOWN_MS = 5 * 60_000;
+export const MODEL_COOLDOWN_MS = DEFAULT_MODEL_COOLDOWN_MS;
+export function resolveModelCooldownMs(env = process.env) {
+  const parsed = Number(env?.AI_MODEL_COOLDOWN_MS);
+  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_MODEL_COOLDOWN_MS;
+  return Math.floor(parsed);
+}
+const modelCooldowns = new Map();
+const cooldownKey = (provider, model) => `${provider}:${model}`;
+
+export function markModelCooldown(
+  provider,
+  model,
+  now = Date.now(),
+  durationMs = resolveModelCooldownMs(),
+) {
+  const ms = Math.max(0, Number(durationMs) || 0);
+  const until = now + ms;
+  modelCooldowns.set(cooldownKey(provider, model), until);
+  if (modelCooldowns.size > 5_000) {
+    for (const [key, expiresAt] of modelCooldowns) {
+      if (expiresAt <= now) modelCooldowns.delete(key);
+    }
+  }
+  return until;
+}
+
+export function isModelInCooldown(provider, model, now = Date.now()) {
+  const key = cooldownKey(provider, model);
+  const until = modelCooldowns.get(key);
+  if (until === undefined) return false;
+  if (until <= now) {
+    modelCooldowns.delete(key);
+    return false;
+  }
+  return true;
+}
+
+export function clearModelCooldown(provider, model) {
+  modelCooldowns.delete(cooldownKey(provider, model));
+}
+
+export function resetModelCooldowns() {
+  modelCooldowns.clear();
+}
+
+export function isModelCooldownFailure(result) {
+  if (!result) return false;
+  if (result.status === 429 || result.failureKind === 'rate_limit') return true;
+  if (result.timedOut === true || result.failureKind === 'timeout') return true;
+  if (result.failure === 'timeout') return true;
+  return /^HTTP 429\b/.test(String(result.failure ?? ''));
+}
 
 const PROVIDERS = Object.freeze({
   groq: Object.freeze({
@@ -50,18 +116,31 @@ const cleanList = (values) => {
   return list;
 };
 
-/** Resolve os 3 modelos da Groq (GROQ_MODELS ou variáveis legadas) sem duplicatas. */
+/**
+ * Resolve os modelos Groq: os 3 primeiros são gratuitos e os seguintes são
+ * exclusivos de pagantes. Configurações com menos de 3 modelos são completadas
+ * com os padrões gratuitos; o modelo pago padrão entra depois deles.
+ */
 export function resolveGroqModels(env = process.env) {
   const listed = cleanList(String(env.GROQ_MODELS ?? '').split(','));
   const configured = listed.length
     ? listed
-    : cleanList([env.GROQ_MODEL, env.GROQ_FALLBACK_MODEL, env.GROQ_FALLBACK_MODEL_2]);
-  const models = cleanList([...configured]);
-  for (const fallback of DEFAULT_GROQ_MODELS) {
-    if (models.length >= 3) break;
-    if (!models.includes(fallback)) models.push(fallback);
+    : cleanList([
+        env.GROQ_MODEL,
+        env.GROQ_FALLBACK_MODEL,
+        env.GROQ_FALLBACK_MODEL_2,
+        env.GROQ_FALLBACK_MODEL_3,
+      ]);
+  const freeModels = cleanList(configured.slice(0, FREE_GROQ_MODEL_COUNT));
+  for (const fallback of DEFAULT_FREE_GROQ_MODELS) {
+    if (freeModels.length >= FREE_GROQ_MODEL_COUNT) break;
+    if (!freeModels.includes(fallback)) freeModels.push(fallback);
   }
-  return models.slice(0, 3);
+  const configuredPaid = cleanList(configured.slice(FREE_GROQ_MODEL_COUNT));
+  const paidModels = configuredPaid.length
+    ? configuredPaid
+    : [...DEFAULT_PAID_GROQ_MODELS];
+  return cleanList([...freeModels, ...paidModels]).slice(0, 10);
 }
 
 export function resolveDeepSeekModel(env = process.env) {
@@ -86,24 +165,27 @@ export function estimateDeepSeekCostBrl(tokensIn = 0, tokensOut = 0, env = proce
 }
 
 /**
- * Cascata padrão: 3 modelos Groq.
- * Quando `preferDeepSeek` for ativado (VIP+/VIP Grupo), DeepSeek vem primeiro.
- * `maxGroqModels` limita os modelos Groq permitidos (2 para grátis/VIP, 3 no fallback VIP).
+ * Monta a cascata de provedores/modelos.
+ * - 3 primeiros modelos Groq: gratuitos (grátis e VIP comum)
+ * - modelos seguintes da Groq + DeepSeek: exclusivos de pagantes (VIP+/VIP Grupo)
+ * - `maxGroqModels` limita quantos modelos Groq entram na cascata (sem limite = todos)
+ * - `preferDeepSeek` coloca o DeepSeek primeiro (quando VIP+ tem cota disponível)
  */
 export function resolveProviderCascade({
   preferDeepSeek = false,
   env = process.env,
-  maxGroqModels = 3,
+  maxGroqModels = null,
 } = {}) {
   const cascade = [];
   if (preferDeepSeek) {
     cascade.push({ provider: 'deepseek', model: resolveDeepSeekModel(env) });
   }
   const models = resolveGroqModels(env);
-  const count = Number.isFinite(Number(maxGroqModels))
-    ? Math.max(0, Math.min(models.length, Math.floor(Number(maxGroqModels))))
-    : models.length;
-  for (const model of models.slice(0, count)) {
+  const limit = maxGroqModels === null || maxGroqModels === undefined
+    || !Number.isFinite(Number(maxGroqModels))
+    ? models.length
+    : Math.max(0, Math.min(models.length, Math.floor(Number(maxGroqModels))));
+  for (const model of models.slice(0, limit)) {
     cascade.push({ provider: 'groq', model });
   }
   return cascade;
@@ -148,7 +230,12 @@ export async function requestChatCompletion({
       }),
     });
     if (!response.ok) {
-      return { content: null, failure: `HTTP ${response.status}` };
+      return {
+        content: null,
+        failure: `HTTP ${response.status}`,
+        status: response.status,
+        failureKind: response.status === 429 ? 'rate_limit' : 'http',
+      };
     }
 
     const data = await response.json();
@@ -169,13 +256,15 @@ export async function requestChatCompletion({
     };
     return typeof content === 'string' && content.trim()
       ? { content, failure: null, usage }
-      : { content: null, failure: 'resposta vazia', usage };
+      : { content: null, failure: 'resposta vazia', failureKind: 'empty', usage };
   } catch (error) {
     const timedOut = error instanceof Error &&
       ['TimeoutError', 'AbortError'].includes(error.name);
     return {
       content: null,
       failure: timedOut ? 'timeout' : 'erro de rede ou leitura da resposta',
+      failureKind: timedOut ? 'timeout' : 'network',
+      timedOut,
     };
   }
 }

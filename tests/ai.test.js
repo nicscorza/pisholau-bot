@@ -1,7 +1,8 @@
-import test from 'node:test';
+import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { generateReply } from '../src/services/ai.js';
+import { resetModelCooldowns } from '../src/services/aiProviders.js';
 
 const originalFetch = globalThis.fetch;
 const envKeys = [
@@ -10,10 +11,12 @@ const envKeys = [
   'GROQ_MODEL',
   'GROQ_FALLBACK_MODEL',
   'GROQ_FALLBACK_MODEL_2',
+  'GROQ_FALLBACK_MODEL_3',
   'DEEPSEEK_API_KEY',
   'DEEPSEEK_MODEL',
   'AI_HISTORY_LIMIT',
   'AI_MAX_TOKENS',
+  'AI_MODEL_COOLDOWN_MS',
 ];
 const originalEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const expressionInstruction = 'se couber naturalmente nesta resposta, use a expressão "';
@@ -31,6 +34,9 @@ const setGroqEnv = () => {
   for (const key of envKeys) delete process.env[key];
   process.env.GROQ_API_KEY = 'test-groq-key';
 };
+
+beforeEach(() => resetModelCooldowns());
+afterEach(() => resetModelCooldowns());
 
 test.after(() => {
   globalThis.fetch = originalFetch;
@@ -59,7 +65,7 @@ test('generateReply retorna a resposta do Groq com payload esperado', async () =
   assert.equal(body.temperature, 0.85);
   assert.equal(body.presence_penalty, 0.35);
   assert.equal(body.frequency_penalty, 0.35);
-  assert.equal(body.max_tokens, 180);
+  assert.equal(body.max_tokens, 600);
   assertIdentityPrompt(body.messages[0].content);
   assert.match(body.messages[0].content, /escreva tudo em minúsculo/);
   assert.match(body.messages[0].content, /nunca use emojis/);
@@ -300,6 +306,7 @@ test('generateReply percorre os 3 modelos da Groq em cascata em qualquer falha',
 
   for (const [failure, failGroq] of failures) {
     await t.test(failure, async () => {
+      resetModelCooldowns();
       const requests = [];
       let groqCalls = 0;
       globalThis.fetch = async (url, options) => {
@@ -330,7 +337,7 @@ test('generateReply percorre os 3 modelos da Groq em cascata em qualquer falha',
         assert.equal(groqBody.temperature, 0.85);
         assert.equal(groqBody.presence_penalty, 0.35);
         assert.equal(groqBody.frequency_penalty, 0.35);
-        assert.equal(groqBody.max_tokens, 180);
+        assert.equal(groqBody.max_tokens, 600);
         assertIdentityPrompt(groqBody.messages[0].content);
         assert.equal(groqBody.messages[1].content, 'Mensagem atual: Oi!');
       }

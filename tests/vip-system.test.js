@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -8,10 +8,17 @@ import { createDatabase } from '../src/db/database.js';
 import { createRouter } from '../src/core/router.js';
 import { GameManager } from '../src/core/gameManager.js';
 import { generateReply } from '../src/services/ai.js';
-import { resolveProviderCascade, DEFAULT_GROQ_MODELS } from '../src/services/aiProviders.js';
+import {
+  DEFAULT_FREE_GROQ_MODELS,
+  DEFAULT_GROQ_MODELS,
+  DEFAULT_PAID_GROQ_MODELS,
+  resetModelCooldowns,
+  resolveProviderCascade,
+} from '../src/services/aiProviders.js';
 import {
   freeLimitMultiplier,
   getFreeLimits,
+  getHourKey,
   getLocalDateKey,
   getVipFriendLimits,
   getVipSettings,
@@ -33,6 +40,8 @@ const AI_ENV_KEYS = [
   'GROQ_MODEL',
   'GROQ_FALLBACK_MODEL',
   'GROQ_FALLBACK_MODEL_2',
+  'GROQ_FALLBACK_MODEL_3',
+  'AI_MODEL_COOLDOWN_MS',
   'DEEPSEEK_API_KEY',
   'DEEPSEEK_MODEL',
   'DEEPSEEK_INPUT_COST_PER_1M_BRL',
@@ -64,6 +73,9 @@ const restoreEnv = (snapshot) => {
     else process.env[key] = value;
   }
 };
+beforeEach(() => resetModelCooldowns());
+afterEach(() => resetModelCooldowns());
+
 const resetEnv = () => {
   for (const key of AI_ENV_KEYS) delete process.env[key];
   process.env.OWNER_JID = OWNER;
@@ -163,7 +175,7 @@ test('migra vip_users legado para tier vip sem DeepSeek e cria tabelas novas', a
   }
 });
 
-test('modelo Groq 3 é exclusivo de fallback VIP e modo economia reduz limites gratuitos', async () => {
+test('3 modelos Groq gratuitos valem para grátis/VIP e os 2 pagos ficam para VIP+; modo economia reduz limites', async () => {
   const originalFetch = globalThis.fetch;
   const env = snapshotEnv();
   resetEnv();
@@ -172,37 +184,42 @@ test('modelo Groq 3 é exclusivo de fallback VIP e modo economia reduz limites g
   process.env.FREE_GROUP_AI_PER_HOUR = '4';
   process.env.FREE_GROUP_AI_PER_DAY = '8';
   process.env.VIP_PLUS_COOLDOWN_SEC = '0';
+  const paidModel = DEFAULT_PAID_GROQ_MODELS[0];
   const seenModels = [];
   globalThis.fetch = async (_url, options) => {
     const model = JSON.parse(options.body).model;
     seenModels.push(model);
-    return model === DEFAULT_GROQ_MODELS[2] ? groqReply('terceiro modelo') : { ok: false, status: 429 };
+    return model === paidModel ? groqReply('modelo pago vip') : { ok: false, status: 429 };
   };
   const h = await createHarness();
   try {
     assert.deepEqual(
-      resolveProviderCascade({ env: { GROQ_API_KEY: 'g' }, maxGroqModels: 2 }),
-      DEFAULT_GROQ_MODELS.slice(0, 2).map((model) => ({ provider: 'groq', model })),
+      resolveProviderCascade({ env: { GROQ_API_KEY: 'g' }, maxGroqModels: 3 }),
+      DEFAULT_FREE_GROQ_MODELS.map((model) => ({ provider: 'groq', model })),
     );
 
-    // Grátis: só os modelos 1 e 2, nunca o modelo 3.
+    // Grátis: só os 3 modelos gratuitos, nunca o modelo pago nem DeepSeek.
+    resetModelCooldowns();
     await h.handle('Pisholau, responde', {
       senderJid: ALICE,
       isBotMentioned: true,
     });
+    await waitFor(() => seenModels.length >= DEFAULT_FREE_GROQ_MODELS.length);
     await new Promise(setImmediate);
-    assert.deepEqual(seenModels, DEFAULT_GROQ_MODELS.slice(0, 2));
-    assert.equal(h.sent.some(({ text }) => /terceiro modelo/.test(text)), false);
+    assert.deepEqual(seenModels, [...DEFAULT_FREE_GROQ_MODELS]);
+    assert.equal(h.sent.some(({ text }) => /modelo pago vip/.test(text)), false);
 
-    // VIP comum também fica restrito aos modelos 1 e 2.
+    // VIP comum também fica restrito aos 3 modelos gratuitos.
     seenModels.length = 0;
+    resetModelCooldowns();
     h.db.addVip(BOB, { tier: 'vip' });
     await h.handle('Pisholau, responde', {
       senderJid: BOB,
       isBotMentioned: true,
     });
+    await waitFor(() => seenModels.length >= DEFAULT_FREE_GROQ_MODELS.length);
     await new Promise(setImmediate);
-    assert.deepEqual(seenModels, DEFAULT_GROQ_MODELS.slice(0, 2));
+    assert.deepEqual(seenModels, [...DEFAULT_FREE_GROQ_MODELS]);
 
     // Sem queda VIP hoje, limites gratuitos são os normais (4/h e 8/dia).
     const dateKey = getLocalDateKey();
@@ -212,16 +229,17 @@ test('modelo Groq 3 é exclusivo de fallback VIP e modo economia reduz limites g
       { hourLimit: 4, dayLimit: 8 },
     );
 
-    // VIP+ pode usar o terceiro modelo no fallback.
+    // VIP+ pode usar DeepSeek e o fallback com os 4 modelos Groq (3 grátis + 1 pago).
     seenModels.length = 0;
+    resetModelCooldowns();
     h.db.addVip(CAROL, { tier: 'vip+', days: 5, dailyBudgetBrl: 0.05 });
     await h.handle('Pisholau, responde', {
       senderJid: CAROL,
       isBotMentioned: true,
     });
-    await waitFor(() => h.sent.some(({ text }) => text.includes('terceiro modelo')));
+    await waitFor(() => h.sent.some(({ text }) => text.includes('modelo pago vip')));
     assert.equal(seenModels[0], 'deepseek-chat');
-    assert.ok(seenModels.includes(DEFAULT_GROQ_MODELS[2]));
+    assert.ok(seenModels.includes(paidModel));
     assert.deepEqual(seenModels.slice(1), [...DEFAULT_GROQ_MODELS]);
 
     // Registro de fallback Groq de VIP+ hoje ativa o modo economia e reduz pela metade.
@@ -246,14 +264,14 @@ test('modelo Groq 3 é exclusivo de fallback VIP e modo economia reduz limites g
   }
 });
 
-test('modo economia bloqueia IA gratuita do grupo no limite reduzido e avisa uma vez a cada 30s', async () => {
+test('modo economia bloqueia IA gratuita do grupo no limite reduzido e respeita o cooldown de aviso', async () => {
   const originalFetch = globalThis.fetch;
   const env = snapshotEnv();
   resetEnv();
   process.env.GROQ_API_KEY = 'groq-key';
   process.env.FREE_GROUP_AI_PER_HOUR = '4';
   process.env.FREE_GROUP_AI_PER_DAY = '8';
-  process.env.FREE_LIMIT_WARNING_INTERVAL_MS = '30000';
+  process.env.FREE_LIMIT_WARNING_INTERVAL_MS = '0';
   globalThis.fetch = async () => groqReply('ok');
   const h = await createHarness();
   let calls = 0;
@@ -293,7 +311,7 @@ test('modo economia bloqueia IA gratuita do grupo no limite reduzido e avisa uma
       isBotMentioned: true,
     });
     await new Promise(setImmediate);
-    assert.equal(h.sent.length, afterWarning, 'não repete o aviso dentro de 30s');
+    assert.equal(h.sent.length, afterWarning, 'não repete o aviso dentro de 15 min');
   } finally {
     await h.cleanup();
     globalThis.fetch = originalFetch;
@@ -346,10 +364,14 @@ test('VIP amigo respeita teto configurável por hora e por dia', async () => {
     await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
     await waitFor(() => h.sent.some(({ text }) => text.includes('ok 3')));
     assert.equal(calls, 3);
+    const sentBeforeDailyCap = h.sent.length;
     await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
     assert.equal(calls, 3);
-    assert.match(h.sent.at(-1).text, /limite de IA do VIP amigo/i);
-    assert.match(h.sent.at(-1).text, /10\/hora e 3\/dia/);
+    assert.equal(
+      h.sent.length,
+      sentBeforeDailyCap,
+      'não reenvia o aviso de limite dentro do cooldown de 15 min',
+    );
   } finally {
     await h.cleanup();
     globalThis.fetch = originalFetch;
@@ -645,6 +667,171 @@ test('listas numeradas, cadastro por JID, remoção por índice e cooldown remot
     assert.equal(h.db.getVipGroup(GROUP_2), null);
   } finally {
     await h.cleanup();
+    restoreEnv(env);
+  }
+});
+
+test('aviso de limite gratuito fica 15 min em silêncio por grupo, reenvia depois e isola grupos', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalDateNow = Date.now;
+  const env = snapshotEnv();
+  resetEnv();
+  process.env.GROQ_API_KEY = 'groq-key';
+  process.env.FREE_GROUP_AI_PER_HOUR = '1';
+  process.env.FREE_GROUP_AI_PER_DAY = '5';
+  process.env.FREE_LIMIT_WARNING_INTERVAL_MS = '0';
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return groqReply(`ok ${calls}`);
+  };
+  const h = await createHarness();
+  const baseTime = new Date(2026, 0, 10, 12, 0, 0).getTime();
+  let now = baseTime;
+  Date.now = () => now;
+  const realWaitFor = async (condition, timeoutMs = 1_500) => {
+    const started = performance.now();
+    while (!condition()) {
+      if (performance.now() - started > timeoutMs) assert.fail('condição não foi satisfeita a tempo');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  try {
+    await h.handle('Pisholau, responde', { senderJid: ALICE, isBotMentioned: true });
+    await realWaitFor(() => h.sent.some(({ text }) => text.includes('ok 1')));
+
+    // Exaure a cota de 1/h do grupo e recebe o primeiro aviso.
+    await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
+    const groupWarnings = () => h.sent.filter(({ jid, text }) =>
+      jid === GROUP && /limite gratuito de IA deste grupo/i.test(text));
+    assert.equal(groupWarnings().length, 1);
+
+    // Dentro de 15 min não reenvia texto; reage com 🤐.
+    const sentBeforeSuppressed = h.sent.length;
+    const reactionsBeforeSuppressed = h.reactions.length;
+    now = baseTime + 14 * 60_000;
+    await h.handle('Pisholau, responde', { senderJid: CAROL, isBotMentioned: true });
+    assert.equal(h.sent.length, sentBeforeSuppressed);
+    assert.equal(h.reactions.length, reactionsBeforeSuppressed + 1);
+    assert.equal(h.reactions.at(-1).emoji, '🤐');
+
+    // Outro grupo tem cooldown de aviso independente.
+    await h.handle('Pisholau, responde', {
+      groupJid: GROUP_2,
+      senderJid: ALICE,
+      isBotMentioned: true,
+    });
+    await realWaitFor(() => h.sent.some(({ jid, text }) => jid === GROUP_2 && text.includes('ok 2')));
+    await h.handle('Pisholau, responde', {
+      groupJid: GROUP_2,
+      senderJid: BOB,
+      isBotMentioned: true,
+    });
+    assert.equal(
+      h.sent.filter(({ jid, text }) => jid === GROUP_2 && /limite gratuito de IA deste grupo/i.test(text)).length,
+      1,
+    );
+
+    // Após 15 min o aviso é reenviado e o timer reinicia.
+    now = baseTime + 15 * 60_000 + 1;
+    await h.handle('Pisholau, responde', { senderJid: DAVE, isBotMentioned: true });
+    assert.equal(groupWarnings().length, 2);
+
+    const sentAfterResend = h.sent.length;
+    now += 14 * 60_000;
+    await h.handle('Pisholau, responde', { senderJid: CAROL, isBotMentioned: true });
+    assert.equal(h.sent.length, sentAfterResend, 'timer reiniciou após o reenvio');
+    assert.equal(calls, 2, 'bloqueios por cota não chamam a IA');
+  } finally {
+    Date.now = originalDateNow;
+    await h.cleanup();
+    globalThis.fetch = originalFetch;
+    restoreEnv(env);
+  }
+});
+
+test('falhas da IA (429, timeout, 🤐, 503) não consomem a cota gratuita por hora/dia', async () => {
+  const originalFetch = globalThis.fetch;
+  const env = snapshotEnv();
+  resetEnv();
+  process.env.GROQ_API_KEY = 'groq-key';
+  process.env.FREE_GROUP_AI_PER_HOUR = '2';
+  process.env.FREE_GROUP_AI_PER_DAY = '2';
+  process.env.FREE_LIMIT_WARNING_INTERVAL_MS = '0';
+  let mode = '429';
+  let calls = 0;
+  const successCalls = () => calls;
+  globalThis.fetch = async () => {
+    calls++;
+    if (mode === '429') return { ok: false, status: 429 };
+    if (mode === '503') return { ok: false, status: 503 };
+    if (mode === 'timeout') {
+      throw new DOMException('The operation was aborted', 'TimeoutError');
+    }
+    if (mode === 'emoji') return groqReply('🤐');
+    return groqReply(`ok ${calls}`);
+  };
+  const h = await createHarness();
+  const usage = () => h.db.getFreeAiUsage({
+    date: getLocalDateKey(),
+    hourKey: getHourKey(),
+    scopeType: 'group',
+    scopeId: GROUP,
+  });
+  try {
+    const expectFailure = async (nextMode, sender, expectedCallsDelta = 0) => {
+      mode = nextMode;
+      resetModelCooldowns();
+      const reactionsBefore = h.reactions.length;
+      const callsBefore = calls;
+      await h.handle('Pisholau, responde', { senderJid: sender, isBotMentioned: true });
+      if (expectedCallsDelta > 0) {
+        await waitFor(() => h.reactions.length > reactionsBefore);
+        assert.equal(calls - callsBefore, expectedCallsDelta);
+      } else {
+        await waitFor(() => h.reactions.length > reactionsBefore);
+      }
+      assert.deepEqual(usage(), { hour: 0, day: 0 });
+    };
+
+    await expectFailure('429', ALICE, 3);
+    await expectFailure('timeout', BOB, 3);
+    await expectFailure('emoji', CAROL, 3);
+
+    // Duas respostas válidas consomem exatamente 2/h e 2/dia.
+    mode = 'success';
+    const callsBeforeSuccess = calls;
+    await h.handle('Pisholau, responde', { senderJid: ALICE, isBotMentioned: true });
+    await waitFor(() => h.sent.some(({ text }) => text.includes(`ok ${callsBeforeSuccess + 1}`)));
+    assert.deepEqual(usage(), { hour: 1, day: 1 });
+
+    // Falha posterior não consome nem bloqueia.
+    mode = '503';
+    const reactionsBefore = h.reactions.length;
+    const callsBefore503 = calls;
+    await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
+    await waitFor(() => h.reactions.length > reactionsBefore);
+    assert.equal(calls - callsBefore503, 3);
+    assert.deepEqual(usage(), { hour: 1, day: 1 });
+
+    mode = 'success';
+    const callsBeforeSecondSuccess = calls;
+    await h.handle('Pisholau, responde', { senderJid: CAROL, isBotMentioned: true });
+    await waitFor(() => h.sent.some(({ text }) => text.includes(`ok ${callsBeforeSecondSuccess + 1}`)));
+    assert.deepEqual(usage(), { hour: 2, day: 2 });
+
+    // Cota atingida: bloqueia e avisa, sem chamar a IA.
+    const sentBeforeBlocked = h.sent.length;
+    const callsBeforeBlocked = calls;
+    await h.handle('Pisholau, responde', { senderJid: DAVE, isBotMentioned: true });
+    assert.equal(calls, callsBeforeBlocked);
+    assert.equal(h.sent.length, sentBeforeBlocked + 1);
+    assert.match(h.sent.at(-1).text, /limite gratuito de IA deste grupo/i);
+    assert.deepEqual(usage(), { hour: 2, day: 2 });
+    assert.equal(successCalls(), calls);
+  } finally {
+    await h.cleanup();
+    globalThis.fetch = originalFetch;
     restoreEnv(env);
   }
 });

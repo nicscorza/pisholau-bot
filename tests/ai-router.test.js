@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -6,6 +6,7 @@ import path from 'node:path';
 import { AI_RECOVERY_PHRASES, createRouter } from '../src/core/router.js';
 import { GameManager } from '../src/core/gameManager.js';
 import { createDatabase } from '../src/db/database.js';
+import { resetModelCooldowns } from '../src/services/aiProviders.js';
 
 const GROUP = 'ai-router-test@g.us';
 const SENDER = '5511999999999@s.whatsapp.net';
@@ -17,10 +18,12 @@ const AI_ENV_KEYS = [
   'GROQ_MODEL',
   'GROQ_FALLBACK_MODEL',
   'GROQ_FALLBACK_MODEL_2',
+  'GROQ_FALLBACK_MODEL_3',
   'DEEPSEEK_API_KEY',
   'DEEPSEEK_MODEL',
   'AI_HISTORY_LIMIT',
   'AI_MAX_TOKENS',
+  'AI_MODEL_COOLDOWN_MS',
 ];
 const snapshotAiEnv = () => Object.fromEntries(
   AI_ENV_KEYS.map((key) => [key, process.env[key]]),
@@ -41,6 +44,9 @@ const groqReply = (content) => ({
     return { choices: [{ message: { content } }] };
   },
 });
+
+beforeEach(() => resetModelCooldowns());
+afterEach(() => resetModelCooldowns());
 
 test('router envia menção/reply com contexto citado sem bloquear e ignora comandos e jogos ativos', async () => {
   const originalFetch = globalThis.fetch;
