@@ -26,7 +26,7 @@
   },
   {
     "gatilhos": ["ou nada a ve", "ou nada a ver"],
-    "respostas": ["NADA a ver", "tudo a ver", "nem pense nisso", "pode ser que sim, pode ser que nao",
+    "respostas": ["NADA a ver", "tudo a ver", "nem pense nisso", "pode ser que sim, pode ser que nao", "quem sabe",
       {
         "tipo": "audio",
         "arquivo": "assets/respostas/nadaaver.ogg"
