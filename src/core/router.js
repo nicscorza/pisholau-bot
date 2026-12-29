@@ -1602,7 +1602,8 @@ export function createRouter({
     return /\b(?:comandos?|jogos?|jogar|regras?|prefixo|funciona(?:r)?)\b/.test(normalized);
   }
   function botKnowledgeFor(ctx) {
-    if (!needsBotKnowledge(ctx.text, ctx.prefix)) return '';
+    const combined = [ctx.text, ctx.quotedText].filter(Boolean).join('\n');
+    if (!needsBotKnowledge(combined, ctx.prefix)) return '';
     return botKnowledge(ctx.prefix, isOwner(ctx));
   }
   /** Comando exato quando a pessoa diz que quer jogar algo. */
@@ -1696,6 +1697,7 @@ export function createRouter({
           : '');
       const reply = await generateReply({
         text,
+        quotedText: ctx.quotedText ?? '',
         userId: ctx.senderJid,
         chatId: ctx.groupJid,
         sender: displayNameFor(ctx, ctx.senderJid),
@@ -1836,6 +1838,7 @@ export function createRouter({
       const ownerName = await resolveOwnerName(ctx);
       const reply = await generateReply({
         text: ctx.text,
+        quotedText: ctx.quotedText ?? '',
         userId: ctx.senderJid,
         chatId: ctx.groupJid,
         sender: displayNameFor(ctx, ctx.senderJid),
@@ -5369,6 +5372,7 @@ export function createRouter({
       });
       reply = await generateReply({
         text: ctx.text,
+        quotedText: ctx.quotedText ?? '',
         userId: ctx.senderJid,
         chatId: ctx.groupJid,
         sender: intruderName,

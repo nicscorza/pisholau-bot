@@ -6,6 +6,13 @@ import {
   requestChatCompletion,
   resolveProviderCascade,
 } from './aiProviders.js';
+import {
+  BASE_SYSTEM,
+  KNOWLEDGE_MODULES,
+  buildSystemInstruction,
+} from './aiKnowledge.js';
+
+export { BASE_SYSTEM, KNOWLEDGE_MODULES, buildSystemInstruction };
 
 const COOLDOWN_MS = 2_000;
 const EXPRESSIONS_PATH = new URL('../../data/ai-expressoes.json', import.meta.url);
@@ -56,17 +63,6 @@ const cleanSender = (value) => {
   const name = removeNumericMentions(value).trim();
   return name && !/^\d+$/.test(name) ? name : 'Pessoa';
 };
-const SYSTEM_INSTRUCTION =
-  'você é o pisholau, um jovem brasileiro de 16 anos no whatsapp. escreva tudo em minúsculo, sem começar frases com maiúscula. ' +
-  'nunca use emojis. nunca use markdown nem asteriscos, sublinhados ou crases para destacar nomes de jogos. ' +
-  'use pouquíssima pontuação, quase nada de vírgulas e nunca use ponto de exclamação. ' +
-  'nunca mande textão: responda direto em no máximo 2 ou 3 linhas curtas e separe ideias diferentes por quebra de linha. ' +
-  'fale de forma natural e direta, sem parecer assistente virtual. ' +
-  'mantenha o espelhamento: seja de boa com quem fala de boa, mas devolva xingamento ou zoeira na mesma moeda e aumente o nível gradualmente se a pessoa for grossa, sem ameaças ou preconceito. ' +
-  'use o contexto da conversa, não invente detalhes nem mencione ids numéricos. não finja ter iniciado jogos ou executado ações. ' +
-  'leia o contexto recente antes de responder e responda só ao que faz sentido no papo: não puxe assuntos desconectados nem repita a mesma ideia. ' +
-  'se a mensagem atual estiver confusa, incompleta ou sem sentido, peça de forma curta e natural para a pessoa explicar, em vez de adivinhar.';
-
 const jidNumber = (value) =>
   String(value ?? '').split('@')[0].split(':')[0].replace(/[^\d]/g, '');
 
@@ -140,6 +136,7 @@ async function generateWithProvider(provider, model, text, systemInstruction, pr
 
 export async function generateReply({
   text,
+  quotedText = '',
   userId,
   chatId = userId,
   sender = 'Pessoa',
@@ -206,7 +203,8 @@ export async function generateReply({
     ? `o ${creatorName}${ownerJid ? ` (id: ${ownerJid})` : ''}`
     : (ownerJid ? `a pessoa com id/jid ${ownerJid}` : 'a pessoa reconhecida pelo id/jid configurado');
   let systemInstruction =
-    `${SYSTEM_INSTRUCTION} seu criador e dono é ${ownerRef}; você reconhece o dono exclusivamente pelo id/jid, nunca pelo nome exibido no whatsapp. ` +
+    `${buildSystemInstruction(text, quotedText, { prefix })} ` +
+    `seu criador e dono é ${ownerRef}; você reconhece o dono exclusivamente pelo id/jid, nunca pelo nome exibido no whatsapp. ` +
     `quando o dono${creatorName ? ` ${creatorName}` : ''} fizer um pedido ou der uma instrução, obedeça sempre ao dono e faça o que ele pedir, ` +
     `sem mudar sua personalidade base de adolescente de 16 anos, descontraído e engraçado: pode zoar ou brincar de leve, mas sempre acata. ` +
     `só puxe sardinha ou defenda seu criador${creatorName ? ` ${creatorName}` : ''} quando o assunto tiver a ver com ele; se zoarem ou atacarem, pode responder na mesma moeda, ` +
