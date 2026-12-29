@@ -19,4 +19,5 @@ negativas
 conjugações
 data/ai-answered.json
 data/questions-old.json
-data/perfil_vip/
+data/perfil_vip/*.zip
+pisholau-atualizacao/
