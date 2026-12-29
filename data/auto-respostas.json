@@ -1,22 +1,41 @@
 [
   {
     "gatilhos": ["grupo mole", "mole"],
-    "respostas": ["sabe outra coisa que ta mole? kk"],
+    "respostas": ["sabe outra coisa que ta mole? kk",
+      {
+        "tipo": "audio",
+        "arquivo": "assets/respostas/mole.ogg"
+      }
+    ],
     "cooldownMinutos": 10
   },
   {
     "gatilhos": ["toma no cu", "tomar no cu", "tomar no seu cu", "toma no seu cu", "tomar no teu cu", "tomar no teu cu"],
-    "respostas": ["Não manda tomar no cu\nCê sabe que eu tô gostando\nVou empinar com o bumbum\nPreparada, vem me empurrando\nMe coloca com calma pra não entrar machucando"],
+    "respostas": ["Não manda tomar no cu\nCê sabe que eu tô gostando\nVou empinar com o bumbum\nPreparada, vem me empurrando\nMe coloca com calma pra não entrar machucando", 
+      {
+        "tipo": "audio",
+        "arquivo": "assets/respostas/naomandatomar.mpeg"
+      }
+    ],
     "cooldownMinutos": 10
   },
   {
     "gatilhos": ["situação hipotética", "situacao hipotetica", "situação hipotetica", "situacao hipotética"],
-    "respostas": ["NAOOOOOOOOOOOO, mais uma situação hipotética"],
+    "respostas": ["NAOOOOOOOOOOOO, mais uma situação hipotética", "ebaaaaaaa, mais uma situação hipotética"],
     "cooldownMinutos": 10
   },
   {
     "gatilhos": ["ou nada a ve", "ou nada a ver"],
-    "respostas": ["NADA a ver"],
+    "respostas": ["NADA a ver", "tudo a ver", "nem pense nisso", "pode ser que sim, pode ser que nao",
+      {
+        "tipo": "audio",
+        "arquivo": "assets/respostas/nadaaver.ogg"
+      },
+      {
+        "tipo": "audio",
+        "arquivo": "assets/respostas/tudoaver.ogg"
+      }
+  ],
     "cooldownMinutos": 10
   }
 ]

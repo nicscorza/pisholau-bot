@@ -17,7 +17,6 @@ lexico
 icf
 negativas
 conjugações
-
-cd ~/zapgames
-git statusdata/questions-old.json
+data/ai-answered.json
+data/questions-old.json
 data/perfil_vip/
