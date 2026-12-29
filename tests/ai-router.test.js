@@ -19,6 +19,8 @@ const AI_ENV_KEYS = [
   'GROQ_FALLBACK_MODEL_2',
   'DEEPSEEK_API_KEY',
   'DEEPSEEK_MODEL',
+  'AI_HISTORY_LIMIT',
+  'AI_MAX_TOKENS',
 ];
 const snapshotAiEnv = () => Object.fromEntries(
   AI_ENV_KEYS.map((key) => [key, process.env[key]]),
@@ -104,7 +106,7 @@ test('router envia menção/reply com contexto citado sem bloquear e ignora coma
   }
 });
 
-test('router envia as últimas dez mensagens do grupo em ordem antes da menção', async () => {
+test('router envia as últimas cinco mensagens do grupo em ordem antes da menção', async () => {
   const originalFetch = globalThis.fetch;
   const originalEnv = snapshotAiEnv();
   configureGroqEnv();
@@ -155,14 +157,14 @@ test('router envia as últimas dez mensagens do grupo em ordem antes da menção
       .split('[Contexto recente da conversa]\n')[1]
       .split('\n[Fim do contexto]')[0]
       .split('\n');
-    assert.equal(history.length, 10);
+    assert.equal(history.length, 5);
     assert.deepEqual(
       history.map((line) => line.split(': ')[1]),
-      Array.from({ length: 10 }, (_, index) => `mensagem ${index + 3}`),
+      Array.from({ length: 5 }, (_, index) => `mensagem ${index + 8}`),
     );
     assert.equal(prompt.endsWith('Mensagem atual de Ana: Pisholau, lembra do que falamos?'), true);
-    assert.equal(prompt.includes('mensagem 1\n'), false);
-    assert.equal(prompt.includes('mensagem 2\n'), false);
+    assert.equal(prompt.includes('mensagem 7\n'), false);
+    assert.equal(prompt.includes('mensagem 8\n'), true);
   } finally {
     gameManager.endAll();
     db.close();

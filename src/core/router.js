@@ -63,6 +63,7 @@ import {
   freeLimitMultiplier,
   getFreeLimits,
   getHourKey,
+  getVipFriendLimits,
   getLocalDateKey,
   getVipSettings,
   isGroupSlotMember,
@@ -759,18 +760,19 @@ export function createRouter({
     return { limited: false, remainingMs: 0 };
   }
 
-  async function warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, settings, now }) {
+  async function warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, settings, now, vipFriend = false }) {
     const key = `${scopeType}:${scopeId}`;
     const lastWarning = freeLimitWarningAt.get(key);
     const interval = Math.max(0, Number(settings.freeLimitWarningIntervalMs) || 0);
     if (lastWarning !== undefined && now - lastWarning < interval) return;
     freeLimitWarningAt.set(key, now);
     const where = ctx.isGroup ? 'deste grupo' : 'seu atendimento privado';
-    await say(
-      ctx,
-      `⏳ O limite gratuito de IA ${where} foi atingido (${hourLimit}/hora e ${dayLimit}/dia). ` +
-        `Use *${ctx.prefix}vip* para liberar mais respostas.`,
-    );
+    const message = vipFriend
+      ? `⏳ O limite de IA do VIP amigo foi atingido (${hourLimit}/hora e ${dayLimit}/dia). ` +
+        'Aguarde um pouco para continuar.'
+      : `⏳ O limite gratuito de IA ${where} foi atingido (${hourLimit}/hora e ${dayLimit}/dia). ` +
+        `Use *${ctx.prefix}vip* para liberar mais respostas.`;
+    await say(ctx, message);
   }
 
   /**
@@ -795,12 +797,15 @@ export function createRouter({
         return null;
       }
     }
-    if (access.tierAccess === 'free') {
+    const vipFriend = access.tierAccess === 'vip' && !isOwner(ctx) && !access.ownerOverride;
+    if (access.tierAccess === 'free' || vipFriend) {
       const settings = access.settings;
       const economy = freeLimitMultiplier(db, access.dateKey, now) < 1;
-      const { hourLimit, dayLimit } = getFreeLimits(Boolean(ctx.isGroup), settings, economy);
-      const scopeType = ctx.isGroup ? 'group' : 'user';
-      const scopeId = ctx.isGroup
+      const { hourLimit, dayLimit } = vipFriend
+        ? getVipFriendLimits(settings, economy)
+        : getFreeLimits(Boolean(ctx.isGroup), settings, economy);
+      const scopeType = !vipFriend && ctx.isGroup ? 'group' : 'user';
+      const scopeId = scopeType === 'group'
         ? ctx.groupJid
         : (resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid);
       const usage = typeof db.consumeFreeAiUsage === 'function'
@@ -814,7 +819,7 @@ export function createRouter({
           })
         : { allowed: true };
       if (!usage.allowed) {
-        await warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, settings, now });
+        await warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, settings, now, vipFriend });
         return null;
       }
     }
@@ -1565,31 +1570,40 @@ export function createRouter({
     return line;
   }
 
-  /** Gerado a partir do próprio !ajuda, para nunca divergir dos comandos reais. */
+  /** Catálogo compacto gerado do próprio !ajuda, sem descrições longas, para nunca divergir dos comandos reais. */
   function botKnowledge(activePrefix, forOwner = false) {
     const starts = games
       .map((game) => `${game.name}: ${game.startCommands.map((c) => activePrefix + c).join(' ou ')}`)
       .join('\n');
-    // Marcador no lugar do prefixo: "*" ou "_" sumiriam junto com o markdown.
-    const help = helpText('\u0002', Boolean(forOwner))
-      .replace(/[*_`]/g, '')
-      .replace(/\p{Extended_Pictographic}\uFE0F?/gu, '')
-      .replace(/^[ \t]+|[ \t]+$/gm, '')
-      .replace(/\n{2,}/g, '\n')
-      .replace(/<([^<>\n]+)>/g, '[$1]')
-      .replaceAll('\u0002', activePrefix);
-    const escapedPrefix = String(activePrefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const commandSet = new Set(
-      [...help.matchAll(new RegExp(`${escapedPrefix}([a-z0-9+]+)`, 'gi'))]
-        .map((match) => `${activePrefix}${match[1]}`),
-    );
+    const commandSet = new Set();
+    for (const section of helpSectionsFor(activePrefix, Boolean(forOwner))) {
+      if (section.categoryCommand) commandSet.add(section.categoryCommand);
+      for (const group of section.groups ?? []) {
+        for (const [command] of group.items ?? []) {
+          if (command) commandSet.add(command);
+        }
+      }
+    }
     for (const game of games) {
       for (const command of game.startCommands ?? []) commandSet.add(`${activePrefix}${command}`);
       for (const command of game.commands ?? []) commandSet.add(`${activePrefix}${command}`);
     }
     const catalog = [...commandSet].filter((command) => command.length > activePrefix.length).join(', ');
     return `comandos reais que existem (e somente estes; nunca combine nem invente outros):\n${catalog}\n\n` +
-      `para começar cada jogo:\n${starts}\n${help}`;
+      `para começar cada jogo:\n${starts}`;
+  }
+  /** Só injeta a lista de comandos quando a mensagem realmente fala de comandos/jogos/funcionamento. */
+  function needsBotKnowledge(text, activePrefix) {
+    const raw = String(text ?? '').trim();
+    if (!raw) return false;
+    if (asksHowBotWorks(raw)) return true;
+    if (activePrefix && raw.includes(activePrefix)) return true;
+    const normalized = normalizeForAffinity(raw);
+    return /\b(?:comandos?|jogos?|jogar|regras?|prefixo|funciona(?:r)?)\b/.test(normalized);
+  }
+  function botKnowledgeFor(ctx) {
+    if (!needsBotKnowledge(ctx.text, ctx.prefix)) return '';
+    return botKnowledge(ctx.prefix, isOwner(ctx));
   }
   /** Comando exato quando a pessoa diz que quer jogar algo. */
   function playCommandFor(text, activePrefix) {
@@ -1686,7 +1700,7 @@ export function createRouter({
         chatId: ctx.groupJid,
         sender: displayNameFor(ctx, ctx.senderJid),
         prefix: ctx.prefix,
-        botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
+        botKnowledge: botKnowledgeFor(ctx),
         onCooldown: () => { cooledDown = true; },
         history,
         skipCooldown: true,
@@ -1826,7 +1840,7 @@ export function createRouter({
         chatId: ctx.groupJid,
         sender: displayNameFor(ctx, ctx.senderJid),
         prefix: ctx.prefix,
-        botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
+        botKnowledge: botKnowledgeFor(ctx),
         onCooldown: () => { cooledDown = true; },
         history,
         skipCooldown: true,
@@ -5359,7 +5373,7 @@ export function createRouter({
         chatId: ctx.groupJid,
         sender: intruderName,
         prefix: ctx.prefix,
-        botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
+        botKnowledge: botKnowledgeFor(ctx),
         history,
         skipCooldown: true,
         isOwner: isOwner(ctx),

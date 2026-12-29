@@ -135,7 +135,7 @@ Em conversas privadas, mensagens comuns acionam a IA sem precisar de menção. N
 
 - No grupo, a IA também responde quando alguém escreve `pisholau` ou `bot` como palavra inteira (sem diferenciar maiúsculas/minúsculas), usando o contexto recente da conversa. Comandos com prefixo e partidas ativas não são interrompidos por esse gatilho.
 - O dono do bot é reconhecido exclusivamente pelo ID/JID/LID configurado em `OWNER_JID` (aceita vários IDs separados por vírgula), nunca pelo nome exibido. O nome do dono é resolvido automaticamente a partir do perfil, dos metadados do grupo, do pushName e dos apelidos aprendidos no banco (`user_aliases`). A IA só puxa sardinha, elogia ou marca o dono quando o assunto fizer sentido no contexto, sem forçar o tema nem marcar o dono sem necessidade.
-- A IA recebe a lista real de comandos (gerada a partir do próprio `!ajuda`) e nunca deve inventar comandos inexistentes; se pedirem um comando que não existe, ela responde com honestidade e indica apenas comandos reais.
+- A IA recebe uma lista compacta dos comandos reais (gerada a partir do próprio `!ajuda`) apenas quando a mensagem fala de comandos, jogos ou de como o bot funciona, e nunca deve inventar comandos inexistentes; se pedirem um comando que não existe, ela responde com honestidade e indica apenas comandos reais.
 - Apelidos/nomes aprendidos em frases como `"o ponto se chama Renata"` são salvos por JID/LID na tabela `user_aliases` e injetados no contexto da IA. A aprendizagem só acontece quando a referência aponta para uma única pessoa no grupo (menção, resposta ou nome/símbolo único), evitando confundir homônimos.
 - Nos jogos individuais (como Show do Milhão e Termo), se outra pessoa tentar responder enquanto a partida é de outro jogador, o bot não processa nem revela a resposta: a própria IA responde de forma bem-humorada mencionando o intruso e o jogador dono da partida, com cooldown de 8 segundos por intruso para evitar flood.
 - O envio automático de frases diárias está desativado. Para comunicados nos grupos, use o `!aviso` (manual ou agendado) ou as mensagens programadas.
@@ -223,6 +223,8 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | `TTS_VOICE` | Voz do Edge TTS usada em `!tts` / `!falar`. | `pt-BR-AntonioNeural` |
 | `GROQ_API_KEY` | Chave da Groq para a cascata de IA (3 modelos). | *(vazio)* |
 | `GROQ_MODELS` | Lista opcional de modelos Groq separados por vírgula; se vazia, usa `GROQ_MODEL`, `GROQ_FALLBACK_MODEL` e `GROQ_FALLBACK_MODEL_2`. | `openai/gpt-oss-120b,openai/gpt-oss-20b,llama-3.1-8b-instant` |
+| `AI_HISTORY_LIMIT` | Quantidade máxima de mensagens recentes de contexto enviadas por chamada de IA (0 desativa o contexto). | `5` |
+| `AI_MAX_TOKENS` | Limite de tokens de saída por resposta da IA (mínimo 32). | `180` |
 | `DEEPSEEK_API_KEY` | Chave do DeepSeek, provedor principal de VIP+ e VIP Grupo (quando ausente ou sem cota, cai para o fallback Groq). | *(vazio)* |
 | `DEEPSEEK_MODEL` | Modelo DeepSeek usado quando o provedor for acionado. | `deepseek-chat` |
 | `DEEPSEEK_INPUT_COST_PER_1M_BRL` | Custo estimado de entrada do DeepSeek em R$ por 1 milhão de tokens. | `1.5` |
@@ -235,13 +237,14 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | `VIP_PLUS_COOLDOWN_SEC` | Cooldown padrão do VIP+ em conversa privada, em segundos. | `3` |
 | `FREE_GROUP_AI_PER_HOUR` / `FREE_GROUP_AI_PER_DAY` | Limites gratuitos de IA em grupo por hora e por dia (reduzidos pela metade no modo economia). | `20` / `60` |
 | `FREE_PRIVATE_AI_PER_HOUR` / `FREE_PRIVATE_AI_PER_DAY` | Limites gratuitos de IA no privado por hora e por dia (reduzidos pela metade no modo economia). | `15` / `40` |
+| `VIP_FRIEND_AI_PER_HOUR` / `VIP_FRIEND_AI_PER_DAY` | Teto de segurança da IA para o VIP amigo por hora e por dia (reduzidos pela metade no modo economia). | `15` / `40` |
 | `VIP_COOLDOWN_REACTION_THRESHOLD` | Quantidade de reações `🤐` de cooldown antes do aviso amigável de alta demanda. | `5` |
 | `VIP_COOLDOWN_WARNING_INTERVAL_MS` | Intervalo mínimo entre avisos de alta demanda no mesmo escopo, em milissegundos. | `120000` |
 | `FREE_LIMIT_WARNING_INTERVAL_MS` | Intervalo mínimo entre avisos de limite gratuito no mesmo escopo, em milissegundos. | `30000` |
 
 ### Sistema VIP e IA
 
-- **VIP** (amigo/cortesia): benefícios de perfil/temas e IA apenas nos modelos Groq 1 e 2, sem DeepSeek.
+- **VIP** (amigo/cortesia): benefícios de perfil/temas e IA apenas nos modelos Groq 1 e 2, sem DeepSeek, com teto de segurança por hora/dia (`VIP_FRIEND_AI_PER_HOUR`/`VIP_FRIEND_AI_PER_DAY`, padrão `15`/`40`, reduzido pela metade no modo economia).
 - **VIP+**: cota diária individual de DeepSeek (padrão `R$ 0,05/dia`); ao atingir a cota ou em erro, usa o fallback Groq com os 3 modelos.
 - **VIP Grupo**: cota compartilhada de DeepSeek (padrão `R$ 0,25/dia`, reiniciada à meia-noite), slots com o responsável no slot 1, cooldowns por usuário/grupo e fallback Groq com os 3 modelos. Convidados do grupo têm os benefícios do grupo, mas no privado continuam com IA gratuita (Groq 1 e 2) a menos que também sejam VIP+.
 - O modelo Groq 3 é reservado ao fallback de VIP+/VIP Grupo. Enquanto algum VIP+/VIP Grupo estiver em fallback Groq no dia, o modo economia reduz pela metade os limites gratuitos de IA.

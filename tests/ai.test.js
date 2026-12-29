@@ -12,6 +12,8 @@ const envKeys = [
   'GROQ_FALLBACK_MODEL_2',
   'DEEPSEEK_API_KEY',
   'DEEPSEEK_MODEL',
+  'AI_HISTORY_LIMIT',
+  'AI_MAX_TOKENS',
 ];
 const originalEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const expressionInstruction = 'se couber naturalmente nesta resposta, use a expressão "';
@@ -57,7 +59,7 @@ test('generateReply retorna a resposta do Groq com payload esperado', async () =
   assert.equal(body.temperature, 0.85);
   assert.equal(body.presence_penalty, 0.35);
   assert.equal(body.frequency_penalty, 0.35);
-  assert.equal(body.max_tokens, 300);
+  assert.equal(body.max_tokens, 180);
   assertIdentityPrompt(body.messages[0].content);
   assert.match(body.messages[0].content, /escreva tudo em minúsculo/);
   assert.match(body.messages[0].content, /nunca use emojis/);
@@ -224,7 +226,7 @@ test('generateReply coloca o histórico do grupo antes da mensagem atual', async
   );
 });
 
-test('generateReply envia somente as dez mensagens mais recentes do histórico', async () => {
+test('generateReply envia somente as cinco mensagens mais recentes do histórico por padrão', async () => {
   setGroqEnv();
   let requestBody;
   globalThis.fetch = async (_url, options) => {
@@ -245,10 +247,37 @@ test('generateReply envia somente as dez mensagens mais recentes do histórico',
   assert.equal(
     requestBody.messages[1].content,
     `[Contexto recente da conversa]\n${Array.from(
-      { length: 10 },
-      (_, index) => `Pessoa ${index + 3}: mensagem ${index + 3}`,
+      { length: 5 },
+      (_, index) => `Pessoa ${index + 8}: mensagem ${index + 8}`,
     ).join('\n')}\n[Fim do contexto]\n\nMensagem atual de Bia: E aí?`,
   );
+});
+
+test('generateReply respeita AI_HISTORY_LIMIT e AI_MAX_TOKENS configurados no ambiente', async () => {
+  setGroqEnv();
+  process.env.AI_HISTORY_LIMIT = '2';
+  process.env.AI_MAX_TOKENS = '120';
+  let requestBody;
+  globalThis.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return groqResponse('Fechou!');
+  };
+
+  await generateReply({
+    text: 'E aí?',
+    userId: 'history-env-user',
+    sender: 'Bia',
+    history: Array.from({ length: 5 }, (_, index) => ({
+      sender: `Pessoa ${index + 1}`,
+      text: `mensagem ${index + 1}`,
+    })),
+  });
+
+  assert.equal(
+    requestBody.messages[1].content,
+    '[Contexto recente da conversa]\nPessoa 4: mensagem 4\nPessoa 5: mensagem 5\n[Fim do contexto]\n\nMensagem atual de Bia: E aí?',
+  );
+  assert.equal(requestBody.max_tokens, 120);
 });
 
 test('generateReply percorre os 3 modelos da Groq em cascata em qualquer falha', async (t) => {
@@ -301,7 +330,7 @@ test('generateReply percorre os 3 modelos da Groq em cascata em qualquer falha',
         assert.equal(groqBody.temperature, 0.85);
         assert.equal(groqBody.presence_penalty, 0.35);
         assert.equal(groqBody.frequency_penalty, 0.35);
-        assert.equal(groqBody.max_tokens, 300);
+        assert.equal(groqBody.max_tokens, 180);
         assertIdentityPrompt(groqBody.messages[0].content);
         assert.equal(groqBody.messages[1].content, 'Mensagem atual: Oi!');
       }

@@ -21,6 +21,8 @@ export function getVipSettings(env = process.env) {
     freeGroupDailyLimit: envNumber(env, 'FREE_GROUP_AI_PER_DAY', 60, { integer: true, minimum: 1 }),
     freePrivateHourlyLimit: envNumber(env, 'FREE_PRIVATE_AI_PER_HOUR', 15, { integer: true, minimum: 1 }),
     freePrivateDailyLimit: envNumber(env, 'FREE_PRIVATE_AI_PER_DAY', 40, { integer: true, minimum: 1 }),
+    vipFriendHourlyLimit: envNumber(env, 'VIP_FRIEND_AI_PER_HOUR', 15, { integer: true, minimum: 1 }),
+    vipFriendDailyLimit: envNumber(env, 'VIP_FRIEND_AI_PER_DAY', 40, { integer: true, minimum: 1 }),
     cooldownReactionThreshold: envNumber(env, 'VIP_COOLDOWN_REACTION_THRESHOLD', 5, { integer: true, minimum: 1 }),
     cooldownWarningIntervalMs: envNumber(env, 'VIP_COOLDOWN_WARNING_INTERVAL_MS', 120_000, { minimum: 0 }),
     freeLimitWarningIntervalMs: envNumber(env, 'FREE_LIMIT_WARNING_INTERVAL_MS', 30_000, { minimum: 0 }),
@@ -235,6 +237,16 @@ export function freeLimitMultiplier(db, dateKey, nowMs = Date.now()) {
 export function getFreeLimits(isGroup, settings, economy = false) {
   let hourLimit = isGroup ? settings.freeGroupHourlyLimit : settings.freePrivateHourlyLimit;
   let dayLimit = isGroup ? settings.freeGroupDailyLimit : settings.freePrivateDailyLimit;
+  if (economy) {
+    hourLimit = Math.max(1, Math.floor(hourLimit / 2));
+    dayLimit = Math.max(1, Math.floor(dayLimit / 2));
+  }
+  return { hourLimit, dayLimit };
+}
+
+export function getVipFriendLimits(settings, economy = false) {
+  let hourLimit = settings.vipFriendHourlyLimit;
+  let dayLimit = settings.vipFriendDailyLimit;
   if (economy) {
     hourLimit = Math.max(1, Math.floor(hourLimit / 2));
     dayLimit = Math.max(1, Math.floor(dayLimit / 2));

@@ -3,6 +3,12 @@ const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 const GROQ_TIMEOUT_MS = 15_000;
 const DEEPSEEK_TIMEOUT_MS = 20_000;
+export const DEFAULT_AI_MAX_TOKENS = 180;
+export function resolveAiMaxTokens(env = process.env) {
+  const parsed = Number(env?.AI_MAX_TOKENS);
+  if (!Number.isFinite(parsed) || parsed < 32) return DEFAULT_AI_MAX_TOKENS;
+  return Math.min(1024, Math.floor(parsed));
+}
 
 export const DEFAULT_GROQ_MODELS = Object.freeze([
   'openai/gpt-oss-120b',
@@ -20,7 +26,6 @@ const PROVIDERS = Object.freeze({
       temperature: 0.85,
       presence_penalty: 0.35,
       frequency_penalty: 0.35,
-      max_tokens: 300,
     }),
   }),
   deepseek: Object.freeze({
@@ -29,7 +34,6 @@ const PROVIDERS = Object.freeze({
     timeoutMs: DEEPSEEK_TIMEOUT_MS,
     payload: Object.freeze({
       temperature: 0.85,
-      max_tokens: 300,
     }),
   }),
 });
@@ -140,6 +144,7 @@ export async function requestChatCompletion({
           { role: 'user', content: userText },
         ],
         ...settings.payload,
+        max_tokens: resolveAiMaxTokens(env),
       }),
     });
     if (!response.ok) {

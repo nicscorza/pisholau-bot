@@ -13,6 +13,7 @@ import {
   freeLimitMultiplier,
   getFreeLimits,
   getLocalDateKey,
+  getVipFriendLimits,
   getVipSettings,
 } from '../src/services/vip.js';
 
@@ -48,6 +49,8 @@ const AI_ENV_KEYS = [
   'FREE_GROUP_AI_PER_DAY',
   'FREE_PRIVATE_AI_PER_HOUR',
   'FREE_PRIVATE_AI_PER_DAY',
+  'VIP_FRIEND_AI_PER_HOUR',
+  'VIP_FRIEND_AI_PER_DAY',
   'VIP_COOLDOWN_REACTION_THRESHOLD',
   'VIP_COOLDOWN_WARNING_INTERVAL_MS',
   'FREE_LIMIT_WARNING_INTERVAL_MS',
@@ -291,6 +294,128 @@ test('modo economia bloqueia IA gratuita do grupo no limite reduzido e avisa uma
     });
     await new Promise(setImmediate);
     assert.equal(h.sent.length, afterWarning, 'não repete o aviso dentro de 30s');
+  } finally {
+    await h.cleanup();
+    globalThis.fetch = originalFetch;
+    restoreEnv(env);
+  }
+});
+
+test('VIP amigo respeita teto configurável por hora e por dia', async () => {
+  const originalFetch = globalThis.fetch;
+  const env = snapshotEnv();
+  resetEnv();
+  process.env.GROQ_API_KEY = 'groq-key';
+  process.env.VIP_FRIEND_AI_PER_HOUR = '2';
+  process.env.VIP_FRIEND_AI_PER_DAY = '3';
+  process.env.FREE_LIMIT_WARNING_INTERVAL_MS = '0';
+  let calls = 0;
+  const models = [];
+  globalThis.fetch = async (_url, options) => {
+    calls++;
+    models.push(JSON.parse(options.body).model);
+    return groqReply(`ok ${calls}`);
+  };
+  const h = await createHarness();
+  try {
+    assert.deepEqual(getVipFriendLimits(getVipSettings({}), false), { hourLimit: 15, dayLimit: 40 });
+    assert.deepEqual(
+      getVipFriendLimits(
+        getVipSettings({ VIP_FRIEND_AI_PER_HOUR: '2', VIP_FRIEND_AI_PER_DAY: '3' }),
+        true,
+      ),
+      { hourLimit: 1, dayLimit: 1 },
+    );
+
+    h.db.addVip(BOB, { tier: 'vip' });
+    for (let index = 1; index <= 2; index++) {
+      await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
+      await waitFor(() => h.sent.some(({ text }) => text.includes(`ok ${index}`)));
+    }
+    assert.equal(calls, 2);
+    assert.ok(models.every((model) => model === DEFAULT_GROQ_MODELS[0]));
+
+    // Terceira chamada na mesma hora é bloqueada pelo teto de 2/h.
+    await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
+    assert.equal(calls, 2);
+    assert.match(h.sent.at(-1).text, /limite de IA do VIP amigo/i);
+    assert.match(h.sent.at(-1).text, /2\/hora e 3\/dia/);
+
+    // Aumentando o limite por hora, a terceira passa e a quarta bate no teto diário.
+    process.env.VIP_FRIEND_AI_PER_HOUR = '10';
+    await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
+    await waitFor(() => h.sent.some(({ text }) => text.includes('ok 3')));
+    assert.equal(calls, 3);
+    await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
+    assert.equal(calls, 3);
+    assert.match(h.sent.at(-1).text, /limite de IA do VIP amigo/i);
+    assert.match(h.sent.at(-1).text, /10\/hora e 3\/dia/);
+  } finally {
+    await h.cleanup();
+    globalThis.fetch = originalFetch;
+    restoreEnv(env);
+  }
+});
+
+test('modo economia também reduz o teto do VIP amigo pela metade', async () => {
+  const originalFetch = globalThis.fetch;
+  const env = snapshotEnv();
+  resetEnv();
+  process.env.GROQ_API_KEY = 'groq-key';
+  process.env.VIP_FRIEND_AI_PER_HOUR = '4';
+  process.env.VIP_FRIEND_AI_PER_DAY = '8';
+  process.env.FREE_LIMIT_WARNING_INTERVAL_MS = '0';
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return groqReply(`ok ${calls}`);
+  };
+  const h = await createHarness();
+  try {
+    h.db.addVip(DAVE, { tier: 'vip+', days: 5 });
+    h.db.recordAiUsage({
+      date: getLocalDateKey(),
+      scopeType: 'user',
+      scopeId: DAVE,
+      provider: 'groq',
+      tokensIn: 1,
+      tokensOut: 1,
+      costBrl: 0,
+    });
+    assert.equal(freeLimitMultiplier(h.db, getLocalDateKey()), 0.5);
+
+    h.db.addVip(BOB, { tier: 'vip' });
+    for (let index = 1; index <= 2; index++) {
+      await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
+      await waitFor(() => h.sent.some(({ text }) => text.includes(`ok ${index}`)));
+    }
+    assert.equal(calls, 2);
+    await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
+    assert.equal(calls, 2);
+    assert.match(h.sent.at(-1).text, /limite de IA do VIP amigo/i);
+    assert.match(h.sent.at(-1).text, /2\/hora e 4\/dia/);
+  } finally {
+    await h.cleanup();
+    globalThis.fetch = originalFetch;
+    restoreEnv(env);
+  }
+});
+
+test('VIP amigo mantém o cooldown de 5 segundos', async () => {
+  const originalFetch = globalThis.fetch;
+  const env = snapshotEnv();
+  resetEnv();
+  process.env.GROQ_API_KEY = 'groq-key';
+  globalThis.fetch = async () => groqReply('resposta vip amigo');
+  const h = await createHarness({ routerOptions: { aiTriggerCooldownMs: 5_000 } });
+  try {
+    h.db.addVip(BOB, { tier: 'vip' });
+    await h.handle('Pisholau, responde', { senderJid: BOB, isBotMentioned: true });
+    await waitFor(() => h.sent.some(({ text }) => text.includes('resposta vip amigo')));
+    const sentBefore = h.sent.length;
+    await h.handle('Pisholau, responde de novo', { senderJid: BOB, isBotMentioned: true });
+    assert.equal(h.sent.length, sentBefore);
+    assert.equal(h.reactions.at(-1).emoji, '🤐');
   } finally {
     await h.cleanup();
     globalThis.fetch = originalFetch;

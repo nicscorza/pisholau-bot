@@ -62,6 +62,8 @@ export const config = {
   freeGroupAiPerDay: Math.max(1, Math.floor(envNumber(process.env.FREE_GROUP_AI_PER_DAY, 60))),
   freePrivateAiPerHour: Math.max(1, Math.floor(envNumber(process.env.FREE_PRIVATE_AI_PER_HOUR, 15))),
   freePrivateAiPerDay: Math.max(1, Math.floor(envNumber(process.env.FREE_PRIVATE_AI_PER_DAY, 40))),
+  vipFriendAiPerHour: Math.max(1, Math.floor(envNumber(process.env.VIP_FRIEND_AI_PER_HOUR, 15))),
+  vipFriendAiPerDay: Math.max(1, Math.floor(envNumber(process.env.VIP_FRIEND_AI_PER_DAY, 40))),
   vipCooldownReactionThreshold: Math.max(1, Math.floor(envNumber(process.env.VIP_COOLDOWN_REACTION_THRESHOLD, 5))),
   vipCooldownWarningIntervalMs: Math.max(0, envNumber(process.env.VIP_COOLDOWN_WARNING_INTERVAL_MS, 120_000)),
   freeLimitWarningIntervalMs: Math.max(0, envNumber(process.env.FREE_LIMIT_WARNING_INTERVAL_MS, 30_000)),

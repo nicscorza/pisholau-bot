@@ -18,6 +18,7 @@ const envKeys = [
   'GROQ_FALLBACK_MODEL_2',
   'DEEPSEEK_API_KEY',
   'DEEPSEEK_MODEL',
+  'AI_MAX_TOKENS',
 ];
 const originalEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 
@@ -116,7 +117,7 @@ test('requestChatCompletion usa payloads compatíveis de Groq e DeepSeek', async
   assert.equal(groqBody.temperature, 0.85);
   assert.equal(groqBody.presence_penalty, 0.35);
   assert.equal(groqBody.frequency_penalty, 0.35);
-  assert.equal(groqBody.max_tokens, 300);
+  assert.equal(groqBody.max_tokens, 180);
   assert.deepEqual(groqBody.messages, [
     { role: 'system', content: 'sistema' },
     { role: 'user', content: 'usuário' },
@@ -126,7 +127,7 @@ test('requestChatCompletion usa payloads compatíveis de Groq e DeepSeek', async
   assert.equal(requests[1].options.headers.Authorization, 'Bearer deepseek-key');
   const deepseekBody = JSON.parse(requests[1].options.body);
   assert.equal(deepseekBody.model, 'deepseek-chat');
-  assert.equal(deepseekBody.max_tokens, 300);
+  assert.equal(deepseekBody.max_tokens, 180);
   assert.equal(requests[1].options.signal instanceof AbortSignal, true);
 });
 

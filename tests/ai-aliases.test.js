@@ -143,8 +143,9 @@ test('aprende apelido único por JID e injeta nomes conhecidos no contexto da IA
     });
     await t.waitForSent(1);
     const prompt = t.prompts[0];
-    assert.match(prompt, /\[nomes conhecidos aprendidos na conversa\]/);
+    assert.match(prompt, /\[membros reais deste grupo\]/);
     assert.match(prompt, /Renata/);
+    assert.match(prompt, /chame cada pessoa pelo nome\/apelido correto/);
     assert.match(prompt, new RegExp(PONTO.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.match(prompt, /nunca elogie nem marque o dono automaticamente/);
     assert.doesNotMatch(prompt, /NomeQueNaoDeveSerUsado/);
