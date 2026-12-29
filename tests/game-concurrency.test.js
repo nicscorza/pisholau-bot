@@ -61,7 +61,12 @@ const cooperativeGame = {
   name: 'Teste Cooperativo',
   startCommands: ['coopgame'],
   commands: [],
-  async start() {},
+  async start(_ctx, session) {
+    session.data = { messages: [] };
+  },
+  async onMessage(ctx, session) {
+    session.data.messages.push({ sender: ctx.senderJid, text: ctx.text });
+  },
 };
 
 test('jogadores mantêm partidas individuais isoladas no mesmo grupo', async () => {
@@ -77,19 +82,79 @@ test('jogadores mantêm partidas individuais isoladas no mesmo grupo', async () 
 
     await send('!alpha', PLAYER_A);
     assert.match(sent.at(-1), /Já existe uma partida de \*alpha\*/);
+    await send('!beta', PLAYER_A);
+    assert.match(sent.at(-1), /Já existe uma partida de \*alpha\*/);
+    assert.equal(gameManager.getPlayerSession(GROUP, PLAYER_A)?.type, 'alpha');
 
     await send('palpite a', PLAYER_A);
     await send('palpite b', PLAYER_B);
     await send('!dica', PLAYER_A);
     await send('!dica', PLAYER_B);
-    assert.deepEqual(gameManager.get(GROUP, PLAYER_A).data.messages, [PLAYER_A]);
-    assert.deepEqual(gameManager.get(GROUP, PLAYER_B).data.messages, [PLAYER_B]);
-    assert.deepEqual(gameManager.get(GROUP, PLAYER_A).data.commands, [`${PLAYER_A}:dica`]);
-    assert.deepEqual(gameManager.get(GROUP, PLAYER_B).data.commands, [`${PLAYER_B}:dica`]);
+    assert.deepEqual(gameManager.getPlayerSession(GROUP, PLAYER_A).data.messages, [PLAYER_A]);
+    assert.deepEqual(gameManager.getPlayerSession(GROUP, PLAYER_B).data.messages, [PLAYER_B]);
+    assert.deepEqual(gameManager.getPlayerSession(GROUP, PLAYER_A).data.commands, [`${PLAYER_A}:dica`]);
+    assert.deepEqual(gameManager.getPlayerSession(GROUP, PLAYER_B).data.commands, [`${PLAYER_B}:dica`]);
 
+    // Cooperativo pode iniciar em paralelo com os individuais.
     await send('!coopgame', PLAYER_B);
-    assert.match(sent.at(-1), /Já existe uma partida de \*alpha\* em andamento/);
-    assert.equal(gameManager.sessions().length, 2);
+    assert.equal(gameManager.getCooperative(GROUP)?.type, 'cooperative');
+    assert.equal(gameManager.sessions().length, 3);
+    // Mas só um cooperativo por grupo.
+    await send('!coopgame', PLAYER_A);
+    assert.match(sent.at(-1), /Já existe uma partida cooperativa de \*Teste Cooperativo\* em andamento/);
+    assert.equal(gameManager.sessions().length, 3);
+
+    // Palpites continuam roteados: individual para cada dono e cooperativo para o chat.
+    const coopMessagesBefore = gameManager.getCooperative(GROUP).data.messages.length;
+    await send('palpite a2', PLAYER_A);
+    await send('palpite c', 'player-c@s.whatsapp.net');
+    assert.deepEqual(
+      gameManager.getPlayerSession(GROUP, PLAYER_A).data.messages,
+      [PLAYER_A, PLAYER_A],
+    );
+    assert.deepEqual(gameManager.getPlayerSession(GROUP, PLAYER_B).data.messages, [PLAYER_B]);
+    const coopMessages = gameManager.getCooperative(GROUP).data.messages;
+    assert.ok(coopMessages.length > coopMessagesBefore);
+    assert.ok(coopMessages.some((message) =>
+      message.sender === 'player-c@s.whatsapp.net' && message.text === 'palpite c'));
+  } finally {
+    gameManager.endAll();
+    db.close();
+  }
+});
+
+test('dois Termo simultâneos de jogadores diferentes convivem com cooperativo rodando', async () => {
+  const { db, gameManager, sent, send } = createHarness([
+    soloGame('termo', 'termo'),
+    cooperativeGame,
+  ]);
+  try {
+    await send('!termo', PLAYER_A);
+    await send('!termo', PLAYER_B);
+    await send('!coopgame', PLAYER_A);
+    assert.equal(gameManager.getPlayerSession(GROUP, PLAYER_A)?.type, 'termo');
+    assert.equal(gameManager.getPlayerSession(GROUP, PLAYER_B)?.type, 'termo');
+    assert.equal(gameManager.getCooperative(GROUP)?.type, 'cooperative');
+    assert.equal(gameManager.sessions().length, 3);
+
+    // Mesmo jogador não pode abrir um segundo individual, mas outro pode.
+    await send('!termo', PLAYER_A);
+    assert.match(sent.at(-1), /Já existe uma partida de \*termo\*/);
+    assert.equal(gameManager.sessions().length, 3);
+
+    // Só um cooperativo por grupo.
+    await send('!coopgame', PLAYER_B);
+    assert.match(sent.at(-1), /Já existe uma partida cooperativa de \*Teste Cooperativo\*/);
+    assert.equal(gameManager.sessions().length, 3);
+
+    // Palpites dos individuais chegam em cada sessão; cooperativo segue recebendo os seus.
+    await send('palavra a', PLAYER_A);
+    await send('palavra b', PLAYER_B);
+    await send('palpite c', 'player-c@s.whatsapp.net');
+    assert.deepEqual(gameManager.getPlayerSession(GROUP, PLAYER_A).data.messages, [PLAYER_A]);
+    assert.deepEqual(gameManager.getPlayerSession(GROUP, PLAYER_B).data.messages, [PLAYER_B]);
+    assert.ok(gameManager.getCooperative(GROUP).data.messages.some((message) =>
+      message.sender === 'player-c@s.whatsapp.net' && message.text === 'palpite c'));
   } finally {
     gameManager.endAll();
     db.close();
@@ -112,10 +177,16 @@ test('coop off e jogos off bloqueiam inícios inclusive por admin', async () => 
     await send('!coopgame', PLAYER_B);
     assert.equal(gameManager.getCooperative(GROUP)?.type, 'cooperative');
     await send('!alpha', PLAYER_A);
-    assert.match(sent.at(-1), /partida cooperativa de \*Teste Cooperativo\*/);
-    assert.equal(gameManager.get(GROUP, PLAYER_A), gameManager.getCooperative(GROUP));
+    assert.equal(gameManager.getPlayerSession(GROUP, PLAYER_A)?.type, 'alpha');
+    assert.equal(gameManager.getCooperative(GROUP)?.type, 'cooperative');
+    assert.equal(gameManager.get(GROUP, PLAYER_A), gameManager.getPlayerSession(GROUP, PLAYER_A));
 
+    // Para o individual do jogador e depois o cooperativo do grupo.
     await send('!parar', PLAYER_A, { admin: true });
+    assert.equal(gameManager.getPlayerSession(GROUP, PLAYER_A), null);
+    assert.equal(gameManager.getCooperative(GROUP)?.type, 'cooperative');
+    await send('!parar', PLAYER_A, { admin: true });
+    assert.equal(gameManager.getCooperative(GROUP), null);
     await send('!jogos off', PLAYER_B);
     assert.match(sent.at(-1), /Apenas administradores/);
     assert.equal(db.getGroupSettings(GROUP).games_enabled, 1);

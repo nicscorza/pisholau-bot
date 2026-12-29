@@ -347,6 +347,19 @@ export function parseAvisoArgs(rawInput, nowMs = Date.now()) {
   };
 }
 export const INTRUDER_REPLY_COOLDOWN_MS = 8_000;
+// Broncas de intruso em jogos individuais: texto local, sem chamar IA nem gastar cota.
+const INTRUDER_REPLY_TEMPLATES = [
+  ({ intruder, player, playerName, game }) =>
+    `${intruder} para de jogar no lugar de ${playerName} (${player}), ele tá na vez no ${game}`,
+  ({ intruder, player, playerName, game }) =>
+    `${intruder} calma lá, quem tá na vez é ${playerName} (${player}). Vai ter que esperar ele terminar o ${game}`,
+  ({ intruder, player, playerName, game }) =>
+    `${intruder} sem jogar no lugar dos outros! ${playerName} (${player}) tá na vez — espera ele terminar o ${game}`,
+  ({ intruder, player, playerName, game }) =>
+    `${intruder} deixa o ${playerName} (${player}) jogar em paz, ele tá na vez no ${game}`,
+  ({ intruder, player, playerName, game }) =>
+    `${intruder} essa partida de ${game} é do ${playerName} (${player}), espera a sua vez`,
+];
 const MAX_VIP_PHOTO_INPUT_SIZE = 16 * 1024 * 1024;
 const XP_OFF_REMINDER_EVERY = 3;
 const ANSWERED_AI_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -4600,7 +4613,7 @@ export function createRouter({
         await say(ctx, '🔒 O prefixo só pode ser alterado em um grupo.');
         return;
       }
-      const allowed = ctx.isAdmin ? await ctx.isAdmin() : false;
+      const allowed = isOwner(ctx) || (ctx.isAdmin ? await ctx.isAdmin() : false);
       if (!allowed) {
         await say(ctx, '🔒 Apenas administradores do grupo podem mudar o prefixo.');
         return;
@@ -5271,6 +5284,33 @@ export function createRouter({
     }
   }
 
+  // Compatibilidade com gameManagers mínimos usados em testes ({ get, has }).
+  function getPlayerSession(groupJid, playerId) {
+    if (typeof gameManager?.getPlayerSession === 'function') {
+      return gameManager.getPlayerSession(groupJid, playerId) ?? null;
+    }
+    if (typeof gameManager?.sessions === 'function') {
+      return gameManager.sessions().find((session) =>
+        session && !session.ended && session.groupJid === groupJid
+        && session.mode === 'solo' && session.ownerId === playerId) ?? null;
+    }
+    const session = gameManager?.get?.(groupJid, playerId) ?? null;
+    return session?.mode === 'solo' && session.ownerId === playerId ? session : null;
+  }
+
+  function getCooperativeSession(groupJid) {
+    if (typeof gameManager?.getCooperative === 'function') {
+      return gameManager.getCooperative(groupJid) ?? null;
+    }
+    if (typeof gameManager?.sessions === 'function') {
+      return gameManager.sessions().find((session) =>
+        session && !session.ended && session.groupJid === groupJid
+        && (session.mode === 'coop' || session.mode == null)) ?? null;
+    }
+    const session = gameManager?.get?.(groupJid) ?? null;
+    return session && (session.mode === 'coop' || session.mode == null) ? session : null;
+  }
+
   async function handleCommand(ctx, text) {
     const commandText = text.slice(ctx.prefix.length).trim();
     const [raw = '', ...args] = commandText.split(/\s+/);
@@ -5279,15 +5319,23 @@ export function createRouter({
     const global = Object.hasOwn(globalCommands, cmd) ? globalCommands[cmd] : undefined;
     const startGame = startCommands.get(cmd);
     const candidates = gameCommands.get(cmd) ?? [];
-    const activeNow = gameManager.get(ctx.groupJid, ctx.senderJid);
-    // Escolhe o jogo da partida ativa; sem partida, usa o primeiro (só para a mensagem de "não há partida").
-    const inGame = candidates.find((g) => g.type === activeNow?.type) ?? candidates[0];
+    const soloForPlayer = getPlayerSession(ctx.groupJid, ctx.senderJid);
+    const activeCoop = getCooperativeSession(ctx.groupJid);
+    const activeSessions = [soloForPlayer, activeCoop].filter(Boolean);
+    const activeNow = soloForPlayer ?? activeCoop ?? null;
+    // Prefere a partida individual do próprio jogador; se o comando não for dela,
+    // usa o cooperativo do grupo. Sem partida, cai no primeiro (só para a mensagem de "não há partida").
+    const commandSession = activeSessions.find((session) =>
+      candidates.some((game) => game.type === session.type)) ?? null;
+    const inGame = candidates.find((game) => game.type === commandSession?.type) ?? candidates[0];
 
     // !parar tem comportamento proprio em alguns jogos (ex.: o Show do Milhao permite
     // que o jogador da partida pare sem precisar de privilegios de admin).
     if (cmd === 'parar') {
       let stopping = activeNow;
-      if (!stopping && await isAdmin(ctx)) stopping = gameManager.get(ctx.groupJid);
+      if (!stopping && await isAdmin(ctx)) {
+        stopping = activeCoop ?? gameManager.get(ctx.groupJid);
+      }
       if (stopping) {
         const game = byType.get(stopping.type);
         const allowed = stopping.mode === 'solo' && stopping.ownerId === ctx.senderJid
@@ -5309,7 +5357,7 @@ export function createRouter({
 
     if (!global && !startGame && !inGame) {
       // Permite palpitar usando "!palavra" (útil para testar no próprio número com ALLOW_SELF_COMMANDS)
-      const active = gameManager.get(ctx.groupJid, ctx.senderJid);
+      const active = activeNow;
       if (active && (active.mode !== 'solo' || active.ownerId === ctx.senderJid)) {
         const guessText = text.slice(ctx.prefix.length).trim();
         if (guessText) {
@@ -5332,8 +5380,6 @@ export function createRouter({
       return global(ctx, args, rawArgs);
     }
 
-    const active = gameManager.get(ctx.groupJid, ctx.senderJid);
-
     // Comando que inicia partida (ex.: !gartic)
     if (startGame) {
       const settings = ctx.groupSettings;
@@ -5353,31 +5399,31 @@ export function createRouter({
           return say(ctx, gameStartBlockedMessage(ctx, startGame.mode));
         }
       }
-      const cooperative = gameManager.getCooperative(ctx.groupJid);
-      if (startGame.mode === 'solo' && cooperative) {
-        const name = byType.get(cooperative.type)?.name ?? cooperative.type;
-        return say(ctx, `⚠️ Há uma partida cooperativa de *${name}* em andamento. Aguarde ela terminar para iniciar um jogo individual.`);
-      }
-      const playerSession = gameManager.getPlayerSession(ctx.groupJid, ctx.senderJid);
+      const playerSession = getPlayerSession(ctx.groupJid, ctx.senderJid);
       if (startGame.mode === 'solo' && playerSession) {
         const name = byType.get(playerSession.type)?.name ?? playerSession.type;
         return say(ctx, `⚠️ Já existe uma partida de *${name}* em andamento. Use *${ctx.prefix}parar* para encerrar.`);
       }
-      // Revalida a exclusividade cooperativa/individual depois de eventuais awaits de permissão.
-      if (startGame.mode === 'coop' && gameManager.has(ctx.groupJid)) {
-        const running = gameManager.get(ctx.groupJid);
-        const name = byType.get(running.type)?.name ?? running.type;
-        return say(ctx, `⚠️ Já existe uma partida de *${name}* em andamento neste grupo.`);
+      // Revalida a exclusividade cooperativa depois de eventuais awaits de permissão.
+      // Jogos individuais podem iniciar mesmo com uma partida cooperativa rodando.
+      if (startGame.mode === 'coop') {
+        const runningCoop = getCooperativeSession(ctx.groupJid);
+        if (runningCoop) {
+          const name = byType.get(runningCoop.type)?.name ?? runningCoop.type;
+          return say(ctx, `⚠️ Já existe uma partida cooperativa de *${name}* em andamento neste grupo.`);
+        }
       }
       const session = gameManager.create(ctx.groupJid, startGame.type, {
         mode: startGame.mode,
         ownerId: startGame.mode === 'solo' ? ctx.senderJid : null,
       });
       if (!session) {
-        const runningCoop = gameManager.getCooperative(ctx.groupJid);
-        if (startGame.mode === 'solo' && runningCoop) {
-          const name = byType.get(runningCoop.type)?.name ?? runningCoop.type;
-          return say(ctx, `⚠️ Há uma partida cooperativa de *${name}* em andamento. Aguarde ela terminar para iniciar um jogo individual.`);
+        if (startGame.mode === 'coop') {
+          const runningCoop = getCooperativeSession(ctx.groupJid);
+          if (runningCoop) {
+            const name = byType.get(runningCoop.type)?.name ?? runningCoop.type;
+            return say(ctx, `⚠️ Já existe uma partida cooperativa de *${name}* em andamento neste grupo.`);
+          }
         }
         return say(ctx, '⚠️ Você já tem uma partida em andamento neste grupo.');
       }
@@ -5392,23 +5438,23 @@ export function createRouter({
       return;
     }
 
-    if (inGame?.commandsWithoutSession?.includes(cmd) && (!active || active.type !== inGame.type)) {
+    if (inGame?.commandsWithoutSession?.includes(cmd) && (!commandSession || commandSession.type !== inGame.type)) {
       return inGame.onCommand(ctx, cmd, null, args);
     }
 
     // Comando de jogo em andamento (ex.: !dica, !pular)
     if (
-      !active &&
+      !commandSession &&
       ['dica', 'pular'].includes(cmd) &&
       candidates.some((game) => game.type === 'gartic' || game.type === 'bandeira')
     ) {
       return say(ctx, 'Não há nenhuma partida de Gartic ou Bandeira em andamento no momento.');
     }
-    if (!active || active.type !== inGame.type) {
+    if (!commandSession || commandSession.type !== inGame.type) {
       return say(ctx, `Não há partida de *${inGame.name}* em andamento. Use *${ctx.prefix}${inGame.startCommands[0]}* para começar.`);
     }
-    if (active.mode === 'solo' && active.ownerId !== ctx.senderJid) return;
-    await inGame.onCommand(ctx, cmd, active, args);
+    if (commandSession.mode === 'solo' && commandSession.ownerId !== ctx.senderJid) return;
+    await inGame.onCommand(ctx, cmd, commandSession, args);
   }
 
   function findSoloSessionForOther(groupJid, senderJid) {
@@ -5418,7 +5464,6 @@ export function createRouter({
       : [];
     const active = sessions.filter((session) =>
       session && !session.ended && session.groupJid === groupJid);
-    if (active.some((session) => session.mode === 'coop')) return null;
     const soloForOther = active
       .filter((session) => session.mode === 'solo'
         && session.ownerId
@@ -5480,68 +5525,18 @@ export function createRouter({
     if (!playerJid) return;
     const playerName = String(session.data?.starterName ?? '').trim()
       || otherPlayerName(ctx, playerJid);
-    const intruderName = displayNameFor(ctx, ctx.senderJid)
-      || String(ctx.senderName ?? '').trim();
     const gameName = byType.get(session.type)?.name ?? session.type;
     const tagIntruder = `@${jidToNumber(ctx.senderJid)}`;
     const tagPlayer = `@${jidToNumber(playerJid)}`;
-    const groupMembers = [
-      { name: intruderName, jid: ctx.senderJid, isOwner: isOwnerId(ctx.senderJid) },
-      { name: playerName, jid: playerJid, isOwner: isOwnerId(playerJid) },
+    const template = INTRUDER_REPLY_TEMPLATES[
+      Math.floor(Math.random() * INTRUDER_REPLY_TEMPLATES.length)
     ];
-    // A IA ordena membros por prioridade (dono primeiro); as etiquetas precisam seguir essa ordem.
-    const orderedMembers = [...groupMembers].sort(
-      (a, b) => Number(Boolean(b.isOwner)) - Number(Boolean(a.isOwner)),
-    );
-    const intruderTagIndex = orderedMembers.findIndex((member) => member.jid === ctx.senderJid) + 1;
-    const playerTagIndex = orderedMembers.findIndex((member) => member.jid === playerJid) + 1;
-    const history = getRecentChatMessages(ctx.groupJid);
-    const lastHistory = history.at(-1);
-    if (lastHistory && lastHistory.text === String(ctx.text ?? '').trim()) history.pop();
-
-    let reply = null;
-    try {
-      const ownerName = await resolveOwnerName(ctx);
-      const intruderAccess = resolveAiAccess(db, {
-        isGroup: Boolean(ctx.isGroup),
-        groupJid: ctx.groupJid,
-        userIds: senderIds(ctx),
-        nowMs: Date.now(),
-      });
-      reply = await generateReply({
-        text: ctx.text,
-        quotedText: ctx.quotedText ?? '',
-        userId: ctx.senderJid,
-        chatId: ctx.groupJid,
-        sender: intruderName,
-        prefix: ctx.prefix,
-        botKnowledge: botKnowledgeFor(ctx),
-        history,
-        skipCooldown: true,
-        isOwner: isOwner(ctx),
-        ownerName,
-        ownerJid: ownerJids()[0] ?? '',
-        groupName: ctx.groupName ?? null,
-        groupMembers,
-        preferDeepSeek: Boolean(intruderAccess.canUseDeepSeek),
-        maxGroqModels: intruderAccess.scope ? Number.POSITIVE_INFINITY : 3,
-        fallbackFromDeepSeek: Boolean(intruderAccess.scope && !intruderAccess.canUseDeepSeek),
-        onUsage: (usage) => recordAiUsageFromGate(intruderAccess, usage, ctx.transport),
-        onModelCooldown: (info) => notifyModelCooldown(ctx.transport, info),
-        extraInstruction:
-          `esta mensagem é de ${intruderName} tentando responder à partida individual de ${gameName}, ` +
-          `que está aberta para ${playerName}. não processe a resposta, não diga se está certa ou errada e não revele a resposta. ` +
-          `responda como o pisholau de sempre, de forma ignorante e bem-humorada com ${intruderName}, ` +
-          `e deixe claro que quem está jogando é ${playerName}. ` +
-          `marque os dois usando as etiquetas [[${intruderTagIndex}]] para ${intruderName} ` +
-          `e [[${playerTagIndex}]] para ${playerName}.`,
-      });
-    } catch (error) {
-      log.error(`[${ctx.groupJid}] falha ao gerar bronca de intruso: ${errMsg(error)}`);
-    }
-
-    let answer = String(reply ?? '').trim()
-      || `${tagIntruder} calma la, quem ta jogando é ${playerName} (${tagPlayer}), deixa a partida de ${gameName} em paz`;
+    let answer = String(template({
+      intruder: tagIntruder,
+      player: tagPlayer,
+      playerName,
+      game: gameName,
+    }) ?? '').trim();
     if (!new RegExp(`${tagIntruder}(?!\\d)`).test(answer)) answer = `${tagIntruder} ${answer}`;
     if (!new RegExp(`${tagPlayer}(?!\\d)`).test(answer)) answer = `${answer} ${tagPlayer}`;
     try {
@@ -5558,6 +5553,7 @@ export function createRouter({
     try {
       // if (!rawCtx.isGroup) return; // v1: apenas grupos
       const groupPrefix = rawCtx.isGroup ? db.getGroupPrefix(rawCtx.groupJid) ?? null : null;
+      const hasCustomGroupPrefix = Boolean(rawCtx.isGroup && groupPrefix);
       const activePrefix = groupPrefix ?? prefix;
       const groupSettings = rawCtx.isGroup
         ? db.getGroupSettings(rawCtx.groupJid)
@@ -5579,12 +5575,18 @@ export function createRouter({
       const text = (ctx.text ?? '').trim();
       if (!text) return;
 
-      // Prefixo do comando: o do grupo/configuração ou o padrão "!". Comandos
-      // válidos iniciados por "!" sempre têm prioridade, mesmo com prefixo
-      // personalizado no grupo, e nunca caem em gatilhos de IA.
+      // Prefixo do comando: com prefixo personalizado no grupo, SOMENTE ele vale.
+      // Sem prefixo personalizado, usa o prefixo global (e "!" como legado).
       const commandPrefix = text.startsWith(activePrefix)
         ? activePrefix
-        : (text.startsWith('!') ? '!' : null);
+        : (!hasCustomGroupPrefix && text.startsWith('!') ? '!' : null);
+
+      // Prefixo global (e o legado "!") não respondem mais em grupos com prefixo
+      // personalizado — nem caem em IA/auto-resposta por engano.
+      if (hasCustomGroupPrefix && !commandPrefix
+        && ((prefix && text.startsWith(prefix)) || text.startsWith('!'))) {
+        return;
+      }
 
       if (ctx.isGroup && !ctx.groupSettings.bot_enabled) {
         if (!commandPrefix) return;
@@ -5635,10 +5637,19 @@ export function createRouter({
       }
 
       // Mensagem comum: se há partida ativa, é um possível palpite.
+      // Jogos individuais e cooperativos podem coexistir: o jogador recebe o palpite
+      // no seu jogo individual e o chat aberto continua chegando no cooperativo.
       const gameWasActive = ctx.isGroup && gameManager.has(ctx.groupJid);
-      const session = gameManager.get(ctx.groupJid, ctx.senderJid);
-      if (session && (session.mode !== 'solo' || session.ownerId === ctx.senderJid)) {
-        await byType.get(session.type)?.onMessage?.(ctx, session);
+      const soloSession = getPlayerSession(ctx.groupJid, ctx.senderJid);
+      const coopSession = getCooperativeSession(ctx.groupJid);
+      let session = null;
+      if (soloSession) {
+        session = soloSession;
+        await byType.get(soloSession.type)?.onMessage?.(ctx, soloSession);
+      }
+      if (coopSession) {
+        if (!session) session = coopSession;
+        await byType.get(coopSession.type)?.onMessage?.(ctx, coopSession);
       }
 
       if (ctx.isGroup && !ctx.fromMe && !session) {

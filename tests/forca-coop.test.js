@@ -18,7 +18,7 @@ const termoGame = {
   async start() {},
 };
 
-test('Forca respeita coopMode, aceita palpites de todos e bloqueia inícios individuais', async () => {
+test('Forca respeita coopMode, aceita palpites de todos e convive com jogo individual em paralelo', async () => {
   const db = createDatabase(':memory:');
   const gameManager = new GameManager();
   const sent = [];
@@ -67,7 +67,8 @@ test('Forca respeita coopMode, aceita palpites de todos e bloqueia inícios indi
     assert.ok(!sent.at(-1).message.includes('@'));
 
     await send('!termo');
-    assert.match(sent.at(-1).message, /partida cooperativa de \*Forca\* em andamento/);
+    assert.equal(gameManager.getPlayerSession(GROUP, PLAYER)?.type, 'termo');
+    assert.equal(gameManager.getCooperative(GROUP)?.type, 'forca');
 
     const letter = session.state.normalizedWord.match(/[a-z]/)?.[0];
     assert.ok(letter);

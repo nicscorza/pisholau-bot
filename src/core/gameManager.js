@@ -181,19 +181,23 @@ export class GameManager {
 
   get(groupJid, playerId = null) {
     const sessions = this.sessions().filter((session) => session.groupJid === groupJid);
-    const cooperative = sessions.find((session) => session.mode === 'coop');
+    if (playerId) {
+      const solo = sessions.find((session) =>
+        session.mode === 'solo' && session.ownerId === playerId);
+      if (solo) return solo;
+    }
+    const cooperative = sessions.find((session) =>
+      session.mode === 'coop' || session.mode == null);
     if (cooperative) return cooperative;
     if (playerId) {
-      return sessions.find((session) => session.mode === 'solo' && session.ownerId === playerId)
-        ?? sessions.find((session) => session.mode == null)
-        ?? null;
+      return sessions.find((session) => session.mode == null) ?? null;
     }
     return sessions[0] ?? null;
   }
 
   getCooperative(groupJid) {
     return this.sessions().find((session) =>
-      session.groupJid === groupJid && session.mode === 'coop') ?? null;
+      session.groupJid === groupJid && (session.mode === 'coop' || session.mode == null)) ?? null;
   }
 
   getPlayerSession(groupJid, playerId) {
@@ -212,14 +216,21 @@ export class GameManager {
     return this.#sessions.size;
   }
 
-  /** Cria uma sessão individual por jogador ou uma sessão cooperativa exclusiva do grupo. */
+  /**
+   * Cria uma sessão individual por jogador ou uma sessão cooperativa exclusiva do grupo.
+   * Jogos individuais podem coexistir entre jogadores e com uma partida cooperativa;
+   * só não pode haver duas partidas cooperativas no mesmo grupo nem dois individuais do mesmo jogador.
+   */
   create(groupJid, type, { mode = null, ownerId = null } = {}) {
     const groupSessions = this.sessions().filter((session) => session.groupJid === groupJid);
-    if (mode === 'coop' && groupSessions.length) return null;
-    if (mode === 'solo' && (
-      groupSessions.some((session) => session.mode === 'coop')
-      || groupSessions.some((session) => session.mode === 'solo' && session.ownerId === ownerId)
-    )) return null;
+    if ((mode === 'coop' || mode == null)
+      && groupSessions.some((session) => session.mode === 'coop' || session.mode == null)) {
+      return null;
+    }
+    if (mode === 'solo'
+      && groupSessions.some((session) => session.mode === 'solo' && session.ownerId === ownerId)) {
+      return null;
+    }
 
     const managerKey = JSON.stringify([groupJid, mode, ownerId, type, this.#sessions.size]);
     const session = new GameSession(this, groupJid, type, { mode, ownerId });

@@ -403,8 +403,8 @@ test('prompt da IA puxa sardinha do dono só no contexto e aceita instrução ex
       }),
       'beleza',
     );
-    assert.match(prompts[0], /só puxe sardinha ou defenda seu criador Nícolas quando o assunto realmente tiver a ver com ele/);
-    assert.match(prompts[0], /não force o assunto, não traga Nícolas do nada e não marque ele toda hora sem necessidade/);
+    assert.match(prompts[0], /só puxe sardinha ou defenda seu criador Nícolas quando o assunto tiver a ver com ele/);
+    assert.match(prompts[0], /não traga Nícolas do nada nem toda hora sem necessidade/);
     assert.match(prompts[0], /instrução contextual de teste/);
   } finally {
     globalThis.fetch = originalFetch;
@@ -416,13 +416,15 @@ const GAMES = [
   { type: 'termo', name: 'Termo', mode: 'solo', startCommands: [], commands: [] },
 ];
 
-test('intruso em jogo individual não altera a partida, é marcado e respeita cooldown', async () => {
+test('intruso em jogo individual não altera a partida, é marcado, respeita cooldown e não chama IA', async () => {
   assert.ok(INTRUDER_REPLY_COOLDOWN_MS >= 5_000 && INTRUDER_REPLY_COOLDOWN_MS <= 10_000);
   const player = '5511999990021@s.whatsapp.net';
   const intruder = '5511999990022@s.whatsapp.net';
+  const originalAllowlist = process.env.AI_FREE_ALLOWLIST_JIDS;
+  process.env.AI_FREE_ALLOWLIST_JIDS = GROUP;
+  let aiCalls = 0;
+  setGroqFetch(() => { aiCalls += 1; }, '[[1]] deixa o [[2]] jogar');
   const t = await createHarness({ games: GAMES });
-  const prompts = [];
-  setGroqFetch((body) => prompts.push(body.messages[0].content), '[[1]] deixa o [[2]] jogar');
   try {
     const session = t.gameManager.create(GROUP, 'milhao', { mode: 'solo', ownerId: player });
     session.data = {
@@ -445,45 +447,40 @@ test('intruso em jogo individual não altera a partida, é marcado e respeita co
       msg: { message: { conversation: 'A' } },
     });
 
+    assert.equal(aiCalls, 0, 'bronca de intruso deve ser texto local, sem chamar IA');
     assert.equal(session.data.processed, false);
     assert.equal(session.data.index, 0);
     assert.equal(t.sent.length, 1);
     const reply = t.sent[0];
     assert.match(reply.text, /@5511999990022/);
-    assert.match(reply.text, /@5511999990021/);
+    assert.match(reply.text, /Jogador Dono/);
     assert.ok(reply.mentions.includes(intruder));
     assert.ok(reply.mentions.includes(player));
+    assert.match(reply.text, /para de jogar|calma|sem jogar|deixa|espera|vai ter que esperar/i);
     assert.doesNotMatch(reply.text, /OPÇÃO A|CERTA RESPOSTA|Resposta errada/i);
-    assert.match(prompts[0], /Show do Milhão/);
-    assert.match(prompts[0], /não processe a resposta/);
-    assert.match(prompts[0], /não diga se está certa ou errada/);
-    assert.match(prompts[0], /não revele a resposta/);
-    assert.match(prompts[0], /\[\[1\]\] Intruso/);
-    assert.match(prompts[0], /\[\[2\]\] Jogador Dono/);
 
-    const callsBefore = prompts.length;
     await t.handle('B', {
       senderJid: intruder,
       senderName: 'Intruso',
       key: { id: 'intruso-2' },
       msg: { message: { conversation: 'B' } },
     });
-    assert.equal(prompts.length, callsBefore, 'segunda tentativa dentro do cooldown não chama a IA');
-    assert.equal(t.sent.length, 1);
+    assert.equal(aiCalls, 0);
+    assert.equal(t.sent.length, 1, 'segunda tentativa dentro do cooldown não responde');
   } finally {
     globalThis.fetch = originalFetch;
+    if (originalAllowlist === undefined) delete process.env.AI_FREE_ALLOWLIST_JIDS;
+    else process.env.AI_FREE_ALLOWLIST_JIDS = originalAllowlist;
     await t.cleanup();
   }
 });
 
-test('bronca de intruso em Termo menciona o jogador certo e tem fallback quando a IA falha', async () => {
+test('bronca de intruso em Termo usa mensagem local e menciona o jogador certo', async () => {
   const player = '5511999990031@s.whatsapp.net';
   const intruder = '5511999990032@s.whatsapp.net';
   const t = await createHarness({ games: GAMES, routerOptions: { intruderCooldownMs: 0 } });
-  process.env.GROQ_API_KEY = 'test-key';
-  delete process.env.GROQ_MODELS;
-  delete process.env.DEEPSEEK_API_KEY;
-  globalThis.fetch = async () => ({ ok: false, status: 503 });
+  let aiCalls = 0;
+  setGroqFetch(() => { aiCalls += 1; }, 'resposta da ia');
   try {
     const session = t.gameManager.create(GROUP, 'termo', { mode: 'solo', ownerId: player });
     session.data = { starterName: 'Dono do Termo' };
@@ -495,6 +492,7 @@ test('bronca de intruso em Termo menciona o jogador certo e tem fallback quando 
       key: { id: 'intruso-termo' },
       msg: { message: { conversation: 'casar' } },
     });
+    assert.equal(aiCalls, 0);
     assert.equal(t.sent.length, 1);
     const reply = t.sent[0];
     assert.match(reply.text, /@5511999990032/);
@@ -502,19 +500,18 @@ test('bronca de intruso em Termo menciona o jogador certo e tem fallback quando 
     assert.match(reply.text, /Dono do Termo/);
     assert.ok(reply.mentions.includes(intruder));
     assert.ok(reply.mentions.includes(player));
-    assert.doesNotMatch(reply.text, /Fulano.*Dono do Termo.*Fulano/);
   } finally {
     globalThis.fetch = originalFetch;
     await t.cleanup();
   }
 });
 
-test('intruso com jogador dono do bot usa as etiquetas na ordem correta de prioridade', async () => {
+test('intruso com jogador dono do bot marca os dois sem gastar IA', async () => {
   const player = OWNER;
   const intruder = '5511999990042@s.whatsapp.net';
   const t = await createHarness({ games: GAMES, routerOptions: { intruderCooldownMs: 0 } });
-  const prompts = [];
-  setGroqFetch((body) => prompts.push(body.messages[0].content), '[[1]] calma [[2]]');
+  let aiCalls = 0;
+  setGroqFetch(() => { aiCalls += 1; }, '[[1]] calma [[2]]');
   try {
     const session = t.gameManager.create(GROUP, 'milhao', { mode: 'solo', ownerId: player });
     session.data = {
@@ -530,15 +527,11 @@ test('intruso com jogador dono do bot usa as etiquetas na ordem correta de prior
       key: { id: 'intruso-owner' },
       msg: { message: { conversation: 'A' } },
     });
-    assert.match(prompts[0], /\[\[1\]\] Nícolas \(seu criador\)/);
-    assert.match(prompts[0], /\[\[2\]\] Intruso/);
-    assert.match(prompts[0], /\[\[1\]\] para Nícolas/);
-    assert.match(prompts[0], /\[\[2\]\] para Intruso/);
+    assert.equal(aiCalls, 0);
     const reply = t.sent[0];
-    const ownerIndex = reply.text.indexOf('@5511999990000');
-    const intruderIndex = reply.text.indexOf('@5511999990042');
-    assert.ok(ownerIndex >= 0 && intruderIndex >= 0);
-    assert.ok(ownerIndex < intruderIndex, 'o jogador dono (etiqueta 1) deve vir antes do intruso');
+    assert.match(reply.text, /@5511999990000/);
+    assert.match(reply.text, /@5511999990042/);
+    assert.match(reply.text, /Nícolas/);
     assert.deepEqual(new Set(reply.mentions), new Set([player, intruder]));
   } finally {
     globalThis.fetch = originalFetch;
@@ -609,7 +602,7 @@ test('!aviso --aqui Se o bot reagir com "🤐", sempre executa como comando e nu
     },
   });
   try {
-    // Mesmo com prefixo personalizado no grupo, !aviso tem prioridade sobre a IA.
+    // Com prefixo personalizado no grupo, o prefixo global (!) é ignorado de vez.
     t.db.setGroupPrefix(GROUP, '/');
     const phrase = 'Se o bot reagir com "🤐",';
     await t.handle(`!aviso --aqui ${phrase}`, {
@@ -617,7 +610,15 @@ test('!aviso --aqui Se o bot reagir com "🤐", sempre executa como comando e nu
       isBotMentioned: true,
     });
     await new Promise(setImmediate);
-    assert.equal(aiCalls, 0, 'comando !aviso não pode acionar a IA');
+    assert.equal(aiCalls, 0, 'prefixo global ignorado não pode acionar a IA');
+    assert.equal(t.sent.length, 0);
+
+    await t.handle(`/aviso --aqui ${phrase}`, {
+      senderJid: OWNER,
+      isBotMentioned: true,
+    });
+    await new Promise(setImmediate);
+    assert.equal(aiCalls, 0, 'comando /aviso não pode acionar a IA');
     assert.equal(t.sent[0].jid, GROUP);
     assert.equal(t.sent[0].text, `📢 *AVISO*\n\n${phrase}`);
     assert.match(t.sent[1].text, /Aviso enviado para 1 grupo/);
