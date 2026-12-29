@@ -338,7 +338,9 @@ export function parseAvisoArgs(rawInput, nowMs = Date.now()) {
     title,
     scheduledAt,
     scheduleError,
-    message: text.replace(/\s{2,}/g, ' ').trim(),
+    // Preserva quebras de linha e parágrafos; só normaliza espaços horizontais
+    // deixados pela remoção das flags (nunca usa \s, que também consome \n).
+    message: text.replace(/[ \t]{2,}/g, ' ').trim(),
   };
 }
 export const INTRUDER_REPLY_COOLDOWN_MS = 8_000;
@@ -5418,8 +5420,8 @@ export function createRouter({
     let commandName = null;
     try {
       // if (!rawCtx.isGroup) return; // v1: apenas grupos
-      const activePrefix =
-        rawCtx.isGroup ? db.getGroupPrefix(rawCtx.groupJid) ?? prefix : prefix;
+      const groupPrefix = rawCtx.isGroup ? db.getGroupPrefix(rawCtx.groupJid) ?? null : null;
+      const activePrefix = groupPrefix ?? prefix;
       const groupSettings = rawCtx.isGroup
         ? db.getGroupSettings(rawCtx.groupJid)
         : {
@@ -5440,17 +5442,26 @@ export function createRouter({
       const text = (ctx.text ?? '').trim();
       if (!text) return;
 
+      // Prefixo do comando: o do grupo/configuração ou, quando não há prefixo
+      // personalizado no grupo, o padrão "!" continua sendo aceito.
+      const commandPrefix = text.startsWith(activePrefix)
+        ? activePrefix
+        : (!groupPrefix && activePrefix !== '!' && text.startsWith('!') ? '!' : null);
+
       if (ctx.isGroup && !ctx.groupSettings.bot_enabled) {
-        if (!text.startsWith(activePrefix)) return;
-        const [rawCmd = '', firstArg = ''] = text.slice(activePrefix.length).trim().split(/\s+/);
+        if (!commandPrefix) return;
+        const [rawCmd = '', firstArg = ''] = text.slice(commandPrefix.length).trim().split(/\s+/);
         const cmd = rawCmd.toLowerCase();
         const isReactivate = cmd === 'ativar' || (cmd === 'bot' && firstArg.toLowerCase() === 'on');
         if (!isReactivate) return;
       }
 
-      if (text.startsWith(activePrefix)) {
+      // Comandos válidos SEMPRE retornam aqui, antes de alias, auto-respostas,
+      // jogos ou qualquer gatilho de menção/palavra-chave da IA.
+      if (commandPrefix) {
         commandName = text.split(/\s+/)[0];
-        return await handleCommand(ctx, text);
+        const commandCtx = commandPrefix === activePrefix ? ctx : { ...ctx, prefix: commandPrefix };
+        return await handleCommand(commandCtx, text);
       }
 
       if (ctx.isGroup && !ctx.fromMe && hasAliasStatement(text)) {

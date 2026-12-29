@@ -11,6 +11,7 @@ import {
   AVISO_GROUP_DELAY_MS,
   INTRUDER_REPLY_COOLDOWN_MS,
   createRouter,
+  parseAvisoArgs,
 } from '../src/core/router.js';
 import { generateReply } from '../src/services/ai.js';
 
@@ -586,6 +587,114 @@ test('!aviso --simular/--dry lista grupos sem enviar e --aqui envia só no grupo
     assert.match(report.text, /Aviso enviado para 1 grupo/);
     assert.ok(t.sent.slice(2).every((item) => item.jid === GROUP));
   } finally {
+    await t.cleanup();
+  }
+});
+
+test('parseAvisoArgs preserva quebras de linha e parágrafos ao remover flags', () => {
+  const body = 'Primeira linha\nSegunda linha\n\nParágrafo final';
+  const parsed = parseAvisoArgs(`--aqui ${body}`);
+  assert.equal(parsed.hereOnly, true);
+  assert.equal(parsed.message, body);
+  assert.equal(parseAvisoArgs(body).message, body);
+});
+
+test('!aviso --aqui com Pisholau não cai na IA e preserva múltiplas linhas', async () => {
+  let aiCalls = 0;
+  let providerCalls = 0;
+  setGroqFetch(() => { aiCalls++; }, 'resposta da ia');
+  const t = await createHarness({
+    routerOptions: {
+      avisoDelayMs: 0,
+      getActiveGroups: async () => {
+        providerCalls++;
+        return ['outro@g.us'];
+      },
+    },
+  });
+  try {
+    const body = [
+      'Aviso longo mencionando Pisholau no meio do texto',
+      'segunda linha preservada',
+      '',
+      'terceiro parágrafo preservado',
+    ].join('\n');
+
+    await t.handle(`!aviso --aqui ${body}`, { senderJid: OWNER });
+    await new Promise(setImmediate);
+    assert.equal(aiCalls, 0, 'comando válido não pode acionar a IA por palavra-chave');
+    assert.equal(providerCalls, 0, '--aqui não deve consultar os outros grupos');
+    assert.equal(t.sent[0].jid, GROUP);
+    assert.equal(t.sent[0].text, `📢 *AVISO*\n\n${body}`);
+    assert.match(t.sent[1].text, /Aviso enviado para 1 grupo/);
+
+    const sentBeforeMention = t.sent.length;
+    await t.handle(`!aviso --aqui ${body}`, { senderJid: OWNER, isBotMentioned: true });
+    await new Promise(setImmediate);
+    assert.equal(aiCalls, 0, 'comando válido não pode acionar a IA por menção');
+    assert.equal(t.sent[sentBeforeMention].text, `📢 *AVISO*\n\n${body}`);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await t.cleanup();
+  }
+});
+
+test('!aviso sem --aqui preserva quebras de linha e continua enviando aos grupos ativos', async () => {
+  let aiCalls = 0;
+  let providerCalls = 0;
+  setGroqFetch(() => { aiCalls++; }, 'resposta da ia');
+  const activeGroups = ['grupo-a@g.us', GROUP, 'grupo-b@g.us'];
+  const t = await createHarness({
+    routerOptions: {
+      avisoDelayMs: 0,
+      getActiveGroups: async () => {
+        providerCalls++;
+        return activeGroups;
+      },
+    },
+  });
+  try {
+    const body = 'Linha inicial com Pisholau\nlinha 2\n\nlinha 4';
+    await t.handle(`!aviso ${body}`, { senderJid: OWNER });
+    await new Promise(setImmediate);
+    assert.equal(aiCalls, 0);
+    assert.equal(providerCalls, 1);
+    const preview = t.sent.at(-1);
+    assert.equal(preview.jid, GROUP);
+    assert.match(preview.text, /Confirmação de aviso/);
+    assert.ok(preview.text.includes(body), 'prévia deve manter as quebras de linha');
+
+    await t.router.handleReaction({
+      transport: t.transport,
+      groupJid: GROUP,
+      targetMessageId: preview.keyId,
+      emoji: '👍',
+      senderJid: OWNER,
+      senderAltJids: [],
+    });
+    const announcements = t.sent.filter((item) => item.text === `📢 *AVISO*\n\n${body}`);
+    assert.deepEqual(announcements.map((item) => item.jid), activeGroups);
+    assert.match(t.sent.at(-1).text, /Aviso enviado para 3 grupos/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await t.cleanup();
+  }
+});
+
+test('!aviso também é roteado como comando quando o prefixo global é outro', async () => {
+  let aiCalls = 0;
+  setGroqFetch(() => { aiCalls++; }, 'resposta da ia');
+  const t = await createHarness({
+    routerOptions: { prefix: '/', avisoDelayMs: 0 },
+  });
+  try {
+    const body = 'Texto com Pisholau\noutra linha';
+    await t.handle(`!aviso --aqui ${body}`, { senderJid: OWNER });
+    await new Promise(setImmediate);
+    assert.equal(aiCalls, 0);
+    assert.equal(t.sent[0].text, `📢 *AVISO*\n\n${body}`);
+  } finally {
+    globalThis.fetch = originalFetch;
     await t.cleanup();
   }
 });
