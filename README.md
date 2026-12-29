@@ -236,12 +236,15 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | `VIP_GROUP_DEFAULT_MAX_SLOTS` | Quantidade padrão de slots do VIP Grupo (inclui o responsável). | `5` |
 | `VIP_GROUP_USER_COOLDOWN_SEC` / `VIP_GROUP_GROUP_COOLDOWN_SEC` | Cooldown padrão do VIP Grupo por usuário e por grupo, em segundos. | `5` / `2` |
 | `VIP_PLUS_COOLDOWN_SEC` | Cooldown padrão do VIP+ em conversa privada, em segundos. | `3` |
-| `FREE_GROUP_AI_PER_HOUR` / `FREE_GROUP_AI_PER_DAY` | Limites gratuitos de IA em grupo por hora e por dia (reduzidos pela metade no modo economia). | `20` / `60` |
+| `AI_FREE_ALLOWLIST_JIDS` | Lista de JIDs de grupos autorizados a usar a IA gratuita (separados por vírgula). Vazia/comentada libera todos; com a lista ativa, o PV gratuito também é bloqueado. VIP/pagos e dono não são afetados. | *(vazio)* |
+| `FREE_GROUP_AI_PER_HOUR` / `FREE_GROUP_AI_PER_DAY` | Limites gratuitos de IA em grupo por hora e por dia (reduzidos pela metade no modo economia). Ausente/comentado ou `0` desativa o limite. | `0` / `0` (sem limite) |
 | `FREE_PRIVATE_AI_PER_HOUR` / `FREE_PRIVATE_AI_PER_DAY` | Limites gratuitos de IA no privado por hora e por dia (reduzidos pela metade no modo economia). | `15` / `40` |
 | `VIP_FRIEND_AI_PER_HOUR` / `VIP_FRIEND_AI_PER_DAY` | Teto de segurança da IA para o VIP amigo por hora e por dia (reduzidos pela metade no modo economia). | `15` / `40` |
 | `VIP_COOLDOWN_REACTION_THRESHOLD` | Quantidade de reações `🤐` de cooldown antes do aviso amigável de alta demanda. | `5` |
 | `VIP_COOLDOWN_WARNING_INTERVAL_MS` | Intervalo mínimo entre avisos de alta demanda no mesmo escopo, em milissegundos. | `120000` |
 | `FREE_LIMIT_WARNING_INTERVAL_MS` | Intervalo de referência para avisos de limite gratuito (o aviso é fixo em 15 min por grupo). | `900000` |
+| `AI_USAGE_ALERT_PERCENT` | Percentual(is) de uso estimado por modelo que disparam alerta no grupo de logs (lista separada por vírgula; `0` desativa). | `80` |
+| `AI_MODEL_HOURLY_REQUEST_LIMIT` / `AI_MODEL_DAILY_REQUEST_LIMIT` / `AI_MODEL_HOURLY_TOKEN_LIMIT` / `AI_MODEL_DAILY_TOKEN_LIMIT` | Limites estimados opcionais por modelo para o cálculo do percentual de uso (0 desativa a métrica). | valores por modelo |
 
 ### Sistema VIP e IA
 
@@ -249,7 +252,8 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 - **VIP+**: cota diária individual de DeepSeek (padrão `R$ 0,05/dia`); ao atingir a cota ou em erro, usa o fallback Groq com 4 modelos (3 gratuitos + 1 pago).
 - **VIP Grupo**: cota compartilhada de DeepSeek (padrão `R$ 0,25/dia`, reiniciada à meia-noite), slots com o responsável no slot 1, cooldowns por usuário/grupo e fallback Groq com 4 modelos (3 gratuitos + 1 pago). Convidados do grupo têm os benefícios do grupo, mas no privado continuam com IA gratuita (3 modelos Groq gratuitos) a menos que também sejam VIP+.
 - A cadeia completa tem 5 modelos: 3 Groq gratuitos + Groq pago + DeepSeek (os 2 últimos exclusivos de VIP+/VIP Grupo). Em 429/timeout, o modelo entra em cooldown temporário e é pulado nas próximas chamadas. Enquanto algum VIP+/VIP Grupo estiver em fallback Groq no dia, o modo economia reduz pela metade os limites gratuitos de IA.
-- A cota gratuita por hora/dia só é consumida quando a IA devolve uma resposta válida; erros de API, 429, timeout e reações `🤐` não contam.
+- A cota gratuita por hora/dia só é consumida quando a IA devolve uma resposta válida; erros de API, 429, timeout e reações `🤐` não contam. Com `AI_FREE_ALLOWLIST_JIDS` preenchida, grupos gratuitos fora da lista e conversas privadas gratuitas recebem uma apresentação curta com `!ajuda` (cooldown de 15 min por grupo/usuário) sem chamar a API; VIP/pagos e dono seguem normais. Limites gratuitos em grupo ausentes/comentados ou `0` ficam sem teto.
+- Uso estimado de cada modelo (requisições/tokens por hora e por dia) é alertado no grupo de logs ao atingir `AI_USAGE_ALERT_PERCENT` (cada patamar uma vez por modelo e janela) e quando o modelo entra em cooldown por erro 429.
 - Em cooldown, o bot reage com `🤐` em vez de mandar texto; após algumas reações seguidas envia um aviso amigável, com limite de um aviso a cada 2 minutos por escopo. O aviso de limite gratuito tem cooldown fixo de 15 minutos por grupo (dentro da janela o bot apenas reage com `🤐`) e indica `!vip`.
 
 `GARTIC_TIME_SCALE` é opcional e está comentada no `.env.example`. Não compartilhe nem versione o `.env` ou os arquivos de sessão em `auth_info/`.

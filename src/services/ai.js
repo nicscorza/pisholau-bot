@@ -181,6 +181,8 @@ export async function generateReply({
   fallbackFromDeepSeek = false,
   /** Callback opcional com o uso/custo estimado do provedor que respondeu. */
   onUsage = null,
+  /** Callback opcional quando um modelo entra em cooldown por erro 429. */
+  onModelCooldown = null,
 }) {
   const now = Date.now();
   if (!skipCooldown && now - (lastRequestAt.get(userId) ?? 0) < COOLDOWN_MS) {
@@ -412,8 +414,22 @@ export async function generateReply({
     }
     log.warn(`[IA:${provider}] modelo ${model} falhou (${result.failure}).`);
     if (isModelCooldownFailure(result)) {
-      markModelCooldown(provider, model);
+      const cooldownUntil = markModelCooldown(provider, model);
       log.info(`[IA:${provider}] modelo ${model} em cooldown temporário.`);
+      const rateLimit = result.status === 429 || result.failureKind === 'rate_limit';
+      if (rateLimit && typeof onModelCooldown === 'function') {
+        try {
+          onModelCooldown({
+            provider,
+            model,
+            status: result.status ?? 429,
+            failure: result.failure ?? 'HTTP 429',
+            cooldownUntil,
+          });
+        } catch (error) {
+          log.warn(`[IA] falha ao notificar cooldown de ${model}: ${error?.message ?? error}`);
+        }
+      }
     }
   }
   if (!attempted) log.warn('[IA] nenhuma chave de IA configurada (GROQ_API_KEY/DEEPSEEK_API_KEY).');

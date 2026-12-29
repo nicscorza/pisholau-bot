@@ -7,6 +7,24 @@ const envNumber = (env, name, fallback, { integer = false, minimum = 0 } = {}) =
   return integer ? Math.floor(parsed) : parsed;
 };
 
+// Limite opcional: vazio/comentado usa o fallback; 0 significa sem limite.
+const envLimit = (env, name, fallback) => {
+  const raw = env?.[name];
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return Math.floor(parsed);
+};
+
+export function parseJidList(raw) {
+  return [...new Set(
+    String(raw ?? '')
+      .split(/[,;\s]+/)
+      .map((jid) => jid.trim())
+      .filter(Boolean),
+  )];
+}
+
 export function getVipSettings(env = process.env) {
   return {
     vipPlusDailyBudgetBrl: envNumber(env, 'VIP_PLUS_DAILY_BUDGET_BRL', 0.05, { minimum: 0 }),
@@ -17,12 +35,14 @@ export function getVipSettings(env = process.env) {
     vipGroupDefaultUserCooldownSec: envNumber(env, 'VIP_GROUP_USER_COOLDOWN_SEC', 5, { integer: true, minimum: 0 }),
     vipGroupDefaultGroupCooldownSec: envNumber(env, 'VIP_GROUP_GROUP_COOLDOWN_SEC', 2, { integer: true, minimum: 0 }),
     vipPlusCooldownSec: envNumber(env, 'VIP_PLUS_COOLDOWN_SEC', 3, { integer: true, minimum: 0 }),
-    freeGroupHourlyLimit: envNumber(env, 'FREE_GROUP_AI_PER_HOUR', 20, { integer: true, minimum: 1 }),
-    freeGroupDailyLimit: envNumber(env, 'FREE_GROUP_AI_PER_DAY', 60, { integer: true, minimum: 1 }),
-    freePrivateHourlyLimit: envNumber(env, 'FREE_PRIVATE_AI_PER_HOUR', 15, { integer: true, minimum: 1 }),
-    freePrivateDailyLimit: envNumber(env, 'FREE_PRIVATE_AI_PER_DAY', 40, { integer: true, minimum: 1 }),
-    vipFriendHourlyLimit: envNumber(env, 'VIP_FRIEND_AI_PER_HOUR', 15, { integer: true, minimum: 1 }),
-    vipFriendDailyLimit: envNumber(env, 'VIP_FRIEND_AI_PER_DAY', 40, { integer: true, minimum: 1 }),
+    // Limites gratuitos em grupo: 0 (ou variável comentada/ausente) desativa o limite.
+    freeGroupHourlyLimit: envLimit(env, 'FREE_GROUP_AI_PER_HOUR', 0),
+    freeGroupDailyLimit: envLimit(env, 'FREE_GROUP_AI_PER_DAY', 0),
+    freePrivateHourlyLimit: envLimit(env, 'FREE_PRIVATE_AI_PER_HOUR', 15),
+    freePrivateDailyLimit: envLimit(env, 'FREE_PRIVATE_AI_PER_DAY', 40),
+    vipFriendHourlyLimit: envLimit(env, 'VIP_FRIEND_AI_PER_HOUR', 15),
+    vipFriendDailyLimit: envLimit(env, 'VIP_FRIEND_AI_PER_DAY', 40),
+    freeAiAllowlistJids: parseJidList(env?.AI_FREE_ALLOWLIST_JIDS),
     cooldownReactionThreshold: envNumber(env, 'VIP_COOLDOWN_REACTION_THRESHOLD', 5, { integer: true, minimum: 1 }),
     cooldownWarningIntervalMs: envNumber(env, 'VIP_COOLDOWN_WARNING_INTERVAL_MS', 120_000, { minimum: 0 }),
     freeLimitWarningIntervalMs: envNumber(env, 'FREE_LIMIT_WARNING_INTERVAL_MS', 15 * 60_000, { minimum: 0 }),
@@ -153,6 +173,16 @@ export function isGroupSlotMember(db, group, ids = [], nowMs = Date.now()) {
  * - VIP: somente os 3 modelos Groq gratuitos
  * - grátis: somente os 3 modelos Groq gratuitos, sujeito a limites e modo economia
  */
+export function isFreeAiAllowlistBlocked(settings, { isGroup = false, groupJid = null } = {}) {
+  const allowlist = settings?.freeAiAllowlistJids ?? [];
+  if (!allowlist.length) return false;
+  // Com a allowlist ativa, a IA gratuita também fica bloqueada no PV;
+  // grupos só passam se o JID estiver listado. VIP/dono são tratados fora daqui.
+  if (!isGroup) return true;
+  const normalized = String(groupJid ?? '').trim().toLowerCase();
+  return !allowlist.some((jid) => String(jid).trim().toLowerCase() === normalized);
+}
+
 export function resolveAiAccess(db, {
   isGroup = false,
   groupJid = null,
@@ -234,22 +264,36 @@ export function freeLimitMultiplier(db, dateKey, nowMs = Date.now()) {
   }
 }
 
+const normalizeLimit = (value) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+};
+
+const reduceLimitInEconomy = (value) => {
+  const limit = normalizeLimit(value);
+  return limit > 0 ? Math.max(1, Math.floor(limit / 2)) : 0;
+};
+
 export function getFreeLimits(isGroup, settings, economy = false) {
-  let hourLimit = isGroup ? settings.freeGroupHourlyLimit : settings.freePrivateHourlyLimit;
-  let dayLimit = isGroup ? settings.freeGroupDailyLimit : settings.freePrivateDailyLimit;
+  let hourLimit = normalizeLimit(
+    isGroup ? settings.freeGroupHourlyLimit : settings.freePrivateHourlyLimit,
+  );
+  let dayLimit = normalizeLimit(
+    isGroup ? settings.freeGroupDailyLimit : settings.freePrivateDailyLimit,
+  );
   if (economy) {
-    hourLimit = Math.max(1, Math.floor(hourLimit / 2));
-    dayLimit = Math.max(1, Math.floor(dayLimit / 2));
+    hourLimit = reduceLimitInEconomy(hourLimit);
+    dayLimit = reduceLimitInEconomy(dayLimit);
   }
   return { hourLimit, dayLimit };
 }
 
 export function getVipFriendLimits(settings, economy = false) {
-  let hourLimit = settings.vipFriendHourlyLimit;
-  let dayLimit = settings.vipFriendDailyLimit;
+  let hourLimit = normalizeLimit(settings.vipFriendHourlyLimit);
+  let dayLimit = normalizeLimit(settings.vipFriendDailyLimit);
   if (economy) {
-    hourLimit = Math.max(1, Math.floor(hourLimit / 2));
-    dayLimit = Math.max(1, Math.floor(dayLimit / 2));
+    hourLimit = reduceLimitInEconomy(hourLimit);
+    dayLimit = reduceLimitInEconomy(dayLimit);
   }
   return { hourLimit, dayLimit };
 }

@@ -104,6 +104,18 @@ CREATE TABLE IF NOT EXISTS ai_free_usage (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_free_usage_scope ON ai_free_usage (date, scope_type, scope_id);
 
+CREATE TABLE IF NOT EXISTS ai_model_usage (
+  date TEXT NOT NULL,
+  hour_key TEXT NOT NULL,
+  model TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT '',
+  requests INTEGER NOT NULL DEFAULT 0,
+  tokens_in INTEGER NOT NULL DEFAULT 0,
+  tokens_out INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (date, hour_key, model)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_model_usage_date ON ai_model_usage (date, model);
+
 CREATE TABLE IF NOT EXISTS user_links (
   lid_jid TEXT PRIMARY KEY,
   pn_jid TEXT NOT NULL UNIQUE,
@@ -964,6 +976,33 @@ export function createDatabase(dbPath) {
     ON CONFLICT(date, hour_key, scope_type, scope_id) DO UPDATE SET
       count = ai_free_usage.count + 1
   `);
+  const upsertAiModelUsageStmt = db.prepare(`
+    INSERT INTO ai_model_usage (
+      date, hour_key, model, provider, requests, tokens_in, tokens_out
+    ) VALUES (
+      @date, @hourKey, @model, @provider, @requests, @tokensIn, @tokensOut
+    )
+    ON CONFLICT(date, hour_key, model) DO UPDATE SET
+      provider = excluded.provider,
+      requests = ai_model_usage.requests + excluded.requests,
+      tokens_in = ai_model_usage.tokens_in + excluded.tokens_in,
+      tokens_out = ai_model_usage.tokens_out + excluded.tokens_out
+  `);
+  const getAiModelHourUsageStmt = db.prepare(`
+    SELECT COALESCE(requests, 0) AS requests,
+      COALESCE(tokens_in, 0) AS tokens_in,
+      COALESCE(tokens_out, 0) AS tokens_out,
+      provider
+    FROM ai_model_usage
+    WHERE date = ? AND hour_key = ? AND model = ?
+  `);
+  const getAiModelDayUsageStmt = db.prepare(`
+    SELECT COALESCE(SUM(requests), 0) AS requests,
+      COALESCE(SUM(tokens_in), 0) AS tokens_in,
+      COALESCE(SUM(tokens_out), 0) AS tokens_out
+    FROM ai_model_usage
+    WHERE date = ? AND model = ?
+  `);
   const checkFreeUsage = (options = {}) => {
     const {
       date, hourKey, scopeType, scopeId,
@@ -972,7 +1011,12 @@ export function createDatabase(dbPath) {
     } = options;
     const hour = getFreeUsageHourStmt.get(date, hourKey, scopeType, scopeId)?.count ?? 0;
     const day = getFreeUsageDayStmt.get(date, scopeType, scopeId)?.total ?? 0;
-    return { allowed: hour < hourLimit && day < dayLimit, hour, day };
+    // Limite 0 (ou inválido/não positivo) desativa aquele teto.
+    const hourLimited = Number.isFinite(Number(hourLimit)) && Number(hourLimit) > 0;
+    const dayLimited = Number.isFinite(Number(dayLimit)) && Number(dayLimit) > 0;
+    const allowed = (!hourLimited || hour < Number(hourLimit))
+      && (!dayLimited || day < Number(dayLimit));
+    return { allowed, hour, day };
   };
   const recordFreeUsageTx = db.transaction((options = {}) => {
     const { date, hourKey, scopeType, scopeId } = options;
@@ -1624,6 +1668,45 @@ export function createDatabase(dbPath) {
       return {
         hour: getFreeUsageHourStmt.get(date, hourKey, scopeType, scopeId)?.count ?? 0,
         day: getFreeUsageDayStmt.get(date, scopeType, scopeId)?.total ?? 0,
+      };
+    },
+    recordAiModelUsage({
+      date,
+      hourKey,
+      model,
+      provider = '',
+      requests = 1,
+      tokensIn = 0,
+      tokensOut = 0,
+    }) {
+      if (!date || !hourKey || !model) {
+        throw new TypeError('date, hourKey e model são obrigatórios');
+      }
+      upsertAiModelUsageStmt.run({
+        date,
+        hourKey,
+        model: String(model),
+        provider: String(provider ?? ''),
+        requests: Math.max(0, Math.floor(Number(requests) || 0)),
+        tokensIn: Math.max(0, Math.floor(Number(tokensIn) || 0)),
+        tokensOut: Math.max(0, Math.floor(Number(tokensOut) || 0)),
+      });
+    },
+    getAiModelUsage({ date, hourKey, model }) {
+      const hourRow = getAiModelHourUsageStmt.get(date, hourKey, model);
+      const dayRow = getAiModelDayUsageStmt.get(date, model);
+      return {
+        hour: {
+          requests: Number(hourRow?.requests ?? 0),
+          tokensIn: Number(hourRow?.tokens_in ?? 0),
+          tokensOut: Number(hourRow?.tokens_out ?? 0),
+          provider: hourRow?.provider ?? '',
+        },
+        day: {
+          requests: Number(dayRow?.requests ?? 0),
+          tokensIn: Number(dayRow?.tokens_in ?? 0),
+          tokensOut: Number(dayRow?.tokens_out ?? 0),
+        },
       };
     },
     getRanking(groupId, gameId = null, limit = 10) {

@@ -55,6 +55,7 @@ import {
 } from '../utils/mediaDownloader.js';
 import { generateReply } from '../services/ai.js';
 import { hasProviderCredentials } from '../services/aiProviders.js';
+import { createAiUsageAlerts } from '../services/aiUsageAlerts.js';
 import {
   canonicalId,
   formatBrl,
@@ -66,6 +67,7 @@ import {
   getVipFriendLimits,
   getLocalDateKey,
   getVipSettings,
+  isFreeAiAllowlistBlocked,
   isGroupSlotMember,
   isVipGroupActive,
   resolveAiAccess,
@@ -580,6 +582,27 @@ export function createRouter({
   }
 
   const say = (ctx, text) => ctx.transport.sendText(ctx.groupJid, text);
+
+  const aiUsageAlerts = createAiUsageAlerts();
+  async function sendLogGroupAlert(transport, message) {
+    if (!logGroupId || typeof transport?.sendText !== 'function') {
+      log.info(`[IA] alerta sem grupo de logs: ${String(message).replace(/\n/g, ' | ')}`);
+      return false;
+    }
+    try {
+      await transport.sendText(logGroupId, message);
+      return true;
+    } catch (error) {
+      log.error(`falha ao enviar alerta de IA ao grupo de logs: ${errMsg(error)}`);
+      return false;
+    }
+  }
+  const notifyModelCooldown = (transport, info = {}) => {
+    void aiUsageAlerts.notifyRateLimitCooldown({
+      ...info,
+      sendAlert: (message) => sendLogGroupAlert(transport, message),
+    });
+  };
   async function sendAiReply(ctx, message, { memberMentions = [], commandHint = null } = {}) {
     const lines = message.split('\n').map((line) => line.trim()).filter(Boolean)
       .slice(0, commandHint ? 2 : 3);
@@ -763,6 +786,38 @@ export function createRouter({
     return { limited: false, remainingMs: 0 };
   }
 
+  async function warnFreeAiAllowlist(ctx, { now }) {
+    // Mesmo cooldown de 15 min por grupo do aviso de limite: dentro da janela
+    // apenas reage com 🤐, sem reenviar texto.
+    const key = ctx.isGroup
+      ? `group:${ctx.groupJid}`
+      : `user:${resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid}`;
+    const lastWarning = freeLimitWarningAt.get(key);
+    if (lastWarning !== undefined && now - lastWarning < FREE_LIMIT_WARNING_COOLDOWN_MS) {
+      try {
+        if (typeof ctx.transport?.react === 'function') {
+          await ctx.transport.react(ctx.groupJid, ctx.key, '🤐');
+        }
+      } catch (error) {
+        log.warn(`[${ctx.groupJid}] falha ao reagir ao bloqueio da IA de teste: ${errMsg(error)}`);
+      }
+      return false;
+    }
+    freeLimitWarningAt.set(key, now);
+    if (freeLimitWarningAt.size > 5_000) {
+      for (const [entryKey, timestamp] of freeLimitWarningAt) {
+        if (now - timestamp >= FREE_LIMIT_WARNING_COOLDOWN_MS) freeLimitWarningAt.delete(entryKey);
+      }
+    }
+    const helpCommand = `${ctx.prefix ?? prefix}ajuda`;
+    await say(
+      ctx,
+      'Opa! Eu sou o Pisholau 👋 No momento, minha IA gratuita está em fase de testes em apenas alguns grupos. ' +
+      `Mas todos os jogos e comandos continuam liberados — manda *${helpCommand}* pra ver tudo que eu faço!`,
+    );
+    return true;
+  }
+
   async function warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, now, vipFriend = false }) {
     // Cooldown fixo de 15 min por grupo (ou por usuário no PV): dentro da janela
     // não reenvia o aviso, apenas reage com 🤐 para sinalizar o bloqueio.
@@ -811,6 +866,13 @@ export function createRouter({
     });
     if (isOwner(ctx) && access.tierAccess === 'free') {
       access = { ...access, tierAccess: 'vip', ownerOverride: true };
+    }
+    if (access.tierAccess === 'free' && isFreeAiAllowlistBlocked(access.settings, {
+      isGroup: Boolean(ctx.isGroup),
+      groupJid: ctx.groupJid,
+    })) {
+      await warnFreeAiAllowlist(ctx, { now });
+      return null;
     }
     if (!skipCooldown) {
       const cooldown = checkAiCooldown(ctx, access, now);
@@ -864,14 +926,41 @@ export function createRouter({
     return { access, now, freeQuota };
   }
 
-  const recordAiUsageFromGate = (gateOrAccess, usage) => {
+  const recordAiUsageFromGate = (gateOrAccess, usage, transport = null) => {
     const gate = gateOrAccess?.access ? gateOrAccess : { access: gateOrAccess, freeQuota: null };
     const access = gate.access;
+    const nowMs = gate.now ?? Date.now();
+    const date = access?.dateKey ?? getLocalDateKey(nowMs);
+    const hourKey = getHourKey(nowMs);
     if (gate.freeQuota && typeof db.recordFreeAiUsage === 'function') {
       try {
         db.recordFreeAiUsage(gate.freeQuota);
       } catch (error) {
         log.warn(`[IA] falha ao registrar cota gratuita de IA: ${errMsg(error)}`);
+      }
+    }
+    // Contabiliza o uso por modelo (inclusive grátis) para os alertas no grupo de logs.
+    if (usage?.model && typeof db.recordAiModelUsage === 'function') {
+      try {
+        db.recordAiModelUsage({
+          date,
+          hourKey,
+          model: usage.model,
+          provider: usage.provider,
+          tokensIn: usage.tokensIn,
+          tokensOut: usage.tokensOut,
+        });
+        void aiUsageAlerts.checkModelUsage({
+          db,
+          provider: usage.provider,
+          model: usage.model,
+          at: nowMs,
+          sendAlert: (message) => sendLogGroupAlert(transport, message),
+        }).catch((error) => {
+          log.warn(`[IA] falha ao verificar alerta de uso de ${usage.model}: ${errMsg(error)}`);
+        });
+      } catch (error) {
+        log.warn(`[IA] falha ao registrar uso por modelo de IA: ${errMsg(error)}`);
       }
     }
     if (!access?.scope || typeof db.recordAiUsage !== 'function') return;
@@ -1766,7 +1855,8 @@ export function createRouter({
         preferDeepSeek: Boolean(gate.access?.canUseDeepSeek),
         maxGroqModels: gate.access?.scope ? Number.POSITIVE_INFINITY : 3,
         fallbackFromDeepSeek: Boolean(gate.access?.scope && !gate.access?.canUseDeepSeek),
-        onUsage: (usage) => recordAiUsageFromGate(gate, usage),
+        onUsage: (usage) => recordAiUsageFromGate(gate, usage, ctx.transport),
+        onModelCooldown: (info) => notifyModelCooldown(ctx.transport, info),
       });
       if (!reply) {
         releaseGreetingOnFailure();
@@ -1900,7 +1990,8 @@ export function createRouter({
         preferDeepSeek: Boolean(gate.access?.canUseDeepSeek),
         maxGroqModels: gate.access?.scope ? Number.POSITIVE_INFINITY : 3,
         fallbackFromDeepSeek: Boolean(gate.access?.scope && !gate.access?.canUseDeepSeek),
-        onUsage: (usage) => recordAiUsageFromGate(gate, usage),
+        onUsage: (usage) => recordAiUsageFromGate(gate, usage, ctx.transport),
+        onModelCooldown: (info) => notifyModelCooldown(ctx.transport, info),
       });
       if (!reply) {
         if (isFirstInteraction) releasePrivateIntroduction(ctx.senderJid);
@@ -5435,7 +5526,8 @@ export function createRouter({
         preferDeepSeek: Boolean(intruderAccess.canUseDeepSeek),
         maxGroqModels: intruderAccess.scope ? Number.POSITIVE_INFINITY : 3,
         fallbackFromDeepSeek: Boolean(intruderAccess.scope && !intruderAccess.canUseDeepSeek),
-        onUsage: (usage) => recordAiUsageFromGate(intruderAccess, usage),
+        onUsage: (usage) => recordAiUsageFromGate(intruderAccess, usage, ctx.transport),
+        onModelCooldown: (info) => notifyModelCooldown(ctx.transport, info),
         extraInstruction:
           `esta mensagem é de ${intruderName} tentando responder à partida individual de ${gameName}, ` +
           `que está aberta para ${playerName}. não processe a resposta, não diga se está certa ou errada e não revele a resposta. ` +
