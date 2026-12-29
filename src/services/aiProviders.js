@@ -64,16 +64,42 @@ export function resolveDeepSeekModel(env = process.env) {
   return String(env.DEEPSEEK_MODEL ?? '').trim() || DEFAULT_DEEPSEEK_MODEL;
 }
 
+/** Tarifas configuráveis do DeepSeek em R$ por 1 milhão de tokens. */
+export function resolveDeepSeekRates(env = process.env) {
+  const input = Number(env.DEEPSEEK_INPUT_COST_PER_1M_BRL);
+  const output = Number(env.DEEPSEEK_OUTPUT_COST_PER_1M_BRL);
+  return {
+    inputPer1M: Number.isFinite(input) && input >= 0 ? input : 1.5,
+    outputPer1M: Number.isFinite(output) && output >= 0 ? output : 6,
+  };
+}
+
+export function estimateDeepSeekCostBrl(tokensIn = 0, tokensOut = 0, env = process.env) {
+  const { inputPer1M, outputPer1M } = resolveDeepSeekRates(env);
+  const input = Math.max(0, Number(tokensIn) || 0);
+  const output = Math.max(0, Number(tokensOut) || 0);
+  return Number((((input * inputPer1M) + (output * outputPer1M)) / 1_000_000).toFixed(6));
+}
+
 /**
  * Cascata padrão: 3 modelos Groq.
- * Quando `preferDeepSeek` for ativado (futuro VIP+/VIP Grupo), DeepSeek vem primeiro.
+ * Quando `preferDeepSeek` for ativado (VIP+/VIP Grupo), DeepSeek vem primeiro.
+ * `maxGroqModels` limita os modelos Groq permitidos (2 para grátis/VIP, 3 no fallback VIP).
  */
-export function resolveProviderCascade({ preferDeepSeek = false, env = process.env } = {}) {
+export function resolveProviderCascade({
+  preferDeepSeek = false,
+  env = process.env,
+  maxGroqModels = 3,
+} = {}) {
   const cascade = [];
   if (preferDeepSeek) {
     cascade.push({ provider: 'deepseek', model: resolveDeepSeekModel(env) });
   }
-  for (const model of resolveGroqModels(env)) {
+  const models = resolveGroqModels(env);
+  const count = Number.isFinite(Number(maxGroqModels))
+    ? Math.max(0, Math.min(models.length, Math.floor(Number(maxGroqModels))))
+    : models.length;
+  for (const model of models.slice(0, count)) {
     cascade.push({ provider: 'groq', model });
   }
   return cascade;
@@ -122,9 +148,23 @@ export async function requestChatCompletion({
 
     const data = await response.json();
     const content = data?.choices?.[0]?.message?.content;
+    const usage = {
+      tokensIn: Math.max(0, Number(
+        data?.usage?.prompt_tokens
+        ?? data?.usage?.input_tokens
+        ?? data?.usage?.promptTokens
+        ?? 0,
+      ) || 0),
+      tokensOut: Math.max(0, Number(
+        data?.usage?.completion_tokens
+        ?? data?.usage?.output_tokens
+        ?? data?.usage?.completionTokens
+        ?? 0,
+      ) || 0),
+    };
     return typeof content === 'string' && content.trim()
-      ? { content, failure: null }
-      : { content: null, failure: 'resposta vazia' };
+      ? { content, failure: null, usage }
+      : { content: null, failure: 'resposta vazia', usage };
   } catch (error) {
     const timedOut = error instanceof Error &&
       ['TimeoutError', 'AbortError'].includes(error.name);

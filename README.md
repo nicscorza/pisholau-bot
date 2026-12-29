@@ -50,7 +50,15 @@ Diferentes jogadores podem manter partidas individuais simultâneas no mesmo gru
 - `!xp` / `!xp on` / `!xp off` — consulta ou altera o XP por mensagem no grupo (admins).
 - `!perfil` — mostra seu nível, XP, moedas e estatísticas por jogo; `!perfil @pessoa` consulta o perfil de alguém. `!profile` também funciona.
 - `!bio <texto|limpar>` — define ou apaga a bio exibida no card de perfil (até 60 caracteres).
-- `!vip` — consulta os benefícios VIP e informa se seu acesso está ativo.
+- `!vip` — consulta os benefícios VIP, planos disponíveis e informa se seu acesso está ativo.
+- `!vip status` — mostra plano atual, validade, slots do VIP Grupo, provedor de IA (`DeepSeek`/`Fallback Groq`) e gasto de hoje (ex.: `R$ 0,09 / R$ 0,25`).
+- `!vip lista` / `!listavip` — lista numerada de usuários VIP amigo; `!vip+ lista` / `!listavipplus` — lista numerada de VIP+ com cota diária.
+- `!vip grupos` / `!listavipgrupo` — lista numerada de VIP Grupos com JID, responsável, cooldowns, validade e slots.
+- `!gastos` / `!vip gastos` — gastos de IA de hoje por VIP Grupo e VIP+, marcando cotas atingidas/fallback Groq.
+- `!vip cooldown <user_sec> <group_sec>` — ajusta cooldowns do VIP Grupo atual; `!vip cooldown <numero|group_jid> <user_sec> <group_sec>` ajusta remotamente (dono do bot ou responsável pelo grupo).
+- `!darvip @pessoa` — concede VIP amigo (dono do bot) ou adiciona slot no VIP Grupo (dono do grupo ou dono do bot, respeitando `max_slots`).
+- `!darvipamigo <@usuario|jid> [dias=30]`, `!darvipplus <@usuario|jid> [dias=30] [cota_dia=0.05]`, `!vipgrupo <@responsavel|jid> [group_jid] [dias=30] [max_slots=5]` — gestão exclusiva do dono do bot.
+- `!remvip @pessoa`, `!removervip <numero|jid>`, `!removervipplus <numero|jid>`, `!removervipgrupo <numero_do_grupo|group_jid> [numero_do_slot|user_jid]` — remoção de VIP/VIP+/VIP Grupo ou de um slot.
 - `!foto` — para VIPs, atualiza a foto de perfil personalizada exibida nos cards do bot com uma imagem enviada junto do comando ou respondida com ele (salva em `data/perfil_vip/`).
 - `!bg` — para VIPs, define como background do perfil uma imagem enviada junto do comando ou respondida com ele.
 - `!loja` — lista backgrounds, temas, itens para jogos e seu saldo.
@@ -215,8 +223,29 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | `TTS_VOICE` | Voz do Edge TTS usada em `!tts` / `!falar`. | `pt-BR-AntonioNeural` |
 | `GROQ_API_KEY` | Chave da Groq para a cascata de IA (3 modelos). | *(vazio)* |
 | `GROQ_MODELS` | Lista opcional de modelos Groq separados por vírgula; se vazia, usa `GROQ_MODEL`, `GROQ_FALLBACK_MODEL` e `GROQ_FALLBACK_MODEL_2`. | `openai/gpt-oss-120b,openai/gpt-oss-20b,llama-3.1-8b-instant` |
-| `DEEPSEEK_API_KEY` | Chave do DeepSeek, pronto para ser o provedor principal de VIP+/VIP Grupo (desativado por padrão enquanto o sistema VIP não existe). | *(vazio)* |
+| `DEEPSEEK_API_KEY` | Chave do DeepSeek, provedor principal de VIP+ e VIP Grupo (quando ausente ou sem cota, cai para o fallback Groq). | *(vazio)* |
 | `DEEPSEEK_MODEL` | Modelo DeepSeek usado quando o provedor for acionado. | `deepseek-chat` |
+| `DEEPSEEK_INPUT_COST_PER_1M_BRL` | Custo estimado de entrada do DeepSeek em R$ por 1 milhão de tokens. | `1.5` |
+| `DEEPSEEK_OUTPUT_COST_PER_1M_BRL` | Custo estimado de saída do DeepSeek em R$ por 1 milhão de tokens. | `6` |
+| `VIP_PLUS_DAILY_BUDGET_BRL` | Cota diária padrão de DeepSeek do VIP+ em R$. | `0.05` |
+| `VIP_GROUP_DAILY_BUDGET_BRL` | Cota diária compartilhada padrão do VIP Grupo em R$. | `0.25` |
+| `VIP_GROUP_DEFAULT_DAYS` / `VIP_FRIEND_DEFAULT_DAYS` | Validade padrão, em dias, de VIP Grupo e VIP amigo/VIP+. | `30` |
+| `VIP_GROUP_DEFAULT_MAX_SLOTS` | Quantidade padrão de slots do VIP Grupo (inclui o responsável). | `5` |
+| `VIP_GROUP_USER_COOLDOWN_SEC` / `VIP_GROUP_GROUP_COOLDOWN_SEC` | Cooldown padrão do VIP Grupo por usuário e por grupo, em segundos. | `5` / `2` |
+| `VIP_PLUS_COOLDOWN_SEC` | Cooldown padrão do VIP+ em conversa privada, em segundos. | `3` |
+| `FREE_GROUP_AI_PER_HOUR` / `FREE_GROUP_AI_PER_DAY` | Limites gratuitos de IA em grupo por hora e por dia (reduzidos pela metade no modo economia). | `20` / `60` |
+| `FREE_PRIVATE_AI_PER_HOUR` / `FREE_PRIVATE_AI_PER_DAY` | Limites gratuitos de IA no privado por hora e por dia (reduzidos pela metade no modo economia). | `15` / `40` |
+| `VIP_COOLDOWN_REACTION_THRESHOLD` | Quantidade de reações `🤐` de cooldown antes do aviso amigável de alta demanda. | `5` |
+| `VIP_COOLDOWN_WARNING_INTERVAL_MS` | Intervalo mínimo entre avisos de alta demanda no mesmo escopo, em milissegundos. | `120000` |
+| `FREE_LIMIT_WARNING_INTERVAL_MS` | Intervalo mínimo entre avisos de limite gratuito no mesmo escopo, em milissegundos. | `30000` |
+
+### Sistema VIP e IA
+
+- **VIP** (amigo/cortesia): benefícios de perfil/temas e IA apenas nos modelos Groq 1 e 2, sem DeepSeek.
+- **VIP+**: cota diária individual de DeepSeek (padrão `R$ 0,05/dia`); ao atingir a cota ou em erro, usa o fallback Groq com os 3 modelos.
+- **VIP Grupo**: cota compartilhada de DeepSeek (padrão `R$ 0,25/dia`, reiniciada à meia-noite), slots com o responsável no slot 1, cooldowns por usuário/grupo e fallback Groq com os 3 modelos. Convidados do grupo têm os benefícios do grupo, mas no privado continuam com IA gratuita (Groq 1 e 2) a menos que também sejam VIP+.
+- O modelo Groq 3 é reservado ao fallback de VIP+/VIP Grupo. Enquanto algum VIP+/VIP Grupo estiver em fallback Groq no dia, o modo economia reduz pela metade os limites gratuitos de IA.
+- Em cooldown, o bot reage com `🤐` em vez de mandar texto; após algumas reações seguidas envia um aviso amigável, com limite de um aviso a cada 2 minutos por escopo. Limites gratuitos avisam no máximo uma vez a cada 30 segundos e indicam `!vip`.
 
 `GARTIC_TIME_SCALE` é opcional e está comentada no `.env.example`. Não compartilhe nem versione o `.env` ou os arquivos de sessão em `auth_info/`.
 

@@ -17,6 +17,7 @@ export function createIdentityStore(db) {
     SELECT EXISTS (SELECT 1 FROM game_wins WHERE user_id = @id)
       OR EXISTS (SELECT 1 FROM user_items WHERE user_jid = @id)
       OR EXISTS (SELECT 1 FROM vip_users WHERE user_jid = @id)
+      OR EXISTS (SELECT 1 FROM vip_slots WHERE user_jid = @id)
       OR EXISTS (
         SELECT 1 FROM user_profiles WHERE user_jid = @id AND (
           coins > 0 OR hints > 0 OR skips > 0 OR xp > 0 OR daily_streak > 0
@@ -54,10 +55,32 @@ export function createIdentityStore(db) {
       purchased_at = MIN(purchased_at, excluded.purchased_at)
   `);
   const mergeVip = db.prepare(`
-    INSERT INTO vip_users (user_jid, granted_at)
-    SELECT @to, granted_at FROM vip_users WHERE user_jid = @from
-    ON CONFLICT(user_jid) DO UPDATE SET granted_at = COALESCE(MIN(granted_at, excluded.granted_at), granted_at)
+    INSERT INTO vip_users (user_jid, granted_at, tier, expires_at, daily_budget_brl, granted_by)
+    SELECT @to, granted_at, tier, expires_at, daily_budget_brl, granted_by
+    FROM vip_users WHERE user_jid = @from
+    ON CONFLICT(user_jid) DO UPDATE SET
+      granted_at = COALESCE(MIN(vip_users.granted_at, excluded.granted_at), vip_users.granted_at, excluded.granted_at),
+      tier = CASE
+        WHEN vip_users.tier = 'vip+' OR excluded.tier = 'vip+' THEN 'vip+'
+        ELSE COALESCE(vip_users.tier, excluded.tier, 'vip')
+      END,
+      expires_at = CASE
+        WHEN vip_users.expires_at IS NULL OR vip_users.expires_at = '' THEN excluded.expires_at
+        WHEN excluded.expires_at IS NULL OR excluded.expires_at = '' THEN vip_users.expires_at
+        WHEN excluded.expires_at > vip_users.expires_at THEN excluded.expires_at
+        ELSE vip_users.expires_at
+      END,
+      daily_budget_brl = MAX(COALESCE(vip_users.daily_budget_brl, 0), COALESCE(excluded.daily_budget_brl, 0)),
+      granted_by = COALESCE(vip_users.granted_by, excluded.granted_by)
   `);
+  const mergeVipSlots = db.prepare(`
+    INSERT INTO vip_slots (group_jid, user_jid, granted_by, granted_at)
+    SELECT group_jid, @to, granted_by, granted_at FROM vip_slots WHERE user_jid = @from
+    ON CONFLICT(group_jid, user_jid) DO NOTHING
+  `);
+  const transferVipGroupOwnership = db.prepare(
+    'UPDATE vip_groups SET owner_jid = @to WHERE owner_jid = @from',
+  );
   const mergeGroupXp = db.prepare(`
     INSERT INTO group_message_xp (
       group_id, user_id, user_name, xp, messages, last_message_at, updated_at
@@ -131,11 +154,14 @@ export function createIdentityStore(db) {
       mergeWins.run({ from, to });
       mergeItems.run({ from, to });
       mergeVip.run({ from, to });
+      mergeVipSlots.run({ from, to });
+      transferVipGroupOwnership.run({ from, to });
       mergeGroupXp.run({ from, to });
       db.prepare('DELETE FROM user_profiles WHERE user_jid = ?').run(from);
       db.prepare('DELETE FROM game_wins WHERE user_id = ?').run(from);
       db.prepare('DELETE FROM user_items WHERE user_jid = ?').run(from);
       db.prepare('DELETE FROM vip_users WHERE user_jid = ?').run(from);
+      db.prepare('DELETE FROM vip_slots WHERE user_jid = ?').run(from);
       db.prepare('DELETE FROM group_message_xp WHERE user_id = ?').run(from);
       db.prepare('UPDATE user_links SET canonical_jid = ? WHERE lid_jid = ?').run(to, to);
       report.push({ from, to, duplicateItems });

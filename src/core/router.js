@@ -54,6 +54,23 @@ import {
   resolveStickerMediaFromUrl,
 } from '../utils/mediaDownloader.js';
 import { generateReply } from '../services/ai.js';
+import { hasProviderCredentials } from '../services/aiProviders.js';
+import {
+  canonicalId,
+  formatBrl,
+  formatDate,
+  formatDateTime,
+  freeLimitMultiplier,
+  getFreeLimits,
+  getHourKey,
+  getLocalDateKey,
+  getVipSettings,
+  isGroupSlotMember,
+  isVipGroupActive,
+  resolveAiAccess,
+  resolveUserVip,
+  resolveVipGroup,
+} from '../services/vip.js';
 import { createAutoResponder } from '../services/autoResponses.js';
 import {
   MAX_TTS_CHARS,
@@ -666,6 +683,157 @@ export function createRouter({
     return reward;
   };
   const heavyCooldown = createCooldownLimiter();
+  const aiCooldownLast = new Map();
+  const aiCooldownFeedbackCounters = new Map();
+  const aiCooldownWarningAt = new Map();
+  const freeLimitWarningAt = new Map();
+
+  const aiCooldownScopeKey = (ctx) => (ctx.isGroup
+    ? `group:${ctx.groupJid}`
+    : `private:${resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid}`);
+
+  async function reactToAiCooldownFeedback(ctx, settings = getVipSettings()) {
+    const scopeKey = aiCooldownScopeKey(ctx);
+    try {
+      if (typeof ctx.transport.react === 'function') {
+        await ctx.transport.react(ctx.groupJid, ctx.key, '🤐');
+      }
+    } catch (error) {
+      log.warn(`[${ctx.groupJid}] falha ao reagir ao cooldown da IA: ${errMsg(error)}`);
+    }
+    const now = Date.now();
+    const count = (aiCooldownFeedbackCounters.get(scopeKey) ?? 0) + 1;
+    const threshold = Math.max(1, Number(settings.cooldownReactionThreshold) || 5);
+    if (count < threshold) {
+      aiCooldownFeedbackCounters.set(scopeKey, count);
+      return;
+    }
+    aiCooldownFeedbackCounters.set(scopeKey, 0);
+    const lastWarning = aiCooldownWarningAt.get(scopeKey);
+    const interval = Math.max(0, Number(settings.cooldownWarningIntervalMs) || 0);
+    if (lastWarning !== undefined && now - lastWarning < interval) return;
+    aiCooldownWarningAt.set(scopeKey, now);
+    await say(ctx, 'Opa, tô com muita demanda agora! Respira um pouquinho e já te respondo 😅');
+  }
+
+  function checkAiCooldown(ctx, access, now = Date.now()) {
+    if (isOwner(ctx)) return { limited: false, remainingMs: 0 };
+    const userId = resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid;
+    const checks = [];
+    const settings = access.settings ?? getVipSettings();
+    if (access.tierAccess === 'vip_grupo' && access.groupVip) {
+      const userMs = Math.max(0, Number(access.groupVip.user_cooldown_sec ?? settings.vipGroupDefaultUserCooldownSec)) * 1_000;
+      const groupMs = Math.max(0, Number(access.groupVip.group_cooldown_sec ?? settings.vipGroupDefaultGroupCooldownSec)) * 1_000;
+      checks.push({ key: `vip-group-user:${ctx.groupJid}:${userId}`, ms: userMs });
+      checks.push({ key: `vip-group-chat:${ctx.groupJid}`, ms: groupMs });
+    } else if (access.tierAccess === 'vip+') {
+      checks.push({
+        key: `vip-plus:${ctx.isGroup ? ctx.groupJid : 'pv'}:${userId}`,
+        ms: Math.max(0, Number(settings.vipPlusCooldownSec) || 0) * 1_000,
+      });
+    } else {
+      checks.push({
+        key: `ai:${ctx.isGroup ? ctx.groupJid : 'pv'}:${userId}`,
+        ms: Math.max(0, Number(aiCooldownMs) || 0),
+      });
+    }
+    let limited = false;
+    let remainingMs = 0;
+    for (const check of checks) {
+      if (!(check.ms > 0)) continue;
+      const previous = aiCooldownLast.get(check.key);
+      if (previous !== undefined && now - previous < check.ms) {
+        limited = true;
+        remainingMs = Math.max(remainingMs, check.ms - (now - previous));
+      }
+    }
+    if (limited) return { limited: true, remainingMs };
+    for (const check of checks) {
+      if (check.ms > 0) aiCooldownLast.set(check.key, now);
+    }
+    if (aiCooldownLast.size > 5_000) {
+      for (const [key, timestamp] of aiCooldownLast) {
+        if (now - timestamp > 3_600_000) aiCooldownLast.delete(key);
+      }
+    }
+    return { limited: false, remainingMs: 0 };
+  }
+
+  async function warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, settings, now }) {
+    const key = `${scopeType}:${scopeId}`;
+    const lastWarning = freeLimitWarningAt.get(key);
+    const interval = Math.max(0, Number(settings.freeLimitWarningIntervalMs) || 0);
+    if (lastWarning !== undefined && now - lastWarning < interval) return;
+    freeLimitWarningAt.set(key, now);
+    const where = ctx.isGroup ? 'deste grupo' : 'seu atendimento privado';
+    await say(
+      ctx,
+      `⏳ O limite gratuito de IA ${where} foi atingido (${hourLimit}/hora e ${dayLimit}/dia). ` +
+        `Use *${ctx.prefix}vip* para liberar mais respostas.`,
+    );
+  }
+
+  /**
+   * Valida acesso VIP, cooldown e limites gratuitos antes de chamar a IA.
+   * Retorna `{ access, now }` quando liberado, ou `null` após reação/aviso.
+   */
+  async function prepareAiRequest(ctx, { skipCooldown = false } = {}) {
+    const now = Date.now();
+    let access = resolveAiAccess(db, {
+      isGroup: Boolean(ctx.isGroup),
+      groupJid: ctx.groupJid,
+      userIds: senderIds(ctx),
+      nowMs: now,
+    });
+    if (isOwner(ctx) && access.tierAccess === 'free') {
+      access = { ...access, tierAccess: 'vip', ownerOverride: true };
+    }
+    if (!skipCooldown) {
+      const cooldown = checkAiCooldown(ctx, access, now);
+      if (cooldown.limited) {
+        await reactToAiCooldownFeedback(ctx, access.settings);
+        return null;
+      }
+    }
+    if (access.tierAccess === 'free') {
+      const settings = access.settings;
+      const economy = freeLimitMultiplier(db, access.dateKey, now) < 1;
+      const { hourLimit, dayLimit } = getFreeLimits(Boolean(ctx.isGroup), settings, economy);
+      const scopeType = ctx.isGroup ? 'group' : 'user';
+      const scopeId = ctx.isGroup
+        ? ctx.groupJid
+        : (resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid);
+      const usage = typeof db.consumeFreeAiUsage === 'function'
+        ? db.consumeFreeAiUsage({
+            date: access.dateKey,
+            hourKey: getHourKey(now),
+            scopeType,
+            scopeId,
+            hourLimit,
+            dayLimit,
+          })
+        : { allowed: true };
+      if (!usage.allowed) {
+        await warnFreeAiLimit(ctx, { scopeType, scopeId, hourLimit, dayLimit, settings, now });
+        return null;
+      }
+    }
+    return { access, now };
+  }
+
+  const recordAiUsageFromGate = (access, usage) => {
+    if (!access?.scope || typeof db.recordAiUsage !== 'function') return;
+    db.recordAiUsage({
+      date: access.dateKey,
+      scopeType: access.scope.type,
+      scopeId: access.scope.id,
+      provider: usage.provider,
+      tokensIn: usage.tokensIn,
+      tokensOut: usage.tokensOut,
+      costBrl: usage.costBrl,
+    });
+  };
+
   async function enforceHeavyCooldown(ctx, scope, cooldownLimitMs) {
     if (!(cooldownLimitMs > 0)) return false;
     if (isOwner(ctx)) return false; // dono fica isento
@@ -1412,7 +1580,7 @@ export function createRouter({
       .replaceAll('\u0002', activePrefix);
     const escapedPrefix = String(activePrefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const commandSet = new Set(
-      [...help.matchAll(new RegExp(`${escapedPrefix}([a-z0-9]+)`, 'gi'))]
+      [...help.matchAll(new RegExp(`${escapedPrefix}([a-z0-9+]+)`, 'gi'))]
         .map((match) => `${activePrefix}${match[1]}`),
     );
     for (const game of games) {
@@ -1447,7 +1615,7 @@ export function createRouter({
   async function respondToBotInteraction(
     ctx,
     history,
-    { queueOnFailure = true, skipCooldown = false, recovering = false } = {},
+    { queueOnFailure = true, skipCooldown = false, recovering = false, prepared = null } = {},
   ) {
     const messageKey = aiMessageKey(ctx.groupJid, ctx.key);
     if (messageKey && (completedAiMessages.has(messageKey) || processingAiMessages.has(messageKey))) {
@@ -1458,6 +1626,8 @@ export function createRouter({
       const gs = db.getGroupSettings(ctx.groupJid);
       if (!gs.bot_enabled || !gs.ai_enabled) return false;
     }
+    const gate = prepared ?? await prepareAiRequest(ctx, { skipCooldown });
+    if (!gate) return false;
     if (messageKey) processingAiMessages.add(messageKey);
     const greetingKey = ctx.isGroup ? `group:${ctx.groupJid}` : null;
     const firstTime = greetingKey ? claimGreeting(greetingKey) : false;
@@ -1519,7 +1689,7 @@ export function createRouter({
         botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
         onCooldown: () => { cooledDown = true; },
         history,
-        skipCooldown,
+        skipCooldown: true,
         isOwner: isOwner(ctx),
         ownerName,
         ownerJid,
@@ -1530,6 +1700,10 @@ export function createRouter({
         groupMembers: members,
         chosenMember,
         extraInstruction: contextInstruction,
+        preferDeepSeek: Boolean(gate.access?.canUseDeepSeek),
+        maxGroqModels: gate.access?.scope ? 3 : 2,
+        fallbackFromDeepSeek: Boolean(gate.access?.scope && !gate.access?.canUseDeepSeek),
+        onUsage: (usage) => recordAiUsageFromGate(gate.access, usage),
       });
       if (!reply) {
         releaseGreetingOnFailure();
@@ -1634,12 +1808,14 @@ export function createRouter({
     });
     return reprocessingAiMentions;
   }
-  async function respondToPrivateMessage(ctx, history, isFirstInteraction) {
+  async function respondToPrivateMessage(ctx, history, isFirstInteraction, prepared = null) {
     const messageKey = aiMessageKey(ctx.groupJid, ctx.key);
     if (messageKey && (completedAiMessages.has(messageKey) || processingAiMessages.has(messageKey))) {
       return;
     }
     if (isStale(ctx.sentAt)) return;
+    const gate = prepared ?? await prepareAiRequest(ctx);
+    if (!gate) return;
     if (messageKey) processingAiMessages.add(messageKey);
     let cooledDown = false;
     try {
@@ -1653,9 +1829,14 @@ export function createRouter({
         botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
         onCooldown: () => { cooledDown = true; },
         history,
+        skipCooldown: true,
         isOwner: isOwner(ctx),
         ownerName,
         ownerJid: ownerJids()[0] ?? '',
+        preferDeepSeek: Boolean(gate.access?.canUseDeepSeek),
+        maxGroqModels: gate.access?.scope ? 3 : 2,
+        fallbackFromDeepSeek: Boolean(gate.access?.scope && !gate.access?.canUseDeepSeek),
+        onUsage: (usage) => recordAiUsageFromGate(gate.access, usage),
       });
       if (!reply) {
         if (isFirstInteraction) releasePrivateIntroduction(ctx.senderJid);
@@ -1889,7 +2070,8 @@ export function createRouter({
         `• ${p}temas / ${p}tema <id> — lista ou equipa um tema de perfil\n` +
         `• ${p}ver <tema> — pré-visualiza um tema\n` +
         `• ${p}equipar <id|default> — reequipa um background salvo\n` +
-        `• ${p}vip — benefícios VIP · ${p}foto / ${p}bg — personalização (VIP)\n` +
+        `• ${p}vip — benefícios VIP · ${p}vip status — status/plano/cota · ${p}foto / ${p}bg — personalização (VIP)\n` +
+        `• ${p}vip lista (${p}listavip) · ${p}vip+ lista (${p}listavipplus) · ${p}vip grupos (${p}listavipgrupo) · ${p}gastos (${p}vip gastos)\n` +
         `• ${p}ranking [jogo|xp|ricos] [geral] — rankings\n\n` +
         `↩️ Menu principal: *${p}ajuda*`
       );
@@ -1968,6 +2150,14 @@ export function createRouter({
         `• ${p}bot on/off (${p}ativar / ${p}desativar) — liga ou desliga o bot neste grupo\n` +
         `• ${p}darvip @pessoa — concede VIP\n` +
         `• ${p}remvip @pessoa — remove VIP\n` +
+        `• ${p}darvipamigo <@usuario|jid> [dias=30] — concede VIP amigo\n` +
+        `• ${p}darvipplus <@usuario|jid> [dias=30] [cota_dia=0.05] — concede VIP+ com cota diária\n` +
+        `• ${p}vipgrupo <@responsavel|jid> [group_jid] [dias=30] [max_slots=5] — ativa VIP Grupo\n` +
+        `• ${p}listavip (${p}vip lista) · ${p}listavipplus (${p}vip+ lista) · ${p}listavipgrupo (${p}vip grupos)\n` +
+        `• ${p}removervip <numero|jid> · ${p}removervipplus <numero|jid>\n` +
+        `• ${p}removervipgrupo <numero_do_grupo|group_jid> [numero_do_slot|user_jid]\n` +
+        `• ${p}vip cooldown <user_sec> <group_sec> (ou <numero|group_jid> <user_sec> <group_sec>)\n` +
+        `• ${p}gastos (${p}vip gastos) — gastos de IA de hoje por VIP Grupo/VIP+\n` +
         `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
         `• ${p}aviso <texto> — envia anúncio aos grupos ativos\n` +
         `  Flags: \`--titulo "TÍTULO"\`, \`--hora HH:MM\`, \`--em 30m/2h\`, \`--simular\`, \`--aqui\`\n` +
@@ -1987,6 +2177,10 @@ export function createRouter({
         `👑 *Dono do Bot* (${p}ajuda dono)\n\n` +
         `• ${p}darvip @pessoa — concede VIP\n` +
         `• ${p}remvip @pessoa — remove VIP\n` +
+        `• ${p}darvipamigo <@usuario|jid> [dias] · ${p}darvipplus <@usuario|jid> [dias] [cota_dia] · ${p}vipgrupo <@responsavel|jid> [group_jid] [dias] [max_slots]\n` +
+        `• ${p}listavip / ${p}vip lista · ${p}listavipplus / ${p}vip+ lista · ${p}listavipgrupo / ${p}vip grupos\n` +
+        `• ${p}removervip <numero|jid> · ${p}removervipplus <numero|jid> · ${p}removervipgrupo <numero_do_grupo|group_jid> [numero_do_slot|user_jid]\n` +
+        `• ${p}vip cooldown <user_sec> <group_sec> · ${p}gastos / ${p}vip gastos\n` +
         `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
         `• ${p}bot on/off (${p}ativar / ${p}desativar) · ${p}aviso · ${p}responder · ${p}backup · ${p}status`
       : '';
@@ -2025,7 +2219,8 @@ export function createRouter({
       `• ${p}perfil [@pessoa] — card e stats · ${p}bio <texto|limpar>\n` +
       `• ${p}casar @pessoa · ${p}aceitar · ${p}divorcio (${p}divorciar) · ${p}ship [@pessoa | Nome | Nome1 e Nome2]\n` +
       `• ${p}temas · ${p}tema <id> · ${p}ver <tema> · ${p}equipar <id|default>\n` +
-      `• ${p}vip — benefícios e personalização · ${p}foto / ${p}bg — exclusivos VIP\n\n` +
+      `• ${p}vip — benefícios e planos · ${p}vip status — status/cota · ${p}foto / ${p}bg — exclusivos VIP\n` +
+      `• ${p}vip lista (${p}listavip) · ${p}vip+ lista (${p}listavipplus) · ${p}vip grupos (${p}listavipgrupo) · ${p}gastos (${p}vip gastos)\n\n` +
       `📥 *Downloads* (${p}downloads)\n\n` +
       `• ${p}baixar <link> — baixa vídeo (YouTube, TikTok, Instagram, X etc.)\n` +
       `• ${p}mp3 <link ou nome> — baixa uma música individual em MP3\n\n` +
@@ -2153,6 +2348,318 @@ export function createRouter({
     } finally {
       await cleanupTempDir(tempDir);
     }
+  }
+
+  // ---- Ajudantes do sistema VIP ----
+  const vipJidPattern = /@(s\.whatsapp\.net|lid|g\.us)$/i;
+  const vipLooksLikeJid = (value) => vipJidPattern.test(String(value ?? '').trim().replace(/^@/, ''));
+  const vipParseJidToken = (value) => {
+    const raw = String(value ?? '').trim().replace(/^@/, '');
+    if (!raw) return null;
+    if (vipJidPattern.test(raw)) return raw;
+    if (/^\d{8,}$/.test(raw)) return `${raw}@s.whatsapp.net`;
+    return null;
+  };
+  const vipSameId = (a, b) => Boolean(
+    a && b && resolveCanonicalId(a) === resolveCanonicalId(b),
+  );
+  const vipMention = (jid) => `@${jidToNumber(jid)}`;
+  const vipIsGroupOwner = (ctx, group) => Boolean(
+    group && senderIds(ctx).some((id) => vipSameId(id, group.owner_jid)),
+  );
+  const vipParsePositiveInt = (value, fallback) => {
+    if (value === undefined || value === null || value === '') return fallback;
+    if (!/^\d+$/.test(String(value))) return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : null;
+  };
+  const vipParseNonNegativeInt = (value, fallback) => {
+    if (value === undefined || value === null || value === '') return fallback;
+    if (!/^\d+$/.test(String(value))) return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : null;
+  };
+  const vipParseBudget = (value, fallback) => {
+    if (value === undefined || value === null || value === '') return fallback;
+    const normalized = String(value).trim().replace(',', '.');
+    if (!/^\d+(?:\.\d+)?$/.test(normalized)) return null;
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  };
+  const vipResolveTargetUser = (ctx, args = [], startIndex = 0) => {
+    if (ctx.mentionedJids?.length) {
+      const jid = ctx.mentionedJids[0];
+      const token = String(args[startIndex] ?? '');
+      const consume = token.startsWith('@') || Boolean(vipParseJidToken(token));
+      return { jid, nextIndex: consume ? startIndex + 1 : startIndex };
+    }
+    if (ctx.repliedJid) return { jid: ctx.repliedJid, nextIndex: startIndex };
+    const parsed = vipParseJidToken(args[startIndex]);
+    if (parsed) return { jid: parsed, nextIndex: startIndex + 1 };
+    return null;
+  };
+  const vipResolveGroupRef = (raw) => {
+    const token = String(raw ?? '').trim();
+    if (!token) return null;
+    const groups = db.listVipGroups();
+    if (/^\d+$/.test(token)) return groups[Number(token) - 1] ?? null;
+    return groups.find((group) => group.group_jid === token
+      || vipSameId(group.group_jid, token)) ?? db.getVipGroup(token) ?? null;
+  };
+  const vipGroupDisplayName = async (ctx, groupJid) => {
+    if (ctx.groupJid === groupJid && ctx.groupName) return String(ctx.groupName).trim() || null;
+    if (typeof ctx.transport?.getGroupMetadata === 'function') {
+      try {
+        const meta = await ctx.transport.getGroupMetadata(groupJid);
+        if (meta?.subject) return String(meta.subject).trim() || null;
+      } catch {
+        /* metadados indisponíveis */
+      }
+    }
+    return null;
+  };
+  const vipExpiryLabel = (expiresAt) => (expiresAt
+    ? `${formatDateTime(expiresAt)}`
+    : 'sem expiração');
+  const vipUserLine = (user, index, tier) => {
+    const parts = [
+      `${index + 1}. ${vipMention(user.user_jid)} (\`${user.user_jid}\`)`,
+      tier === 'vip+' ? `cota ${formatBrl(user.daily_budget_brl)}/dia` : 'VIP amigo',
+      `validade: ${vipExpiryLabel(user.expires_at)}`,
+    ];
+    if (user.active === false) parts.push('⚠️ expirado');
+    return parts.join(' · ');
+  };
+  const vipGroupLine = (group, index) => {
+    const slots = Array.isArray(group.slots) ? group.slots : [];
+    const lines = [
+      `${index + 1}. *${group.group_name || 'Grupo VIP'}*`,
+      `   JID: \`${group.group_jid}\``,
+      `   Dono: ${vipMention(group.owner_jid)} (\`${group.owner_jid}\`)`,
+      `   Status: ${group.active ? 'ativo ✅' : 'inativo/vencido 🔒'} · Expira: ${vipExpiryLabel(group.expires_at)}`,
+      `   Cooldowns: ${group.user_cooldown_sec}s/usuário + ${group.group_cooldown_sec}s/grupo`,
+      `   Cota diária: ${formatBrl(group.daily_budget_brl)} · Slots: ${slots.length}/${group.max_slots}`,
+    ];
+    if (slots.length) {
+      for (const [slotIndex, slot] of slots.entries()) {
+        lines.push(
+          `   ${slotIndex + 1}. ${vipMention(slot.user_jid)} (\`${slot.user_jid}\`)` +
+            (slot.is_owner || vipSameId(slot.user_jid, group.owner_jid) ? ' — dono' : ''),
+        );
+      }
+    } else {
+      lines.push('   (sem slots)');
+    }
+    return lines.join('\n');
+  };
+  const vipListsMentions = (users = []) => [...new Set(users.map((user) => user.user_jid).filter(Boolean))];
+
+  async function vipSend(ctx, text, mentions = []) {
+    if (mentions.length) {
+      await ctx.transport.sendText(ctx.groupJid, text, mentions);
+    } else {
+      await say(ctx, text);
+    }
+  }
+
+  async function vipListUsers(ctx, tier) {
+    const users = db.listVipUsers(tier);
+    if (!users.length) {
+      await say(ctx, tier === 'vip+'
+        ? '📋 Nenhum usuário VIP+ cadastrado.'
+        : '📋 Nenhum usuário VIP amigo cadastrado.');
+      return;
+    }
+    const title = tier === 'vip+' ? '💎 *Lista VIP+*' : '💎 *Lista VIP*';
+    const lines = users.map((user, index) => vipUserLine(user, index, tier));
+    await vipSend(ctx, `${title}\n\n${lines.join('\n')}`, vipListsMentions(users));
+  }
+
+  async function vipListGroups(ctx) {
+    const groups = db.listVipGroups();
+    if (!groups.length) {
+      await say(ctx, '📋 Nenhum VIP Grupo cadastrado.');
+      return;
+    }
+    const mentions = [];
+    for (const group of groups) {
+      if (group.owner_jid) mentions.push(group.owner_jid);
+      for (const slot of group.slots ?? []) if (slot.user_jid) mentions.push(slot.user_jid);
+    }
+    const text = `💎 *Lista de VIP Grupos*\n\n${groups
+      .map((group, index) => vipGroupLine(group, index))
+      .join('\n\n')}`;
+    await vipSend(ctx, text, [...new Set(mentions)]);
+  }
+
+  function vipGastosData(nowMs = Date.now()) {
+    const dateKey = getLocalDateKey(nowMs);
+    const rows = db.getAiUsage(dateKey);
+    const usageByScope = new Map();
+    for (const row of rows) {
+      const key = `${row.scope_type}:${row.scope_id}`;
+      if (!usageByScope.has(key)) usageByScope.set(key, { cost: 0, providers: new Set() });
+      const entry = usageByScope.get(key);
+      entry.cost += Number(row.cost_brl) || 0;
+      entry.providers.add(String(row.provider || '').toLowerCase());
+    }
+    const statusFor = (spent, budget, providers) => {
+      const fallback = providers.has('groq');
+      const capped = spent >= budget - 1e-9;
+      if (capped && (budget > 0 || fallback)) return '⚠️ cota atingida — Fallback Groq';
+      if (fallback) return '⚠️ em Fallback Groq';
+      if (providers.has('deepseek')) return 'DeepSeek';
+      return budget > 0 ? 'DeepSeek disponível' : 'Groq';
+    };
+    const lines = [`💸 *Gastos de IA hoje (${formatDate(nowMs)})*`];
+    const mentions = [];
+    const groups = db.listVipGroups();
+    lines.push('\n🏠 *VIP Grupos:*');
+    if (!groups.length) lines.push('• Nenhum VIP Grupo cadastrado.');
+    for (const group of groups) {
+      const entry = usageByScope.get(`group:${group.group_jid}`);
+      const spent = entry?.cost ?? db.getAiUsageCost(dateKey, 'group', group.group_jid);
+      const budget = Math.max(0, Number(group.daily_budget_brl) || 0);
+      const status = statusFor(spent, budget, entry?.providers ?? new Set());
+      const activeLabel = group.active ? '' : ' (inativo)';
+      lines.push(
+        `• *${group.group_name || group.group_jid}*${activeLabel} — ` +
+          `${formatBrl(spent)} / ${formatBrl(budget)} · ${status}`,
+      );
+    }
+    const vipPlusUsers = db.listVipUsers('vip+');
+    lines.push('\n⭐ *VIP+:*');
+    if (!vipPlusUsers.length) lines.push('• Nenhum usuário VIP+ cadastrado.');
+    for (const user of vipPlusUsers) {
+      const entry = usageByScope.get(`user:${user.user_jid}`);
+      const spent = entry?.cost ?? db.getAiUsageCost(dateKey, 'user', user.user_jid);
+      const budget = Math.max(0, Number(user.daily_budget_brl) || 0);
+      const status = statusFor(spent, budget, entry?.providers ?? new Set());
+      const activeLabel = user.active ? '' : ' (expirado)';
+      lines.push(
+        `• ${vipMention(user.user_jid)}${activeLabel} — ` +
+          `${formatBrl(spent)} / ${formatBrl(budget)} · ${status}`,
+      );
+      mentions.push(user.user_jid);
+    }
+    return { text: lines.join('\n'), mentions: [...new Set(mentions)] };
+  }
+
+  async function vipStatusText(ctx) {
+    const settings = getVipSettings();
+    const now = Date.now();
+    const dateKey = getLocalDateKey(now);
+    const ids = senderIds(ctx);
+    const userVip = resolveUserVip(db, ids, now);
+    const groupVip = ctx.isGroup ? resolveVipGroup(db, ctx.groupJid, now) : null;
+    const groupMember = Boolean(groupVip?.active && isGroupSlotMember(db, groupVip, ids, now));
+    const owner = isOwner(ctx);
+    let plan = 'Gratuito';
+    let expiry = null;
+    let active = Boolean(groupMember || (userVip?.active) || owner);
+    let budget = 0;
+    let spent = 0;
+    let provider = 'Groq';
+    let slotsLine = null;
+
+    if (groupMember) {
+      plan = 'VIP Grupo';
+      expiry = groupVip.expires_at;
+      budget = Math.max(0, Number(groupVip.daily_budget_brl ?? settings.vipGroupDailyBudgetBrl));
+      spent = db.getAiUsageCost(dateKey, 'group', groupVip.group_jid);
+      provider = hasProviderCredentials('deepseek') && spent < budget - 1e-9
+        ? 'DeepSeek'
+        : 'Fallback Groq';
+      slotsLine = `Slots do grupo: ${groupVip.slots?.length ?? 0}/${groupVip.max_slots}`;
+    } else if (userVip?.active && userVip.tier === 'vip+') {
+      plan = 'VIP+';
+      expiry = userVip.row.expires_at;
+      budget = Math.max(
+        0,
+        Number(userVip.row.daily_budget_brl ?? settings.vipPlusDailyBudgetBrl),
+      );
+      spent = db.getAiUsageCost(
+        dateKey,
+        'user',
+        resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid,
+      );
+      provider = hasProviderCredentials('deepseek') && spent < budget - 1e-9
+        ? 'DeepSeek'
+        : 'Fallback Groq';
+    } else if (userVip && userVip.active && userVip.tier === 'vip') {
+      plan = 'VIP';
+      expiry = userVip.row.expires_at;
+      provider = 'Groq (modelos 1 e 2)';
+      active = true;
+    } else if (userVip && !userVip.active) {
+      plan = userVip.tier === 'vip+' ? 'VIP+ (expirado)' : 'VIP (expirado)';
+      expiry = userVip.row.expires_at;
+      active = false;
+    } else if (owner) {
+      plan = 'Dono do bot';
+      provider = 'Groq (modelos 1 e 2)';
+      active = true;
+    }
+    if (!slotsLine && groupVip?.active) {
+      slotsLine = `Slots do grupo: ${groupVip.slots?.length ?? 0}/${groupVip.max_slots}`;
+    }
+    const spending = (plan.startsWith('VIP+') || plan === 'VIP Grupo')
+      ? `${formatBrl(spent)} / ${formatBrl(budget)}`
+      : formatBrl(spent);
+    return (
+      `📊 *Status VIP*\n` +
+      `Plano: *${plan}*\n` +
+      `Seu VIP: *${active ? 'ativo ✅' : 'inativo 🔒'}*\n` +
+      `Validade: ${vipExpiryLabel(expiry)}\n` +
+      (slotsLine ? `${slotsLine}\n` : '') +
+      `Provedor atual: *${provider}*\n` +
+      `Gasto hoje: ${spending}`
+    );
+  }
+
+  async function vipAdjustCooldown(ctx, args = []) {
+    const settings = getVipSettings();
+    let group = null;
+    let userCooldown = null;
+    let groupCooldown = null;
+    if (args.length >= 3) {
+      group = vipResolveGroupRef(args[0]);
+      userCooldown = vipParseNonNegativeInt(args[1], null);
+      groupCooldown = vipParseNonNegativeInt(args[2], null);
+    } else if (args.length === 2) {
+      if (!ctx.isGroup) {
+        await say(ctx, `⚠️ Fora de grupo informe o VIP Grupo: *${ctx.prefix}vip cooldown <numero|group_jid> <user_sec> <group_sec>*.`);
+        return;
+      }
+      group = db.getVipGroup(ctx.groupJid);
+      userCooldown = vipParseNonNegativeInt(args[0], null);
+      groupCooldown = vipParseNonNegativeInt(args[1], null);
+    } else {
+      await say(
+        ctx,
+        `⚠️ Uso: *${ctx.prefix}vip cooldown <user_sec> <group_sec>* ` +
+          `ou *${ctx.prefix}vip cooldown <numero|group_jid> <user_sec> <group_sec>*.`,
+      );
+      return;
+    }
+    if (!group) {
+      await say(ctx, '⚠️ VIP Grupo não encontrado.');
+      return;
+    }
+    if (!isOwner(ctx) && !vipIsGroupOwner(ctx, group)) {
+      await say(ctx, '🔒 Apenas o dono do bot ou o responsável desse VIP Grupo pode ajustar o cooldown.');
+      return;
+    }
+    if (userCooldown === null || groupCooldown === null) {
+      await say(ctx, '⚠️ Os cooldowns devem ser números inteiros maiores ou iguais a zero.');
+      return;
+    }
+    db.updateVipGroupCooldowns(group.group_jid, userCooldown, groupCooldown);
+    await say(
+      ctx,
+      `✅ Cooldown do *${group.group_name || group.group_jid}* atualizado: ` +
+        `*${userCooldown}s* por usuário + *${groupCooldown}s* por grupo.`,
+    );
   }
 
   // ---- Comandos globais ----
@@ -2980,16 +3487,52 @@ export function createRouter({
           : '✅ Bio salva e aparecerá no seu card de perfil.',
       );
     },
-    async vip(ctx) {
-      const active = isVip(ctx, db);
+    async vip(ctx, args = []) {
+      const sub = String(args[0] ?? '').trim().toLowerCase();
+      if (sub === 'status') {
+        await say(ctx, await vipStatusText(ctx));
+        return;
+      }
+      if (sub === 'lista') {
+        await vipListUsers(ctx, 'vip');
+        return;
+      }
+      if (sub === 'grupos') {
+        await vipListGroups(ctx);
+        return;
+      }
+      if (sub === 'gastos') {
+        const data = vipGastosData();
+        await vipSend(ctx, data.text, data.mentions);
+        return;
+      }
+      if (sub === 'cooldown') {
+        await vipAdjustCooldown(ctx, args.slice(1));
+        return;
+      }
+      const ids = senderIds(ctx);
+      const userVip = resolveUserVip(db, ids);
+      const groupVip = ctx.isGroup ? resolveVipGroup(db, ctx.groupJid) : null;
+      const groupMember = Boolean(groupVip?.active && isGroupSlotMember(db, groupVip, ids));
+      const active = Boolean(isVip(ctx, db) || groupMember);
+      let planLine;
+      if (groupMember) planLine = 'Plano atual: *VIP Grupo*';
+      else if (userVip?.active) planLine = `Plano atual: *${userVip.tier === 'vip+' ? 'VIP+' : 'VIP'}*`;
+      else if (isOwner(ctx)) planLine = 'Plano atual: *Dono do bot*';
+      else planLine = 'Plano atual: *Gratuito*';
       await say(
         ctx,
         `💎 *VIP do Pisholau*\n` +
+          `Planos:\n` +
+          `• *VIP* (amigo/cortesia): benefícios de perfil e temas, IA só nos modelos Groq 1 e 2;\n` +
+          `• *VIP+*: cota diária individual de DeepSeek (padrão R$ 0,05/dia) e fallback Groq com 3 modelos;\n` +
+          `• *VIP Grupo*: cota compartilhada de DeepSeek (padrão R$ 0,25/dia), até 5 slots e fallback Groq com 3 modelos.\n\n` +
           `Benefícios atuais:\n` +
           `• Casar com *${ctx.prefix}casar* de graça com qualquer pessoa, sem exigir saldo de nenhum dos dois;\n` +
           `• Divorciar com *${ctx.prefix}divorcio* de graça (a taxa de ${DIVORCE_COST} moedas só vale para quem não é VIP);\n` +
           `• Resgatar/equipar grátis qualquer tema da loja;\n` +
           `• Foto de perfil personalizada com *${ctx.prefix}foto* e background personalizado com *${ctx.prefix}bg*.\n\n` +
+          `${planLine}\n` +
           `Seu VIP: *${active ? 'ativo ✅' : 'inativo 🔒'}*`,
       );
     },
@@ -3091,42 +3634,345 @@ export function createRouter({
         await say(ctx, '⚠️ Não consegui processar essa imagem. Envie uma imagem válida e tente novamente.');
       }
     },
-    async darvip(ctx) {
+    async darvip(ctx, args = []) {
+      const target = vipResolveTargetUser(ctx, args, 0);
+      const groupVip = ctx.isGroup ? db.getVipGroup(ctx.groupJid) : null;
+      const activeGroup = groupVip && isVipGroupActive(groupVip);
+      if (activeGroup) {
+        const botOwner = isOwner(ctx);
+        const groupOwner = vipIsGroupOwner(ctx, groupVip);
+        if (!botOwner && !groupOwner) {
+          await say(ctx, '🔒 Apenas o dono do grupo VIP ou o dono do bot pode adicionar slots.');
+          return;
+        }
+        if (!target) {
+          await say(ctx, `⚠️ Mencione alguém ou responda a mensagem: *${ctx.prefix}darvip @pessoa*.`);
+          return;
+        }
+        const result = db.addVipSlot(ctx.groupJid, target.jid, {
+          grantedBy: ctx.senderJid,
+          ignoreLimit: botOwner,
+        });
+        if (result.reason === 'already_slot') {
+          await ctx.transport.sendText(
+            ctx.groupJid,
+            `ℹ️ ${vipMention(target.jid)} já está nos slots do VIP Grupo (${result.slotCount}/${result.maxSlots}).`,
+            [target.jid],
+          );
+          return;
+        }
+        if (result.reason === 'limit_reached') {
+          await say(ctx, `⚠️ Limite de slots do VIP Grupo atingido (${result.slotCount}/${result.maxSlots}).`);
+          return;
+        }
+        if (result.reason === 'group_expired' || result.reason === 'group_inactive') {
+          await say(ctx, '⚠️ Este VIP Grupo está inativo ou vencido.');
+          return;
+        }
+        if (!result.ok) {
+          await say(ctx, '⚠️ Não foi possível adicionar ao VIP Grupo.');
+          return;
+        }
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `💎 VIP Grupo ativado para ${vipMention(target.jid)} (${result.slotCount}/${result.maxSlots} slots).`,
+          [target.jid],
+        );
+        return;
+      }
       if (!isOwner(ctx)) {
         await say(ctx, '🔒 Apenas o dono do bot pode conceder VIP.');
         return;
       }
-      const userJid = ctx.mentionedJids?.[0];
-      if (!userJid) {
+      if (!target) {
         await say(ctx, `⚠️ Mencione alguém: *${ctx.prefix}darvip @pessoa*.`);
         return;
       }
-      db.addVip(userJid);
+      db.addVip(target.jid, { tier: 'vip', grantedBy: ctx.senderJid });
       await ctx.transport.sendText(
         ctx.groupJid,
-        `💎 VIP ativado para @${jidToNumber(userJid)}.`,
-        [userJid],
+        `💎 VIP ativado para @${jidToNumber(target.jid)}.`,
+        [target.jid],
       );
     },
-    async remvip(ctx) {
+    async remvip(ctx, args = []) {
       if (!isOwner(ctx)) {
         await say(ctx, '🔒 Apenas o dono do bot pode remover VIP.');
         return;
       }
-      const userJid = ctx.mentionedJids?.[0];
-      if (!userJid) {
+      const target = vipResolveTargetUser(ctx, args, 0);
+      if (!target) {
         await say(ctx, `⚠️ Mencione alguém: *${ctx.prefix}remvip @pessoa*.`);
         return;
       }
-      if (db.removeVip(userJid)) {
+      if (db.removeVip(target.jid)) {
         await ctx.transport.sendText(
           ctx.groupJid,
-          `✅ VIP removido de @${jidToNumber(userJid)}.`,
-          [userJid],
+          `✅ VIP removido de @${jidToNumber(target.jid)}.`,
+          [target.jid],
         );
       } else {
         await say(ctx, 'ℹ️ Esse usuário não tinha VIP ativo.');
       }
+    },
+    async vipgrupo(ctx, args = []) {
+      if (!isOwner(ctx)) {
+        await say(ctx, '🔒 Apenas o dono do bot pode configurar VIP Grupo.');
+        return;
+      }
+      const settings = getVipSettings();
+      const target = vipResolveTargetUser(ctx, args, 0);
+      if (!target) {
+        await say(
+          ctx,
+          `⚠️ Uso: *${ctx.prefix}vipgrupo <@responsavel|jid> [group_jid] [dias=30] [max_slots=5]*.`,
+        );
+        return;
+      }
+      let next = target.nextIndex;
+      let groupJid = null;
+      const groupToken = String(args[next] ?? '').trim().replace(/^@/, '');
+      if (groupToken && /@g\.us$/i.test(groupToken)) {
+        groupJid = groupToken;
+        next++;
+      } else if (ctx.isGroup) {
+        groupJid = ctx.groupJid;
+      }
+      if (!groupJid || !/@g\.us$/i.test(groupJid)) {
+        await say(
+          ctx,
+          `⚠️ Informe o JID do grupo: *${ctx.prefix}vipgrupo <@responsavel|jid> <group_jid> [dias] [max_slots]*.`,
+        );
+        return;
+      }
+      const days = vipParsePositiveInt(args[next], settings.vipGroupDefaultDays);
+      if (days === null) {
+        await say(ctx, '⚠️ Os dias devem ser um número inteiro maior que zero.');
+        return;
+      }
+      const maxSlots = vipParsePositiveInt(args[next + 1], settings.vipGroupDefaultMaxSlots);
+      if (maxSlots === null) {
+        await say(ctx, '⚠️ O máximo de slots deve ser um número inteiro maior que zero.');
+        return;
+      }
+      const existing = db.getVipGroup(groupJid);
+      const groupName = await vipGroupDisplayName(ctx, groupJid) ?? existing?.group_name ?? null;
+      const group = db.upsertVipGroup({
+        groupJid,
+        groupName,
+        ownerJid: target.jid,
+        days,
+        maxSlots,
+        grantedBy: ctx.senderJid,
+      });
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `✅ *VIP Grupo ${existing ? 'atualizado' : 'ativado'}!*\n` +
+          `Grupo: \`${group.group_jid}\`${group.group_name ? ` (${group.group_name})` : ''}\n` +
+          `Responsável: ${vipMention(group.owner_jid)}\n` +
+          `Validade: ${days} dias (até ${vipExpiryLabel(group.expires_at)})\n` +
+          `Slots: até ${group.max_slots} (dono ocupa o slot 1)\n` +
+          `Cota: ${formatBrl(group.daily_budget_brl)}/dia · Cooldowns: ${group.user_cooldown_sec}s/usuário + ${group.group_cooldown_sec}s/grupo`,
+        [target.jid],
+      );
+    },
+    async darvipamigo(ctx, args = []) {
+      if (!isOwner(ctx)) {
+        await say(ctx, '🔒 Apenas o dono do bot pode conceder VIP amigo.');
+        return;
+      }
+      const settings = getVipSettings();
+      const target = vipResolveTargetUser(ctx, args, 0);
+      if (!target) {
+        await say(ctx, `⚠️ Uso: *${ctx.prefix}darvipamigo <@usuario|jid> [dias=30]*.`);
+        return;
+      }
+      const days = vipParsePositiveInt(args[target.nextIndex], settings.vipFriendDefaultDays);
+      if (days === null) {
+        await say(ctx, '⚠️ Os dias devem ser um número inteiro maior que zero.');
+        return;
+      }
+      db.addVip(target.jid, {
+        tier: 'vip',
+        days,
+        dailyBudgetBrl: 0,
+        grantedBy: ctx.senderJid,
+      });
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `💎 VIP amigo ativado para ${vipMention(target.jid)} por ${days} dias.`,
+        [target.jid],
+      );
+    },
+    async darvipplus(ctx, args = []) {
+      if (!isOwner(ctx)) {
+        await say(ctx, '🔒 Apenas o dono do bot pode conceder VIP+.');
+        return;
+      }
+      const settings = getVipSettings();
+      const target = vipResolveTargetUser(ctx, args, 0);
+      if (!target) {
+        await say(ctx, `⚠️ Uso: *${ctx.prefix}darvipplus <@usuario|jid> [dias=30] [cota_dia=0.05]*.`);
+        return;
+      }
+      const days = vipParsePositiveInt(args[target.nextIndex], settings.vipFriendDefaultDays);
+      if (days === null) {
+        await say(ctx, '⚠️ Os dias devem ser um número inteiro maior que zero.');
+        return;
+      }
+      const budget = vipParseBudget(args[target.nextIndex + 1], settings.vipPlusDailyBudgetBrl);
+      if (budget === null) {
+        await say(ctx, '⚠️ A cota diária deve ser um número válido (ex.: 0.05).');
+        return;
+      }
+      db.addVip(target.jid, {
+        tier: 'vip+',
+        days,
+        dailyBudgetBrl: budget,
+        grantedBy: ctx.senderJid,
+      });
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `💎 VIP+ ativado para ${vipMention(target.jid)} por ${days} dias — ` +
+          `cota diária de ${formatBrl(budget)}.`,
+        [target.jid],
+      );
+    },
+    async listavip(ctx) {
+      await vipListUsers(ctx, 'vip');
+    },
+    async listavipplus(ctx) {
+      await vipListUsers(ctx, 'vip+');
+    },
+    async listavipgrupo(ctx) {
+      await vipListGroups(ctx);
+    },
+    async removervip(ctx, args = []) {
+      if (!isOwner(ctx)) {
+        await say(ctx, '🔒 Apenas o dono do bot pode remover VIP.');
+        return;
+      }
+      const token = String(args[0] ?? '').trim();
+      if (!token) {
+        await say(ctx, `⚠️ Uso: *${ctx.prefix}removervip <numero|jid>*.`);
+        return;
+      }
+      let targetJid = null;
+      if (/^\d+$/.test(token)) {
+        targetJid = db.listVipUsers('vip')[Number(token) - 1]?.user_jid ?? null;
+        if (!targetJid) {
+          await say(ctx, '⚠️ Número não encontrado na lista VIP.');
+          return;
+        }
+      } else {
+        targetJid = vipParseJidToken(token);
+        if (!targetJid) {
+          await say(ctx, `⚠️ Informe o número da lista ou um JID/LID: *${ctx.prefix}removervip <numero|jid>*.`);
+          return;
+        }
+      }
+      if (db.removeVipTier(targetJid, 'vip')) {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `✅ VIP removido de @${jidToNumber(targetJid)}.`,
+          [targetJid],
+        );
+      } else {
+        await say(ctx, 'ℹ️ Esse usuário não estava na lista VIP.');
+      }
+    },
+    async removervipplus(ctx, args = []) {
+      if (!isOwner(ctx)) {
+        await say(ctx, '🔒 Apenas o dono do bot pode remover VIP+.');
+        return;
+      }
+      const token = String(args[0] ?? '').trim();
+      if (!token) {
+        await say(ctx, `⚠️ Uso: *${ctx.prefix}removervipplus <numero|jid>*.`);
+        return;
+      }
+      let targetJid = null;
+      if (/^\d+$/.test(token)) {
+        targetJid = db.listVipUsers('vip+')[Number(token) - 1]?.user_jid ?? null;
+        if (!targetJid) {
+          await say(ctx, '⚠️ Número não encontrado na lista VIP+.');
+          return;
+        }
+      } else {
+        targetJid = vipParseJidToken(token);
+        if (!targetJid) {
+          await say(ctx, `⚠️ Informe o número da lista ou um JID/LID: *${ctx.prefix}removervipplus <numero|jid>*.`);
+          return;
+        }
+      }
+      if (db.removeVipTier(targetJid, 'vip+')) {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `✅ VIP+ removido de @${jidToNumber(targetJid)}.`,
+          [targetJid],
+        );
+      } else {
+        await say(ctx, 'ℹ️ Esse usuário não estava na lista VIP+.');
+      }
+    },
+    async removervipgrupo(ctx, args = []) {
+      if (!isOwner(ctx)) {
+        await say(ctx, '🔒 Apenas o dono do bot pode remover VIP Grupo.');
+        return;
+      }
+      const token = String(args[0] ?? '').trim();
+      if (!token) {
+        await say(
+          ctx,
+          `⚠️ Uso: *${ctx.prefix}removervipgrupo <numero_do_grupo|group_jid> [numero_do_slot|user_jid]*.`,
+        );
+        return;
+      }
+      const group = vipResolveGroupRef(token);
+      if (!group) {
+        await say(ctx, '⚠️ VIP Grupo não encontrado.');
+        return;
+      }
+      const slotToken = String(args[1] ?? '').trim();
+      if (!slotToken) {
+        db.removeVipGroup(group.group_jid);
+        await say(ctx, `✅ VIP Grupo removido: \`${group.group_jid}\`.`);
+        return;
+      }
+      const fresh = db.getVipGroup(group.group_jid);
+      const slots = fresh?.slots ?? [];
+      let slotUserJid = null;
+      if (/^\d+$/.test(slotToken)) {
+        slotUserJid = slots[Number(slotToken) - 1]?.user_jid ?? null;
+        if (!slotUserJid) {
+          await say(ctx, '⚠️ Número de slot não encontrado.');
+          return;
+        }
+      } else {
+        slotUserJid = vipParseJidToken(slotToken);
+        if (!slotUserJid) {
+          await say(ctx, `⚠️ Informe o número do slot ou o JID/LID do usuário.`);
+          return;
+        }
+      }
+      const result = db.removeVipSlot(group.group_jid, slotUserJid);
+      if (result.ok) {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `✅ Slot removido do VIP Grupo \`${group.group_jid}\`: @${jidToNumber(result.userJid)}.`,
+          [slotUserJid],
+        );
+        return;
+      }
+      if (result.reason === 'owner_slot') {
+        await say(ctx, '⚠️ O slot do responsável pelo VIP Grupo não pode ser removido.');
+        return;
+      }
+      await say(ctx, 'ℹ️ Esse usuário não está nos slots desse VIP Grupo.');
+    },
+    async gastos(ctx) {
+      const data = vipGastosData();
+      await vipSend(ctx, data.text, data.mentions);
     },
     async dar(ctx, args = []) {
       if (!isOwner(ctx)) {
@@ -4031,6 +4877,7 @@ export function createRouter({
   globalCommands.divorciar = globalCommands.divorcio;
   globalCommands.saude = globalCommands.status;
   globalCommands['saúde'] = globalCommands.status;
+  globalCommands['vip+'] = globalCommands.listavipplus;
 
   const isThumbUp = (emoji) => /^👍[\u{1f3fb}-\u{1f3ff}]?$/u.test(emoji);
   const isThumbDown = (emoji) => /^👎[\u{1f3fb}-\u{1f3ff}]?$/u.test(emoji);
@@ -4387,6 +5234,12 @@ export function createRouter({
     let reply = null;
     try {
       const ownerName = await resolveOwnerName(ctx);
+      const intruderAccess = resolveAiAccess(db, {
+        isGroup: Boolean(ctx.isGroup),
+        groupJid: ctx.groupJid,
+        userIds: senderIds(ctx),
+        nowMs: Date.now(),
+      });
       reply = await generateReply({
         text: ctx.text,
         userId: ctx.senderJid,
@@ -4401,6 +5254,10 @@ export function createRouter({
         ownerJid: ownerJids()[0] ?? '',
         groupName: ctx.groupName ?? null,
         groupMembers,
+        preferDeepSeek: Boolean(intruderAccess.canUseDeepSeek),
+        maxGroqModels: intruderAccess.scope ? 3 : 2,
+        fallbackFromDeepSeek: Boolean(intruderAccess.scope && !intruderAccess.canUseDeepSeek),
+        onUsage: (usage) => recordAiUsageFromGate(intruderAccess, usage),
         extraInstruction:
           `esta mensagem é de ${intruderName} tentando responder à partida individual de ${gameName}, ` +
           `que está aberta para ${playerName}. não processe a resposta, não diga se está certa ou errada e não revele a resposta. ` +
@@ -4534,9 +5391,10 @@ export function createRouter({
         if (aiMessageKey(ctx.groupJid, ctx.key) &&
           completedAiMessages.has(aiMessageKey(ctx.groupJid, ctx.key))) return;
         const reason = ctx.isBotMentioned ? 'menção' : ctx.isReplyToBot ? 'reply' : 'palavra-gatilho';
-        if (await enforceHeavyCooldown(ctx, 'ai', aiCooldownMs)) return;
+        const prepared = await prepareAiRequest(ctx);
+        if (!prepared) return;
         log.info(`[${ctx.groupJid}] IA acionada por ${reason}`);
-        void respondToBotInteraction(ctx, history, { skipCooldown: botNameTriggered }).catch((e) => {
+        void respondToBotInteraction(ctx, history, { prepared }).catch((e) => {
           log.error(`[${ctx.groupJid}] falha ao responder menção: ${errMsg(e)}`);
           reportError(e, {
             source: 'IA (menção)',
@@ -4550,9 +5408,10 @@ export function createRouter({
       if (ctx.fromMe) return;
 
       if (!ctx.isGroup && !session) {
-        if (await enforceHeavyCooldown(ctx, 'ai', aiCooldownMs)) return;
+        const prepared = await prepareAiRequest(ctx);
+        if (!prepared) return;
         const isFirstInteraction = claimPrivateIntroduction(ctx.senderJid);
-        void respondToPrivateMessage(ctx, history, isFirstInteraction).catch((error) => {
+        void respondToPrivateMessage(ctx, history, isFirstInteraction, prepared).catch((error) => {
           log.error(`[${ctx.groupJid}] falha ao responder no PV: ${errMsg(error)}`);
           reportError(error, {
             source: 'IA (privado)',

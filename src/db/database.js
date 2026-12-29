@@ -49,8 +49,60 @@ CREATE TABLE IF NOT EXISTS user_items (
 
 CREATE TABLE IF NOT EXISTS vip_users (
   user_jid TEXT PRIMARY KEY,
-  granted_at TEXT
+  granted_at TEXT,
+  tier TEXT NOT NULL DEFAULT 'vip',
+  expires_at TEXT DEFAULT NULL,
+  daily_budget_brl REAL NOT NULL DEFAULT 0,
+  granted_by TEXT
 );
+
+CREATE TABLE IF NOT EXISTS vip_groups (
+  group_jid TEXT PRIMARY KEY NOT NULL,
+  group_name TEXT,
+  owner_jid TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ativo',
+  expires_at TEXT DEFAULT NULL,
+  max_slots INTEGER NOT NULL DEFAULT 5,
+  daily_budget_brl REAL NOT NULL DEFAULT 0.25,
+  user_cooldown_sec INTEGER NOT NULL DEFAULT 5,
+  group_cooldown_sec INTEGER NOT NULL DEFAULT 2,
+  bot_name TEXT,
+  system_prompt TEXT,
+  created_at TEXT,
+  granted_by TEXT
+);
+
+CREATE TABLE IF NOT EXISTS vip_slots (
+  group_jid TEXT NOT NULL,
+  user_jid TEXT NOT NULL,
+  granted_by TEXT,
+  granted_at TEXT,
+  PRIMARY KEY (group_jid, user_jid)
+);
+CREATE INDEX IF NOT EXISTS idx_vip_slots_user ON vip_slots (user_jid);
+
+CREATE TABLE IF NOT EXISTS ai_usage_daily (
+  date TEXT NOT NULL,
+  scope_type TEXT NOT NULL,
+  scope_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  tokens_in INTEGER NOT NULL DEFAULT 0,
+  tokens_out INTEGER NOT NULL DEFAULT 0,
+  cost_brl REAL NOT NULL DEFAULT 0,
+  msg_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (date, scope_type, scope_id, provider)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_scope ON ai_usage_daily (date, scope_type, scope_id);
+
+CREATE TABLE IF NOT EXISTS ai_free_usage (
+  date TEXT NOT NULL,
+  hour_key TEXT NOT NULL,
+  scope_type TEXT NOT NULL,
+  scope_id TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (date, hour_key, scope_type, scope_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_free_usage_scope ON ai_free_usage (date, scope_type, scope_id);
 
 CREATE TABLE IF NOT EXISTS user_links (
   lid_jid TEXT PRIMARY KEY,
@@ -131,6 +183,23 @@ export function createDatabase(dbPath) {
   const db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
   db.exec(SCHEMA);
+
+  // Migração dos VIPs legados: todos viram tier "vip", sem DeepSeek e sem expiração.
+  const vipUserColumns = new Set(db.pragma('table_info(vip_users)').map((column) => column.name));
+  const vipUserMigrations = [
+    ['tier', "TEXT NOT NULL DEFAULT 'vip'"],
+    ['expires_at', 'TEXT DEFAULT NULL'],
+    ['daily_budget_brl', 'REAL NOT NULL DEFAULT 0'],
+    ['granted_by', 'TEXT'],
+  ];
+  for (const [column, definition] of vipUserMigrations) {
+    if (!vipUserColumns.has(column)) {
+      db.exec(`ALTER TABLE vip_users ADD COLUMN ${column} ${definition}`);
+    }
+  }
+  db.exec("UPDATE vip_users SET tier = 'vip' WHERE tier IS NULL OR tier = '' OR tier NOT IN ('vip', 'vip+')");
+  db.exec('UPDATE vip_users SET daily_budget_brl = 0 WHERE tier = \'vip\' AND (daily_budget_brl IS NULL OR daily_budget_brl < 0)');
+
   const themeMigrationPending = db.pragma('user_version', { simple: true }) < 1;
 
   const migrateProfiles = db.transaction(() => {
@@ -622,13 +691,293 @@ export function createDatabase(dbPath) {
     VALUES (@userId, @value)
     ON CONFLICT(user_jid) DO UPDATE SET equipped_theme = excluded.equipped_theme
   `);
-  const isVipStmt = db.prepare('SELECT 1 FROM vip_users WHERE user_jid = ?');
-  const addVipStmt = db.prepare(`
-    INSERT INTO vip_users (user_jid, granted_at)
-    VALUES (?, ?)
-    ON CONFLICT(user_jid) DO NOTHING
+  const envNumberOr = (name, fallback) => {
+    const parsed = Number(process.env[name]);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+  };
+  const defaultVipPlusBudget = () => envNumberOr('VIP_PLUS_DAILY_BUDGET_BRL', 0.05);
+  const defaultVipGroupBudget = () => envNumberOr('VIP_GROUP_DAILY_BUDGET_BRL', 0.25);
+  const expiryIsActive = (expiresAt, nowMs = Date.now()) => {
+    if (!expiresAt) return true;
+    const timestamp = Date.parse(expiresAt);
+    return !Number.isFinite(timestamp) || timestamp > nowMs;
+  };
+  const getVipUserStmt = db.prepare(`
+    SELECT user_jid, granted_at, tier, expires_at, daily_budget_brl, granted_by
+    FROM vip_users WHERE user_jid = ?
+  `);
+  const upsertVipStmt = db.prepare(`
+    INSERT INTO vip_users (user_jid, granted_at, tier, expires_at, daily_budget_brl, granted_by)
+    VALUES (@userJid, @grantedAt, @tier, @expiresAt, @dailyBudgetBrl, @grantedBy)
+    ON CONFLICT(user_jid) DO UPDATE SET
+      granted_at = excluded.granted_at,
+      tier = excluded.tier,
+      expires_at = excluded.expires_at,
+      daily_budget_brl = excluded.daily_budget_brl,
+      granted_by = excluded.granted_by
   `);
   const removeVipStmt = db.prepare('DELETE FROM vip_users WHERE user_jid = ?');
+  const removeVipTierStmt = db.prepare('DELETE FROM vip_users WHERE user_jid = ? AND tier = ?');
+  const listVipUsersStmt = db.prepare(`
+    SELECT user_jid, granted_at, tier, expires_at, daily_budget_brl, granted_by
+    FROM vip_users
+    ORDER BY COALESCE(granted_at, '') ASC, user_jid ASC
+  `);
+  const listVipUsersByTierStmt = db.prepare(`
+    SELECT user_jid, granted_at, tier, expires_at, daily_budget_brl, granted_by
+    FROM vip_users
+    WHERE tier = ?
+    ORDER BY COALESCE(granted_at, '') ASC, user_jid ASC
+  `);
+
+  const getVipGroupStmt = db.prepare('SELECT * FROM vip_groups WHERE group_jid = ?');
+  const listVipGroupsStmt = db.prepare(`
+    SELECT * FROM vip_groups
+    ORDER BY COALESCE(created_at, '') ASC, group_jid ASC
+  `);
+  const insertVipGroupStmt = db.prepare(`
+    INSERT INTO vip_groups (
+      group_jid, group_name, owner_jid, status, expires_at, max_slots,
+      daily_budget_brl, user_cooldown_sec, group_cooldown_sec,
+      bot_name, system_prompt, created_at, granted_by
+    ) VALUES (
+      @groupJid, @groupName, @ownerJid, @status, @expiresAt, @maxSlots,
+      @dailyBudgetBrl, @userCooldownSec, @groupCooldownSec,
+      @botName, @systemPrompt, @createdAt, @grantedBy
+    )
+  `);
+  const updateVipGroupStmt = db.prepare(`
+    UPDATE vip_groups SET
+      group_name = @groupName,
+      owner_jid = @ownerJid,
+      status = @status,
+      expires_at = @expiresAt,
+      max_slots = @maxSlots,
+      daily_budget_brl = @dailyBudgetBrl,
+      user_cooldown_sec = @userCooldownSec,
+      group_cooldown_sec = @groupCooldownSec,
+      bot_name = @botName,
+      system_prompt = @systemPrompt,
+      granted_by = @grantedBy
+    WHERE group_jid = @groupJid
+  `);
+  const updateVipCooldownsStmt = db.prepare(`
+    UPDATE vip_groups
+    SET user_cooldown_sec = @userCooldownSec, group_cooldown_sec = @groupCooldownSec
+    WHERE group_jid = @groupJid
+  `);
+  const deleteVipGroupStmt = db.prepare('DELETE FROM vip_groups WHERE group_jid = ?');
+  const getVipSlotStmt = db.prepare(
+    'SELECT group_jid, user_jid, granted_by, granted_at FROM vip_slots WHERE group_jid = ? AND user_jid = ?',
+  );
+  const insertVipSlotStmt = db.prepare(`
+    INSERT INTO vip_slots (group_jid, user_jid, granted_by, granted_at)
+    VALUES (@groupJid, @userJid, @grantedBy, @grantedAt)
+    ON CONFLICT(group_jid, user_jid) DO NOTHING
+  `);
+  const deleteVipSlotStmt = db.prepare('DELETE FROM vip_slots WHERE group_jid = ? AND user_jid = ?');
+  const deleteVipSlotsByGroupStmt = db.prepare('DELETE FROM vip_slots WHERE group_jid = ?');
+  const listVipSlotsStmt = db.prepare(`
+    SELECT s.group_jid, s.user_jid, s.granted_by, s.granted_at,
+           v.tier, v.expires_at, v.daily_budget_brl
+    FROM vip_slots s
+    LEFT JOIN vip_users v ON v.user_jid = s.user_jid
+    WHERE s.group_jid = ?
+    ORDER BY
+      CASE WHEN s.user_jid = (SELECT owner_jid FROM vip_groups WHERE group_jid = ?) THEN 0 ELSE 1 END,
+      COALESCE(s.granted_at, '') ASC,
+      s.rowid ASC
+  `);
+  const countVipSlotsStmt = db.prepare('SELECT COUNT(*) AS count FROM vip_slots WHERE group_jid = ?');
+  const hasVipSlotMembershipStmt = db.prepare(`
+    SELECT 1 FROM vip_slots s
+    INNER JOIN vip_groups g ON g.group_jid = s.group_jid
+    WHERE s.user_jid = ? AND g.status = 'ativo'
+      AND (g.expires_at IS NULL OR g.expires_at = '' OR g.expires_at > ?)
+    LIMIT 1
+  `);
+  const isVipGroupActive = (row, nowMs = Date.now()) => Boolean(
+    row
+    && row.status === 'ativo'
+    && expiryIsActive(row.expires_at, nowMs),
+  );
+  const decorateVipGroup = (row, nowMs = Date.now()) => {
+    if (!row) return null;
+    const slots = listVipSlotsStmt.all(row.group_jid, row.group_jid).map((slot, index) => ({
+      ...slot,
+      position: index + 1,
+      is_owner: slot.user_jid === row.owner_jid,
+    }));
+    return { ...row, active: isVipGroupActive(row, nowMs), slots };
+  };
+  const upsertVipGroupTx = db.transaction((options = {}) => {
+    const groupJid = String(options.groupJid ?? '').trim();
+    if (!groupJid) throw new TypeError('group_jid é obrigatório');
+    const existing = getVipGroupStmt.get(groupJid) ?? null;
+    const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const defaultDays = Math.max(0, Math.floor(envNumberOr('VIP_GROUP_DEFAULT_DAYS', 30)));
+    const pick = (value, fallback) => (value === undefined || value === null ? fallback : value);
+    const status = pick(options.status, existing?.status ?? 'ativo');
+    let expiresAt;
+    if (options.expiresAt !== undefined) expiresAt = options.expiresAt;
+    else if (options.days !== undefined && Number.isFinite(Number(options.days))) {
+      expiresAt = new Date(nowMs + Math.max(0, Number(options.days)) * 86_400_000).toISOString();
+    } else if (existing) expiresAt = existing.expires_at;
+    else expiresAt = new Date(nowMs + defaultDays * 86_400_000).toISOString();
+    const ownerJid = identity.resolve(String(pick(options.ownerJid, existing?.owner_jid ?? '')).trim());
+    if (!ownerJid) throw new TypeError('owner_jid é obrigatório');
+    const row = {
+      groupJid,
+      groupName: pick(options.groupName ?? options.group_name, existing?.group_name ?? null),
+      ownerJid,
+      status,
+      expiresAt,
+      maxSlots: Math.max(1, Math.floor(Number(pick(options.maxSlots ?? options.max_slots, existing?.max_slots ?? envNumberOr('VIP_GROUP_DEFAULT_MAX_SLOTS', 5))))),
+      dailyBudgetBrl: Math.max(0, Number(pick(options.dailyBudgetBrl ?? options.daily_budget_brl, existing?.daily_budget_brl ?? defaultVipGroupBudget()))),
+      userCooldownSec: Math.max(0, Math.floor(Number(pick(options.userCooldownSec ?? options.user_cooldown_sec, existing?.user_cooldown_sec ?? envNumberOr('VIP_GROUP_USER_COOLDOWN_SEC', 5))))),
+      groupCooldownSec: Math.max(0, Math.floor(Number(pick(options.groupCooldownSec ?? options.group_cooldown_sec, existing?.group_cooldown_sec ?? envNumberOr('VIP_GROUP_GROUP_COOLDOWN_SEC', 2))))),
+      botName: pick(options.botName ?? options.bot_name, existing?.bot_name ?? null),
+      systemPrompt: pick(options.systemPrompt ?? options.system_prompt, existing?.system_prompt ?? null),
+      grantedBy: pick(options.grantedBy ?? options.granted_by, existing?.granted_by ?? null),
+      createdAt: existing?.created_at ?? nowIso,
+    };
+    if (existing) updateVipGroupStmt.run(row);
+    else insertVipGroupStmt.run(row);
+    insertVipSlotStmt.run({
+      groupJid,
+      userJid: ownerJid,
+      grantedBy: row.grantedBy ?? ownerJid,
+      grantedAt: nowIso,
+    });
+    return getVipGroupStmt.get(groupJid);
+  });
+  const addVipSlotTx = db.transaction((groupJid, userJid, options = {}) => {
+    const group = getVipGroupStmt.get(groupJid);
+    if (!group) return { ok: false, reason: 'group_not_found' };
+    if (!expiryIsActive(group.expires_at)) return { ok: false, reason: 'group_expired' };
+    if (group.status !== 'ativo') return { ok: false, reason: 'group_inactive' };
+    const canonicalUser = identity.resolve(userJid);
+    const existing = getVipSlotStmt.get(groupJid, canonicalUser);
+    const slots = listVipSlotsStmt.all(groupJid, groupJid);
+    if (existing) {
+      return {
+        ok: false,
+        reason: 'already_slot',
+        slot: existing,
+        slotCount: slots.length,
+        maxSlots: group.max_slots,
+      };
+    }
+    if (!options.ignoreLimit && slots.length >= group.max_slots) {
+      return {
+        ok: false,
+        reason: 'limit_reached',
+        slotCount: slots.length,
+        maxSlots: group.max_slots,
+      };
+    }
+    insertVipSlotStmt.run({
+      groupJid,
+      userJid: canonicalUser,
+      grantedBy: identity.resolve(options.grantedBy ?? null) || null,
+      grantedAt: new Date(Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now()).toISOString(),
+    });
+    return {
+      ok: true,
+      userJid: canonicalUser,
+      slotCount: slots.length + 1,
+      maxSlots: group.max_slots,
+    };
+  });
+  const removeVipSlotTx = db.transaction((groupJid, userJid) => {
+    const group = getVipGroupStmt.get(groupJid);
+    if (!group) return { ok: false, reason: 'group_not_found' };
+    const canonicalUser = identity.resolve(userJid);
+    if (identity.resolve(group.owner_jid) === canonicalUser) {
+      return { ok: false, reason: 'owner_slot' };
+    }
+    const deleting = getVipSlotStmt.get(groupJid, canonicalUser)
+      ?? getVipSlotStmt.get(groupJid, userJid);
+    if (!deleting) return { ok: false, reason: 'slot_not_found' };
+    deleteVipSlotStmt.run(groupJid, deleting.user_jid);
+    return { ok: true, userJid: deleting.user_jid };
+  });
+  const removeVipGroupTx = db.transaction((groupJid) => {
+    const existing = getVipGroupStmt.get(groupJid);
+    if (!existing) return false;
+    deleteVipSlotsByGroupStmt.run(groupJid);
+    deleteVipGroupStmt.run(groupJid);
+    return true;
+  });
+
+  const upsertAiUsageStmt = db.prepare(`
+    INSERT INTO ai_usage_daily (
+      date, scope_type, scope_id, provider, tokens_in, tokens_out, cost_brl, msg_count
+    ) VALUES (
+      @date, @scopeType, @scopeId, @provider, @tokensIn, @tokensOut, @costBrl, 1
+    )
+    ON CONFLICT(date, scope_type, scope_id, provider) DO UPDATE SET
+      tokens_in = ai_usage_daily.tokens_in + excluded.tokens_in,
+      tokens_out = ai_usage_daily.tokens_out + excluded.tokens_out,
+      cost_brl = ai_usage_daily.cost_brl + excluded.cost_brl,
+      msg_count = ai_usage_daily.msg_count + 1
+  `);
+  const listAiUsageStmt = db.prepare(`
+    SELECT date, scope_type, scope_id, provider, tokens_in, tokens_out, cost_brl, msg_count
+    FROM ai_usage_daily
+    WHERE date = ?
+    ORDER BY scope_type, scope_id, provider
+  `);
+  const getAiUsageCostStmt = db.prepare(`
+    SELECT COALESCE(SUM(cost_brl), 0) AS cost
+    FROM ai_usage_daily
+    WHERE date = ? AND scope_type = ? AND scope_id = ?
+  `);
+  const hasGroqFallbackStmt = db.prepare(`
+    SELECT EXISTS (
+      SELECT 1 FROM ai_usage_daily u
+      INNER JOIN vip_groups g ON g.group_jid = u.scope_id
+      WHERE u.date = ? AND u.scope_type = 'group' AND u.provider = 'groq'
+        AND g.status = 'ativo'
+        AND (g.expires_at IS NULL OR g.expires_at = '' OR g.expires_at > ?)
+    ) AS found_group,
+    EXISTS (
+      SELECT 1 FROM ai_usage_daily u
+      INNER JOIN vip_users v ON v.user_jid = u.scope_id
+      WHERE u.date = ? AND u.scope_type = 'user' AND u.provider = 'groq'
+        AND v.tier = 'vip+'
+        AND (v.expires_at IS NULL OR v.expires_at = '' OR v.expires_at > ?)
+    ) AS found_user
+  `);
+  const getFreeUsageHourStmt = db.prepare(`
+    SELECT count FROM ai_free_usage
+    WHERE date = ? AND hour_key = ? AND scope_type = ? AND scope_id = ?
+  `);
+  const getFreeUsageDayStmt = db.prepare(`
+    SELECT COALESCE(SUM(count), 0) AS total FROM ai_free_usage
+    WHERE date = ? AND scope_type = ? AND scope_id = ?
+  `);
+  const upsertFreeUsageStmt = db.prepare(`
+    INSERT INTO ai_free_usage (date, hour_key, scope_type, scope_id, count)
+    VALUES (@date, @hourKey, @scopeType, @scopeId, 1)
+    ON CONFLICT(date, hour_key, scope_type, scope_id) DO UPDATE SET
+      count = ai_free_usage.count + 1
+  `);
+  const consumeFreeUsageTx = db.transaction((options = {}) => {
+    const {
+      date, hourKey, scopeType, scopeId,
+      hourLimit = Number.POSITIVE_INFINITY,
+      dayLimit = Number.POSITIVE_INFINITY,
+    } = options;
+    const hour = getFreeUsageHourStmt.get(date, hourKey, scopeType, scopeId)?.count ?? 0;
+    const day = getFreeUsageDayStmt.get(date, scopeType, scopeId)?.total ?? 0;
+    if (hour >= hourLimit || day >= dayLimit) {
+      return { allowed: false, hour, day };
+    }
+    upsertFreeUsageStmt.run({ date, hourKey, scopeType, scopeId });
+    return { allowed: true, hour: hour + 1, day: day + 1 };
+  });
   const getProfileRecordsStmt = db.prepare(`
     SELECT game_id, best_rounds
     FROM game_records
@@ -1104,15 +1453,163 @@ export function createDatabase(dbPath) {
     setEquippedTheme(_groupId, userId, themeId) {
       setEquippedThemeStmt.run({ userId, value: themeId });
     },
-    isVip(userJid) {
-      return Boolean(isVipStmt.get(userJid));
+    getVipUser(userJid, nowMs = Date.now()) {
+      const row = getVipUserStmt.get(userJid);
+      if (!row) return null;
+      return { ...row, active: expiryIsActive(row.expires_at, nowMs) };
     },
-    addVip(userJid) {
-      addVipStmt.run(userJid, new Date().toISOString());
+    isVip(userJid) {
+      const row = getVipUserStmt.get(userJid);
+      return Boolean(
+        row
+        && (row.tier === 'vip' || row.tier === 'vip+')
+        && expiryIsActive(row.expires_at),
+      );
+    },
+    isVipPlus(userJid) {
+      const row = getVipUserStmt.get(userJid);
+      return Boolean(row && row.tier === 'vip+' && expiryIsActive(row.expires_at));
+    },
+    getVipTier(userJid, nowMs = Date.now()) {
+      const row = getVipUserStmt.get(userJid);
+      if (!row || !expiryIsActive(row.expires_at, nowMs)) return null;
+      return row.tier === 'vip+' ? 'vip+' : 'vip';
+    },
+    addVip(userJid, options = {}) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const nowMs = Number.isFinite(Number(opts.nowMs)) ? Number(opts.nowMs) : Date.now();
+      const tier = opts.tier === 'vip+' ? 'vip+' : 'vip';
+      let expiresAt = opts.expiresAt ?? opts.expires_at ?? null;
+      if (expiresAt === null && opts.days !== undefined && Number.isFinite(Number(opts.days))) {
+        expiresAt = new Date(nowMs + Math.max(0, Number(opts.days)) * 86_400_000).toISOString();
+      }
+      const dailyBudget = Math.max(0, Number(
+        opts.dailyBudgetBrl
+        ?? opts.daily_budget_brl
+        ?? (tier === 'vip+' ? defaultVipPlusBudget() : 0),
+      ));
+      upsertVipStmt.run({
+        userJid: identity.resolve(userJid),
+        grantedAt: opts.grantedAt ?? new Date(nowMs).toISOString(),
+        tier,
+        expiresAt,
+        dailyBudgetBrl: Number.isFinite(dailyBudget) ? dailyBudget : 0,
+        grantedBy: opts.grantedBy ?? opts.granted_by ?? null,
+      });
       return true;
     },
     removeVip(userJid) {
       return removeVipStmt.run(userJid).changes > 0;
+    },
+    removeVipTier(userJid, tier = null) {
+      if (tier) return removeVipTierStmt.run(userJid, tier).changes > 0;
+      return removeVipStmt.run(userJid).changes > 0;
+    },
+    listVipUsers(tier = null) {
+      const rows = tier ? listVipUsersByTierStmt.all(tier) : listVipUsersStmt.all();
+      const nowMs = Date.now();
+      return rows.map((row) => ({ ...row, active: expiryIsActive(row.expires_at, nowMs) }));
+    },
+    isVipSlotMember(userJid, nowMs = Date.now()) {
+      if (!userJid) return false;
+      return Boolean(hasVipSlotMembershipStmt.get(userJid, new Date(nowMs).toISOString()));
+    },
+    getVipGroup(groupJid, nowMs = Date.now()) {
+      return decorateVipGroup(getVipGroupStmt.get(groupJid), nowMs);
+    },
+    listVipGroups(nowMs = Date.now()) {
+      return listVipGroupsStmt.all().map((row) => decorateVipGroup(row, nowMs));
+    },
+    upsertVipGroup(options = {}) {
+      const row = upsertVipGroupTx(options);
+      return decorateVipGroup(row);
+    },
+    removeVipGroup(groupJid) {
+      return removeVipGroupTx(groupJid);
+    },
+    getVipSlots(groupJid, nowMs = Date.now()) {
+      const group = getVipGroupStmt.get(groupJid);
+      if (!group) return [];
+      return listVipSlotsStmt.all(groupJid, groupJid).map((slot, index) => ({
+        ...slot,
+        position: index + 1,
+        is_owner: slot.user_jid === group.owner_jid,
+      }));
+    },
+    getVipSlotMembership(groupJid, userJid) {
+      if (!groupJid || !userJid) return null;
+      const group = getVipGroupStmt.get(groupJid);
+      if (!group) return null;
+      const direct = getVipSlotStmt.get(groupJid, userJid)
+        ?? getVipSlotStmt.get(groupJid, identity.resolve(userJid));
+      if (direct) return direct;
+      if (identity.resolve(group.owner_jid) === identity.resolve(userJid)) {
+        return { group_jid: groupJid, user_jid: group.owner_jid, granted_by: group.owner_jid, granted_at: null };
+      }
+      return null;
+    },
+    addVipSlot(groupJid, userJid, options = {}) {
+      return addVipSlotTx(groupJid, userJid, options);
+    },
+    removeVipSlot(groupJid, userJid) {
+      return removeVipSlotTx(groupJid, userJid);
+    },
+    updateVipGroupCooldowns(groupJid, userCooldownSec, groupCooldownSec) {
+      const userSec = Math.max(0, Math.floor(Number(userCooldownSec)));
+      const groupSec = Math.max(0, Math.floor(Number(groupCooldownSec)));
+      if (!Number.isFinite(userSec) || !Number.isFinite(groupSec)) return null;
+      updateVipCooldownsStmt.run({
+        groupJid,
+        userCooldownSec: userSec,
+        groupCooldownSec: groupSec,
+      });
+      return decorateVipGroup(getVipGroupStmt.get(groupJid));
+    },
+    recordAiUsage({
+      date,
+      scopeType,
+      scopeId,
+      provider,
+      tokensIn = 0,
+      tokensOut = 0,
+      costBrl = 0,
+    }) {
+      if (!date || !scopeType || !scopeId || !provider) {
+        throw new TypeError('date, scopeType, scopeId e provider são obrigatórios');
+      }
+      const cleanTokensIn = Math.max(0, Math.floor(Number(tokensIn) || 0));
+      const cleanTokensOut = Math.max(0, Math.floor(Number(tokensOut) || 0));
+      const cleanCost = Math.max(0, Number(costBrl) || 0);
+      upsertAiUsageStmt.run({
+        date,
+        scopeType,
+        scopeId: scopeType === 'user' ? identity.resolve(scopeId) : scopeId,
+        provider,
+        tokensIn: cleanTokensIn,
+        tokensOut: cleanTokensOut,
+        costBrl: Number(cleanCost.toFixed(6)),
+      });
+    },
+    getAiUsage(date) {
+      return listAiUsageStmt.all(date);
+    },
+    getAiUsageCost(date, scopeType, scopeId) {
+      const id = scopeType === 'user' ? identity.resolve(scopeId) : scopeId;
+      return Number(getAiUsageCostStmt.get(date, scopeType, id)?.cost ?? 0);
+    },
+    hasGroqFallbackToday(date, nowMs = Date.now()) {
+      const nowIso = new Date(nowMs).toISOString();
+      const row = hasGroqFallbackStmt.get(date, nowIso, date, nowIso);
+      return Boolean(row?.found_group || row?.found_user);
+    },
+    consumeFreeAiUsage(options = {}) {
+      return consumeFreeUsageTx(options);
+    },
+    getFreeAiUsage({ date, hourKey, scopeType, scopeId }) {
+      return {
+        hour: getFreeUsageHourStmt.get(date, hourKey, scopeType, scopeId)?.count ?? 0,
+        day: getFreeUsageDayStmt.get(date, scopeType, scopeId)?.total ?? 0,
+      };
     },
     getRanking(groupId, gameId = null, limit = 10) {
       return gameId
@@ -1202,7 +1699,9 @@ export function createDatabase(dbPath) {
     purchaseItem: [1], purchaseConsumable: [1], getInventory: [1], consumeItem: [1], refundItem: [1],
     transferCoins: [1, 2], claimDaily: [1], getProfile: [1], getBio: [1], setBio: [1],
     getEquippedBg: [1], setEquippedBg: [1], getEquippedFrame: [1], setEquippedFrame: [1],
-    getEquippedTheme: [1], setEquippedTheme: [1], isVip: [0], addVip: [0], removeVip: [0],
+    getEquippedTheme: [1], setEquippedTheme: [1], getVipUser: [0], isVip: [0],
+    isVipPlus: [0], getVipTier: [0], addVip: [0], removeVip: [0], removeVipTier: [0],
+    isVipSlotMember: [0], getVipSlotMembership: [1], addVipSlot: [1], removeVipSlot: [1],
     getMarriage: [0], areMarried: [0, 1], marryUsers: [0, 1], divorceUser: [0],
   };
   for (const [name, positions] of Object.entries(userArgs)) {
@@ -1219,5 +1718,7 @@ export function hasVipAccess(db, jid) {
   const isOwner = typeof db.isOwner === 'function'
     ? db.isOwner(jid)
     : getOwnerJids().includes(jid);
-  return Boolean(isOwner || db.isVip(jid));
+  if (isOwner) return true;
+  if (typeof db.isVip === 'function' && db.isVip(jid)) return true;
+  return typeof db.isVipSlotMember === 'function' && db.isVipSlotMember(jid);
 }

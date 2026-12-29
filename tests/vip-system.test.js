@@ -1,0 +1,580 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createDatabase } from '../src/db/database.js';
+import { createRouter } from '../src/core/router.js';
+import { GameManager } from '../src/core/gameManager.js';
+import { generateReply } from '../src/services/ai.js';
+import { resolveProviderCascade, DEFAULT_GROQ_MODELS } from '../src/services/aiProviders.js';
+import {
+  freeLimitMultiplier,
+  getFreeLimits,
+  getLocalDateKey,
+  getVipSettings,
+} from '../src/services/vip.js';
+
+const GROUP = 'vip-system@g.us';
+const GROUP_2 = 'vip-group-two@g.us';
+const OWNER = '5511800000000@s.whatsapp.net';
+const GROUP_OWNER = '5511800000001@s.whatsapp.net';
+const ALICE = '5511800000002@s.whatsapp.net';
+const BOB = '5511800000003@s.whatsapp.net';
+const CAROL = '5511800000004@s.whatsapp.net';
+const DAVE = '5511800000005@s.whatsapp.net';
+
+const AI_ENV_KEYS = [
+  'OWNER_JID',
+  'GROQ_API_KEY',
+  'GROQ_MODELS',
+  'GROQ_MODEL',
+  'GROQ_FALLBACK_MODEL',
+  'GROQ_FALLBACK_MODEL_2',
+  'DEEPSEEK_API_KEY',
+  'DEEPSEEK_MODEL',
+  'DEEPSEEK_INPUT_COST_PER_1M_BRL',
+  'DEEPSEEK_OUTPUT_COST_PER_1M_BRL',
+  'VIP_PLUS_DAILY_BUDGET_BRL',
+  'VIP_GROUP_DAILY_BUDGET_BRL',
+  'VIP_GROUP_DEFAULT_DAYS',
+  'VIP_FRIEND_DEFAULT_DAYS',
+  'VIP_GROUP_DEFAULT_MAX_SLOTS',
+  'VIP_GROUP_USER_COOLDOWN_SEC',
+  'VIP_GROUP_GROUP_COOLDOWN_SEC',
+  'VIP_PLUS_COOLDOWN_SEC',
+  'FREE_GROUP_AI_PER_HOUR',
+  'FREE_GROUP_AI_PER_DAY',
+  'FREE_PRIVATE_AI_PER_HOUR',
+  'FREE_PRIVATE_AI_PER_DAY',
+  'VIP_COOLDOWN_REACTION_THRESHOLD',
+  'VIP_COOLDOWN_WARNING_INTERVAL_MS',
+  'FREE_LIMIT_WARNING_INTERVAL_MS',
+];
+const snapshotEnv = () => Object.fromEntries(
+  AI_ENV_KEYS.map((key) => [key, process.env[key]]),
+);
+const restoreEnv = (snapshot) => {
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+};
+const resetEnv = () => {
+  for (const key of AI_ENV_KEYS) delete process.env[key];
+  process.env.OWNER_JID = OWNER;
+};
+const groqReply = (content, usage = null) => ({
+  ok: true,
+  async json() {
+    return {
+      choices: [{ message: { content } }],
+      ...(usage ? { usage } : {}),
+    };
+  },
+});
+const waitFor = async (condition, timeoutMs = 1_500) => {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail('condição não foi satisfeita a tempo');
+};
+
+async function createHarness({ routerOptions = {}, db = createDatabase(':memory:') } = {}) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pisholau-vip-system-'));
+  const sent = [];
+  const reactions = [];
+  const transport = {
+    isConnected: () => true,
+    sendText: async (jid, text, mentions = []) => {
+      sent.push({ jid, text, mentions });
+      return true;
+    },
+    react: async (jid, key, emoji) => {
+      reactions.push({ jid, key, emoji });
+      return true;
+    },
+  };
+  const gameManager = new GameManager();
+  const router = createRouter({
+    games: [],
+    gameManager,
+    db,
+    cooldownMs: 0,
+    pendingAiMentionsPath: path.join(dir, 'pending.json'),
+    autoResponsesPath: path.join(dir, 'auto.json'),
+    ...routerOptions,
+  });
+  const handle = (text, overrides = {}) => router.handle({
+    transport,
+    groupJid: GROUP,
+    senderJid: ALICE,
+    senderName: 'Ana',
+    text,
+    key: { id: `msg-${Math.random()}` },
+    msg: { message: { conversation: text } },
+    isGroup: true,
+    ...overrides,
+  });
+  return {
+    db,
+    dir,
+    sent,
+    reactions,
+    router,
+    transport,
+    handle,
+    async cleanup() {
+      gameManager.endAll();
+      db.close();
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test('migra vip_users legado para tier vip sem DeepSeek e cria tabelas novas', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pisholau-vip-migration-'));
+  const dbPath = path.join(dir, 'legacy.db');
+  const legacy = new Database(dbPath);
+  legacy.exec('CREATE TABLE vip_users (user_jid TEXT PRIMARY KEY, granted_at TEXT)');
+  legacy.prepare('INSERT INTO vip_users (user_jid, granted_at) VALUES (?, ?)')
+    .run(ALICE, '2025-01-01T00:00:00.000Z');
+  legacy.close();
+
+  const db = createDatabase(dbPath);
+  try {
+    const migrated = db.getVipUser(ALICE);
+    assert.equal(migrated.tier, 'vip');
+    assert.equal(Number(migrated.daily_budget_brl), 0);
+    assert.equal(migrated.expires_at, null);
+    assert.equal(db.isVip(ALICE), true);
+    assert.equal(db.isVipPlus(ALICE), false);
+    assert.deepEqual(db.listVipGroups(), []);
+    assert.deepEqual(db.getAiUsage(getLocalDateKey()), []);
+  } finally {
+    db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('modelo Groq 3 é exclusivo de fallback VIP e modo economia reduz limites gratuitos', async () => {
+  const originalFetch = globalThis.fetch;
+  const env = snapshotEnv();
+  resetEnv();
+  process.env.GROQ_API_KEY = 'groq-key';
+  process.env.DEEPSEEK_API_KEY = 'deepseek-key';
+  process.env.FREE_GROUP_AI_PER_HOUR = '4';
+  process.env.FREE_GROUP_AI_PER_DAY = '8';
+  process.env.VIP_PLUS_COOLDOWN_SEC = '0';
+  const seenModels = [];
+  globalThis.fetch = async (_url, options) => {
+    const model = JSON.parse(options.body).model;
+    seenModels.push(model);
+    return model === DEFAULT_GROQ_MODELS[2] ? groqReply('terceiro modelo') : { ok: false, status: 429 };
+  };
+  const h = await createHarness();
+  try {
+    assert.deepEqual(
+      resolveProviderCascade({ env: { GROQ_API_KEY: 'g' }, maxGroqModels: 2 }),
+      DEFAULT_GROQ_MODELS.slice(0, 2).map((model) => ({ provider: 'groq', model })),
+    );
+
+    // Grátis: só os modelos 1 e 2, nunca o modelo 3.
+    await h.handle('Pisholau, responde', {
+      senderJid: ALICE,
+      isBotMentioned: true,
+    });
+    await new Promise(setImmediate);
+    assert.deepEqual(seenModels, DEFAULT_GROQ_MODELS.slice(0, 2));
+    assert.equal(h.sent.some(({ text }) => /terceiro modelo/.test(text)), false);
+
+    // VIP comum também fica restrito aos modelos 1 e 2.
+    seenModels.length = 0;
+    h.db.addVip(BOB, { tier: 'vip' });
+    await h.handle('Pisholau, responde', {
+      senderJid: BOB,
+      isBotMentioned: true,
+    });
+    await new Promise(setImmediate);
+    assert.deepEqual(seenModels, DEFAULT_GROQ_MODELS.slice(0, 2));
+
+    // Sem queda VIP hoje, limites gratuitos são os normais (4/h e 8/dia).
+    const dateKey = getLocalDateKey();
+    assert.equal(freeLimitMultiplier(h.db, dateKey), 1);
+    assert.deepEqual(
+      getFreeLimits(true, getVipSettings({ FREE_GROUP_AI_PER_HOUR: '4', FREE_GROUP_AI_PER_DAY: '8' }), false),
+      { hourLimit: 4, dayLimit: 8 },
+    );
+
+    // VIP+ pode usar o terceiro modelo no fallback.
+    seenModels.length = 0;
+    h.db.addVip(CAROL, { tier: 'vip+', days: 5, dailyBudgetBrl: 0.05 });
+    await h.handle('Pisholau, responde', {
+      senderJid: CAROL,
+      isBotMentioned: true,
+    });
+    await waitFor(() => h.sent.some(({ text }) => text.includes('terceiro modelo')));
+    assert.equal(seenModels[0], 'deepseek-chat');
+    assert.ok(seenModels.includes(DEFAULT_GROQ_MODELS[2]));
+    assert.deepEqual(seenModels.slice(1), [...DEFAULT_GROQ_MODELS]);
+
+    // Registro de fallback Groq de VIP+ hoje ativa o modo economia e reduz pela metade.
+    h.db.recordAiUsage({
+      date: dateKey,
+      scopeType: 'user',
+      scopeId: CAROL,
+      provider: 'groq',
+      tokensIn: 10,
+      tokensOut: 10,
+      costBrl: 0,
+    });
+    assert.equal(freeLimitMultiplier(h.db, dateKey), 0.5);
+    assert.deepEqual(
+      getFreeLimits(true, getVipSettings({ FREE_GROUP_AI_PER_HOUR: '4', FREE_GROUP_AI_PER_DAY: '8' }), true),
+      { hourLimit: 2, dayLimit: 4 },
+    );
+  } finally {
+    await h.cleanup();
+    globalThis.fetch = originalFetch;
+    restoreEnv(env);
+  }
+});
+
+test('modo economia bloqueia IA gratuita do grupo no limite reduzido e avisa uma vez a cada 30s', async () => {
+  const originalFetch = globalThis.fetch;
+  const env = snapshotEnv();
+  resetEnv();
+  process.env.GROQ_API_KEY = 'groq-key';
+  process.env.FREE_GROUP_AI_PER_HOUR = '4';
+  process.env.FREE_GROUP_AI_PER_DAY = '8';
+  process.env.FREE_LIMIT_WARNING_INTERVAL_MS = '30000';
+  globalThis.fetch = async () => groqReply('ok');
+  const h = await createHarness();
+  let calls = 0;
+  const originalFetchWrapper = globalThis.fetch;
+  globalThis.fetch = async (...args) => {
+    calls++;
+    return originalFetchWrapper(...args);
+  };
+  try {
+    h.db.addVip(DAVE, { tier: 'vip+', days: 5 });
+    h.db.recordAiUsage({
+      date: getLocalDateKey(),
+      scopeType: 'user',
+      scopeId: DAVE,
+      provider: 'groq',
+      tokensIn: 1,
+      tokensOut: 1,
+      costBrl: 0,
+    });
+    const senders = [ALICE, BOB];
+    for (const [index, sender] of senders.entries()) {
+      await h.handle('Pisholau, responde', { senderJid: sender, isBotMentioned: true });
+      await waitFor(() => calls >= index + 1 && h.sent.filter(({ text }) => text.includes('ok')).length >= index + 1);
+    }
+    assert.equal(calls, 2);
+    const beforeBlocked = h.sent.length;
+    await h.handle('Pisholau, responde', { senderJid: CAROL, isBotMentioned: true });
+    await waitFor(() => h.sent.length > beforeBlocked);
+    assert.equal(calls, 2);
+    const warning = h.sent.at(-1).text;
+    assert.match(warning, /limite gratuito de IA/i);
+    assert.match(warning, /!vip/);
+
+    const afterWarning = h.sent.length;
+    await h.handle('Pisholau, responde', {
+      senderJid: '5511800000009@s.whatsapp.net',
+      isBotMentioned: true,
+    });
+    await new Promise(setImmediate);
+    assert.equal(h.sent.length, afterWarning, 'não repete o aviso dentro de 30s');
+  } finally {
+    await h.cleanup();
+    globalThis.fetch = originalFetch;
+    restoreEnv(env);
+  }
+});
+
+test('cooldown VIP reage com 🤐, avisa a cada X reações e respeita trava de 2 minutos', async () => {
+  const originalFetch = globalThis.fetch;
+  const env = snapshotEnv();
+  resetEnv();
+  process.env.GROQ_API_KEY = 'groq-key';
+  process.env.VIP_COOLDOWN_REACTION_THRESHOLD = '3';
+  process.env.VIP_COOLDOWN_WARNING_INTERVAL_MS = '120000';
+  process.env.VIP_PLUS_COOLDOWN_SEC = '3';
+  globalThis.fetch = async () => groqReply('resposta vip');
+  const h = await createHarness();
+  try {
+    h.db.upsertVipGroup({ groupJid: GROUP, ownerJid: GROUP_OWNER, days: 10 });
+    h.db.addVipSlot(GROUP, ALICE, { grantedBy: GROUP_OWNER });
+    await h.handle('Pisholau, responde', { senderJid: ALICE, isBotMentioned: true });
+    await waitFor(() => h.sent.some(({ text }) => text.includes('resposta vip')));
+    const repliesBefore = h.sent.length;
+
+    for (let index = 0; index < 3; index++) {
+      await h.handle('Pisholau, denovo', { senderJid: ALICE, isBotMentioned: true });
+    }
+    assert.equal(h.reactions.length, 3);
+    assert.ok(h.reactions.every(({ emoji }) => emoji === '🤐'));
+    const warnings = h.sent
+      .slice(repliesBefore)
+      .filter(({ text }) => /muita demanda agora/i.test(text));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0].text, /Respira um pouquinho/);
+
+    // Mais 3 reações dentro de 2 minutos: reage, mas não manda outro aviso.
+    for (let index = 0; index < 3; index++) {
+      await h.handle('Pisholau, denovo', { senderJid: ALICE, isBotMentioned: true });
+    }
+    assert.equal(h.reactions.length, 6);
+    assert.equal(
+      h.sent.slice(repliesBefore).filter(({ text }) => /muita demanda agora/i.test(text)).length,
+      1,
+    );
+
+    // Cooldown do VIP+ no privado (3s) também reage em vez de mandar texto.
+    h.db.addVip(BOB, { tier: 'vip+', days: 5 });
+    await h.handle('oi', {
+      senderJid: BOB,
+      groupJid: BOB,
+      isGroup: false,
+      isBotMentioned: false,
+    });
+    await waitFor(() => h.sent.some(({ jid, text }) => jid === BOB && text.includes('resposta vip')));
+    const reactionsBefore = h.reactions.length;
+    const sentBefore = h.sent.length;
+    await h.handle('oi de novo', {
+      senderJid: BOB,
+      groupJid: BOB,
+      isGroup: false,
+      isBotMentioned: false,
+    });
+    assert.equal(h.reactions.length, reactionsBefore + 1);
+    assert.equal(h.reactions.at(-1).emoji, '🤐');
+    assert.equal(h.sent.length, sentBefore);
+  } finally {
+    await h.cleanup();
+    globalThis.fetch = originalFetch;
+    restoreEnv(env);
+  }
+});
+
+test('cota diária em BRL capa DeepSeek, cai para Groq e contabiliza centavos em !vip status/!gastos', async () => {
+  const originalFetch = globalThis.fetch;
+  const env = snapshotEnv();
+  resetEnv();
+  process.env.GROQ_API_KEY = 'groq-key';
+  process.env.DEEPSEEK_API_KEY = 'deepseek-key';
+  process.env.DEEPSEEK_INPUT_COST_PER_1M_BRL = '90000';
+  process.env.DEEPSEEK_OUTPUT_COST_PER_1M_BRL = '0';
+  process.env.VIP_PLUS_COOLDOWN_SEC = '0';
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push({ url, model: body.model });
+    if (url.includes('api.deepseek.com')) {
+      return groqReply('resposta deepseek', { prompt_tokens: 1, completion_tokens: 0 });
+    }
+    return groqReply('resposta fallback groq');
+  };
+  const h = await createHarness();
+  try {
+    h.db.addVip(ALICE, { tier: 'vip+', days: 5, dailyBudgetBrl: 0.05 });
+    await h.handle('oi', {
+      senderJid: ALICE,
+      groupJid: ALICE,
+      isGroup: false,
+      isBotMentioned: false,
+    });
+    await waitFor(() => h.sent.some(({ text }) => text.includes('resposta deepseek')));
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /api\.deepseek\.com/);
+    const dateKey = getLocalDateKey();
+    assert.ok(
+      Math.abs(h.db.getAiUsageCost(dateKey, 'user', ALICE) - 0.09) < 1e-9,
+      'custo de 1 token de entrada a R$ 90.000/1M deve ser R$ 0,09',
+    );
+
+    await h.handle('!vip status', {
+      senderJid: ALICE,
+      groupJid: ALICE,
+      isGroup: false,
+    });
+    const status = h.sent.at(-1).text;
+    assert.match(status, /Fallback Groq/);
+    assert.match(status, /R\$ 0,09 \/ R\$ 0,05/);
+
+    await h.handle('oi de novo', {
+      senderJid: ALICE,
+      groupJid: ALICE,
+      isGroup: false,
+      isBotMentioned: false,
+    });
+    await waitFor(() => h.sent.some(({ text }) => text.includes('resposta fallback groq')));
+    assert.equal(requests.filter(({ url }) => url.includes('api.deepseek.com')).length, 1);
+    assert.equal(requests.at(-1).url.includes('api.groq.com'), true);
+
+    await h.handle('!gastos', {
+      senderJid: ALICE,
+      groupJid: ALICE,
+      isGroup: false,
+    });
+    const gastos = h.sent.at(-1).text;
+    assert.match(gastos, /R\$ 0,09 \/ R\$ 0,05/);
+    assert.match(gastos, /cota atingida|Fallback Groq/i);
+
+    // Erro do DeepSeek também cai para Groq e registra o fallback do dia.
+    h.db.addVip(BOB, { tier: 'vip+', days: 5, dailyBudgetBrl: 0.05 });
+    globalThis.fetch = async (url) => {
+      requests.push({ url });
+      if (url.includes('api.deepseek.com')) return { ok: false, status: 503 };
+      return groqReply('groq apos erro');
+    };
+    await h.handle('oi', {
+      senderJid: BOB,
+      groupJid: BOB,
+      isGroup: false,
+      isBotMentioned: false,
+    });
+    await waitFor(() => h.sent.some(({ text }) => text.includes('groq apos erro')));
+    assert.ok(requests.some(({ url }) => url.includes('api.deepseek.com')));
+    assert.ok(
+      h.db.getAiUsage(dateKey).some((row) =>
+        row.scope_type === 'user' && row.scope_id === BOB && row.provider === 'groq'),
+    );
+  } finally {
+    await h.cleanup();
+    globalThis.fetch = originalFetch;
+    restoreEnv(env);
+  }
+});
+
+test('listas numeradas, cadastro por JID, remoção por índice e cooldown remoto funcionam', async () => {
+  const env = snapshotEnv();
+  resetEnv();
+  const h = await createHarness();
+  try {
+    // Cadastro direto por JID (sem menção), com dias e cota.
+    await h.handle(`!darvipamigo ${ALICE} 10`, { senderJid: OWNER });
+    await h.handle(`!darvipplus ${BOB} 10 0.07`, { senderJid: OWNER });
+    assert.equal(h.db.isVip(ALICE), true);
+    assert.equal(h.db.getVipTier(ALICE), 'vip');
+    assert.equal(h.db.isVipPlus(BOB), true);
+    assert.equal(Number(h.db.getVipUser(BOB).daily_budget_brl), 0.07);
+
+    await h.handle('!vip lista', { senderJid: OWNER });
+    assert.match(h.sent.at(-1).text, /1\. .*5511800000002/);
+    await h.handle('!vip+ lista', { senderJid: OWNER });
+    assert.match(h.sent.at(-1).text, /R\$ 0,07\/dia/);
+    assert.match(h.sent.at(-1).text, /5511800000003/);
+
+    await h.handle('!removervip 1', { senderJid: OWNER });
+    assert.equal(h.db.isVip(ALICE), false);
+    await h.handle('!removervipplus 1', { senderJid: OWNER });
+    assert.equal(h.db.isVipPlus(BOB), false);
+
+    // Criar VIP Grupo por JID (responsável e group_jid diretos), com 3 slots.
+    await h.handle(`!vipgrupo ${GROUP_OWNER} ${GROUP_2} 15 3`, { senderJid: OWNER });
+    const group = h.db.getVipGroup(GROUP_2);
+    assert.equal(group.owner_jid, GROUP_OWNER);
+    assert.equal(group.max_slots, 3);
+    assert.equal(group.slots.length, 1);
+    assert.equal(group.slots[0].is_owner, true);
+
+    // Dono do grupo adiciona slot por JID e vê o progresso 2/3.
+    await h.handle(`!darvip ${ALICE}`, { groupJid: GROUP_2, senderJid: GROUP_OWNER });
+    assert.match(h.sent.at(-1).text, /VIP Grupo ativado.*2\/3/);
+    assert.equal(h.db.getVipSlotMembership(GROUP_2, ALICE) != null, true);
+    await h.handle(`!darvip ${ALICE}`, { groupJid: GROUP_2, senderJid: GROUP_OWNER });
+    assert.match(h.sent.at(-1).text, /já está nos slots.*2\/3/);
+
+    await h.handle(`!darvip ${BOB}`, { groupJid: GROUP_2, senderJid: GROUP_OWNER });
+    await h.handle(`!darvip ${CAROL}`, { groupJid: GROUP_2, senderJid: GROUP_OWNER });
+    assert.match(h.sent.at(-1).text, /Limite de slots.*atingido.*3\/3/);
+    // Dono do bot tem slots ilimitados.
+    await h.handle(`!darvip ${CAROL}`, { groupJid: GROUP_2, senderJid: OWNER });
+    assert.equal(h.db.getVipSlotMembership(GROUP_2, CAROL) != null, true);
+    assert.match(h.sent.at(-1).text, /VIP Grupo ativado.*4\/3/);
+
+    await h.handle('!listavipgrupo', { senderJid: OWNER });
+    const listGroups = h.sent.at(-1).text;
+    assert.match(listGroups, new RegExp(GROUP_2.replace('.', '\\.')));
+    assert.match(listGroups, /Dono: @5511800000001/);
+    assert.match(listGroups, /Cooldowns: 5s\/usuário \+ 2s\/grupo/);
+    assert.match(listGroups, /1\. @5511800000001/);
+
+    await h.handle('!vip cooldown 1 4 3', { senderJid: OWNER });
+    const updated = h.db.getVipGroup(GROUP_2);
+    assert.equal(updated.user_cooldown_sec, 4);
+    assert.equal(updated.group_cooldown_sec, 3);
+    assert.match(h.sent.at(-1).text, /4s.*usuário.*3s.*grupo/);
+
+    // Remoção de slot por índice (slot 2 = primeiro membro adicionado).
+    await h.handle('!removervipgrupo 1 2', { senderJid: OWNER });
+    assert.equal(h.db.getVipSlotMembership(GROUP_2, ALICE), null);
+    await h.handle('!removervipgrupo 1', { senderJid: OWNER });
+    assert.equal(h.db.getVipGroup(GROUP_2), null);
+  } finally {
+    await h.cleanup();
+    restoreEnv(env);
+  }
+});
+
+test('help e botKnowledge listam os comandos VIP reais', async () => {
+  const env = snapshotEnv();
+  resetEnv();
+  const h = await createHarness();
+  try {
+    await h.handle('!ajuda', { senderJid: OWNER });
+    const ownerHelp = h.sent.at(-1).text;
+    for (const command of [
+      '!vip status',
+      '!vipgrupo',
+      '!darvipamigo',
+      '!darvipplus',
+      '!listavip',
+      '!listavipplus',
+      '!listavipgrupo',
+      '!removervip',
+      '!removervipplus',
+      '!removervipgrupo',
+      '!vip cooldown',
+      '!gastos',
+      '!vip+ lista',
+    ]) {
+      assert.ok(ownerHelp.includes(command), `faltou ${command}`);
+    }
+    await h.handle('!ajuda', { senderJid: ALICE });
+    const userHelp = h.sent.at(-1).text;
+    assert.match(userHelp, /!vip status/);
+    assert.match(userHelp, /!gastos/);
+    assert.doesNotMatch(userHelp, /!darvip|!remvip|!vipgrupo/);
+
+    // A IA recebe a lista real contendo os comandos VIP públicos.
+    let prompt = '';
+    const originalFetch = globalThis.fetch;
+    process.env.GROQ_API_KEY = 'groq-key';
+    globalThis.fetch = async (_url, options) => {
+      prompt = JSON.parse(options.body).messages[0].content;
+      return groqReply('lista ok');
+    };
+    try {
+      await h.handle('Pisholau, quais comandos tem?', {
+        senderJid: BOB,
+        isBotMentioned: true,
+      });
+      await waitFor(() => h.sent.some(({ text }) => text.includes('lista ok')));
+      assert.match(prompt, /!vip status/);
+      assert.match(prompt, /!gastos/);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  } finally {
+    await h.cleanup();
+    restoreEnv(env);
+  }
+});

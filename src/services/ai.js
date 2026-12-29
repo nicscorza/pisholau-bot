@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { log } from '../core/logger.js';
 import {
+  estimateDeepSeekCostBrl,
   hasProviderCredentials,
   requestChatCompletion,
   resolveProviderCascade,
@@ -124,11 +125,11 @@ async function generateWithProvider(provider, model, text, systemInstruction, pr
     systemInstruction,
     userText: text,
   });
-  if (!result.content) return { reply: null, failure: result.failure };
+  if (!result.content) return { reply: null, failure: result.failure, usage: result.usage };
   const reply = cleanReply(result.content, prefix, numbers);
   return reply
-    ? { reply, failure: null }
-    : { reply: null, failure: 'resposta vazia' };
+    ? { reply, failure: null, usage: result.usage }
+    : { reply: null, failure: 'resposta vazia', usage: result.usage };
 }
 
 export async function generateReply({
@@ -150,8 +151,14 @@ export async function generateReply({
   groupMembers = [],
   chosenMember = null,
   extraInstruction = '',
-  // Reservado para o sistema VIP: quando true (VIP+/VIP Grupo), usa DeepSeek antes da cascata Groq.
+  // VIP+/VIP Grupo: usa DeepSeek antes da cascata Groq.
   preferDeepSeek = false,
+  /** Limite de modelos Groq permitidos (2 para grátis/VIP, 3 para fallback VIP). */
+  maxGroqModels = 3,
+  /** Marca que o DeepSeek foi esgotado/indisponível e a resposta já é fallback Groq. */
+  fallbackFromDeepSeek = false,
+  /** Callback opcional com o uso/custo estimado do provedor que respondeu. */
+  onUsage = null,
 }) {
   const now = Date.now();
   if (!skipCooldown && now - (lastRequestAt.get(userId) ?? 0) < COOLDOWN_MS) {
@@ -348,7 +355,7 @@ export async function generateReply({
           `${cleanSender(name)}: ${removeNumericMentions(message)}`)
         .join('\n')}\n[Fim do contexto]\n\nMensagem atual de ${cleanSender(sender)}: ${currentText}`
     : currentText;
-  const cascade = resolveProviderCascade({ preferDeepSeek });
+  const cascade = resolveProviderCascade({ preferDeepSeek, maxGroqModels });
   let attempted = false;
   for (const { provider, model } of cascade) {
     if (!hasProviderCredentials(provider)) {
@@ -366,6 +373,25 @@ export async function generateReply({
     );
     if (result.reply) {
       recordResponse();
+      if (typeof onUsage === 'function') {
+        const tokensIn = Math.max(0, Number(result.usage?.tokensIn) || 0);
+        const tokensOut = Math.max(0, Number(result.usage?.tokensOut) || 0);
+        const costBrl = provider === 'deepseek'
+          ? estimateDeepSeekCostBrl(tokensIn, tokensOut)
+          : 0;
+        try {
+          onUsage({
+            provider,
+            model,
+            tokensIn,
+            tokensOut,
+            costBrl,
+            fallback: Boolean(fallbackFromDeepSeek || (preferDeepSeek && provider === 'groq')),
+          });
+        } catch (error) {
+          log.warn(`[IA] falha ao registrar uso de IA: ${error?.message ?? error}`);
+        }
+      }
       return result.reply;
     }
     log.warn(`[IA:${provider}] modelo ${model} falhou (${result.failure}).`);
