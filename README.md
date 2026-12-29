@@ -56,8 +56,8 @@ Diferentes jogadores podem manter partidas individuais simultâneas no mesmo gru
 - `!vip grupos` / `!listavipgrupo` — lista numerada de VIP Grupos com JID, responsável, cooldowns, validade e slots.
 - `!gastos` / `!vip gastos` — gastos de IA de hoje por VIP Grupo e VIP+, marcando cotas atingidas/fallback Groq.
 - `!vip cooldown <user_sec> <group_sec>` — ajusta cooldowns do VIP Grupo atual; `!vip cooldown <numero|group_jid> <user_sec> <group_sec>` ajusta remotamente (dono do bot ou responsável pelo grupo).
-- `!darvip @pessoa` — concede VIP amigo (dono do bot) ou adiciona slot no VIP Grupo (dono do grupo ou dono do bot, respeitando `max_slots`).
-- `!darvipamigo <@usuario|jid> [dias=30]`, `!darvipplus <@usuario|jid> [dias=30] [cota_dia=0.05]`, `!vipgrupo <@responsavel|jid> [group_jid] [dias=30] [max_slots=5]` — gestão exclusiva do dono do bot.
+- `!darvip <@usuario|jid> [dias=30]` — concede VIP amigo (dono do bot; aceita menção, resposta ou JID/LID direto, com dias opcional) ou adiciona slot no VIP Grupo (responsável pelo grupo ou dono do bot).
+- `!darvipplus <@usuario|jid> [dias=30] [cota_dia=0.05]`, `!vipgrupo <@responsavel|jid> [group_jid] [dias=30] [max_slots=5]` — gestão exclusiva do dono do bot.
 - `!remvip @pessoa`, `!removervip <numero|jid>`, `!removervipplus <numero|jid>`, `!removervipgrupo <numero_do_grupo|group_jid> [numero_do_slot|user_jid]` — remoção de VIP/VIP+/VIP Grupo ou de um slot.
 - `!foto` — para VIPs, atualiza a foto de perfil personalizada exibida nos cards do bot com uma imagem enviada junto do comando ou respondida com ele (salva em `data/perfil_vip/`).
 - `!bg` — para VIPs, define como background do perfil uma imagem enviada junto do comando ou respondida com ele.

@@ -328,6 +328,19 @@ function extractText(msg) {
 
 const toSeconds = (ts) => (typeof ts === 'number' ? ts : (ts?.toNumber?.() ?? Number(ts) ?? 0));
 
+/** Prefixo efetivo de um grupo; usa o configurado no grupo e cai para "!" por padrão. */
+export function resolveGroupPrefix(getGroupPrefix, groupJid, fallback = '!') {
+  let configured = null;
+  try {
+    configured = typeof getGroupPrefix === 'function' ? getGroupPrefix(groupJid) : null;
+  } catch {
+    configured = null;
+  }
+  const normalized = typeof configured === 'string' ? configured.trim() : '';
+  const safeFallback = typeof fallback === 'string' && fallback.trim() ? fallback.trim() : '!';
+  return normalized || safeFallback;
+}
+
 export async function connectToWhatsApp({
   authDir,
   logLevel = 'silent',
@@ -758,7 +771,7 @@ export async function connectToWhatsApp({
       const last = welcomed.get(groupJid) ?? 0;
       if (Date.now() - last < 60_000) return;
       welcomed.set(groupJid, Date.now());
-      const activePrefix = getGroupPrefix(groupJid) ?? prefix;
+      const activePrefix = resolveGroupPrefix(getGroupPrefix, groupJid);
       await transport.sendText(
         groupJid,
         `👋 Olá, pessoal! Eu sou o *Pisholau*, um bot de minigames para o grupo.\n\n` +

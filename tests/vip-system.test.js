@@ -459,7 +459,7 @@ test('listas numeradas, cadastro por JID, remoção por índice e cooldown remot
   const h = await createHarness();
   try {
     // Cadastro direto por JID (sem menção), com dias e cota.
-    await h.handle(`!darvipamigo ${ALICE} 10`, { senderJid: OWNER });
+    await h.handle(`!darvip ${ALICE} 10`, { senderJid: OWNER });
     await h.handle(`!darvipplus ${BOB} 10 0.07`, { senderJid: OWNER });
     assert.equal(h.db.isVip(ALICE), true);
     assert.equal(h.db.getVipTier(ALICE), 'vip');
@@ -534,7 +534,7 @@ test('help e botKnowledge listam os comandos VIP reais', async () => {
     for (const command of [
       '!vip status',
       '!vipgrupo',
-      '!darvipamigo',
+      '!darvip',
       '!darvipplus',
       '!listavip',
       '!listavipplus',
@@ -544,10 +544,10 @@ test('help e botKnowledge listam os comandos VIP reais', async () => {
       '!removervipgrupo',
       '!vip cooldown',
       '!gastos',
-      '!vip+ lista',
     ]) {
       assert.ok(ownerHelp.includes(command), `faltou ${command}`);
     }
+    assert.doesNotMatch(ownerHelp, /darvipamigo/);
     await h.handle('!ajuda', { senderJid: ALICE });
     const userHelp = h.sent.at(-1).text;
     assert.match(userHelp, /!vip status/);

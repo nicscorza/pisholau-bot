@@ -222,11 +222,11 @@ test('novo !ajuda mostra essenciais e abre categorias (dono só para OWNER)', as
     await t.handle('!ajuda', { senderJid: ALICE });
     const main = t.sent.at(-1).text;
     assert.match(main, /pisholau/i);
-    assert.match(main, /!xp on\/off/);
-    assert.match(main, /!jogos on\/off/);
-    assert.match(main, /!ia on\/off/);
-    assert.match(main, /!individuais on\/off/);
-    assert.match(main, /!coop on\/admin\/off/);
+    assert.match(main, /!xp — liga ou desliga o XP/);
+    assert.match(main, /!jogos — liga ou desliga todos os jogos/);
+    assert.match(main, /!ia — liga ou desliga a IA/);
+    assert.match(main, /!individuais — liga ou desliga os jogos individuais/);
+    assert.match(main, /!coop — libera, restringe ou desativa os cooperativos/);
     assert.doesNotMatch(main, /!ajuda dono/);
 
     await t.handle('!ajuda', { senderJid: OWNER });
@@ -247,7 +247,7 @@ test('novo !ajuda mostra essenciais e abre categorias (dono só para OWNER)', as
 
     await t.handle('!economia', { senderJid: ALICE });
     assert.match(t.sent.at(-1).text, /!moedas/);
-    assert.match(t.sent.at(-1).text, /!ranking ricos/);
+    assert.match(t.sent.at(-1).text, /!ranking — usuários com mais moedas/);
   } finally {
     await t.cleanup();
   }

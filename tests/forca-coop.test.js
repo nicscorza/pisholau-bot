@@ -48,7 +48,7 @@ test('Forca respeita coopMode, aceita palpites de todos e bloqueia inícios indi
   try {
     await send('!ajuda');
     const help = sent.at(-1).message;
-    assert.match(help, /_Cooperativos:_[\s\S]*• !forca[\s\S]*_Individuais:_[\s\S]*• !termo/);
+    assert.match(help, /Cooperativos:[\s\S]*• !forca[\s\S]*Individuais:[\s\S]*• !termo/);
 
     await send('!coop off', ADMIN, { admin: true });
     await send('!forca', ADMIN, { admin: true });

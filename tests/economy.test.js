@@ -376,7 +376,7 @@ test('!ver sem argumento mostra o uso e indica os temas', async () => {
     assert.match(sent[0].message, /\*!temas\*/);
 
     await send('!help');
-    assert.match(sent[1].message, /!ver <tema>.*pré-visualiza/);
+    assert.match(sent[1].message, /!ver — pré-visualiza um tema/);
   } finally {
     db.close();
   }

@@ -137,10 +137,10 @@ test('regras persistem por grupo, todos menciona participantes e ajuda lista mod
     assert.match(sent.at(-1).text, /Reunião às 20h/);
 
     await send('!ajuda');
-    assert.match(sent.at(-1).text, /🛡️ Moderação \/ Admin/);
+    assert.match(sent.at(-1).text, /🛡️ \*Admin\*/);
     assert.match(sent.at(-1).text, /!advertir/);
-    assert.match(sent.at(-1).text, /!coop on\/admin\/off/);
-    assert.match(sent.at(-1).text, /!ia on\/off/);
+    assert.match(sent.at(-1).text, /!coop — libera, restringe a admins ou desativa os cooperativos/);
+    assert.match(sent.at(-1).text, /!ia — liga ou desliga as respostas da IA/);
   } finally {
     gameManager.endAll();
     db.close();

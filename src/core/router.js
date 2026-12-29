@@ -1992,251 +1992,378 @@ export function createRouter({
     }
   }
 
+  function helpSectionsFor(p, forOwner) {
+    const sections = [
+      {
+        key: 'jogos',
+        categoryCommand: `${p}jogos`,
+        categoryDescription: 'jogos, ajudas e rankings',
+        emoji: '🎮',
+        title: 'Jogos',
+        detailTitle: 'Jogos do Pisholau',
+        groups: [
+          {
+            title: 'Cooperativos',
+            items: [
+              [`${p}gartic`, 'acertem os desenhos em grupo'],
+              [`${p}forca`, 'descubram a palavra juntos'],
+              [`${p}bandeira`, 'acertem as bandeiras'],
+            ],
+          },
+          {
+            title: 'Individuais',
+            items: [
+              [`${p}termo`, 'palavra de 5 letras em 6 tentativas'],
+              [`${p}showdomilhao`, '16 perguntas valendo até R$ 1 milhão fictício'],
+            ],
+          },
+          {
+            title: 'Durante a partida',
+            items: [
+              [`${p}dica`, 'pede uma dica'],
+              [`${p}pular`, 'pula a rodada'],
+              [`${p}parar`, 'encerra a partida'],
+              [`${p}cartas`, 'ajuda do Show do Milhão'],
+              [`${p}placas`, 'ajuda do Show do Milhão'],
+              [`${p}universitarios`, 'ajuda do Show do Milhão'],
+              [`${p}reportar`, 'reporta um desenho do Gartic'],
+            ],
+          },
+          {
+            title: 'Rankings e recordes',
+            items: [
+              [`${p}recorde`, 'mostra os recordes do grupo'],
+              [`${p}ranking`, 'rankings do grupo ou globais'],
+            ],
+          },
+        ],
+        notes: [
+          'Cada resposta certa no Show do Milhão dá 🪙 1 moeda; ganhar o milhão dá +10 moedas de bônus.',
+          'Os valores em R$ são fictícios e não entram no saldo real do bot.',
+        ],
+      },
+      {
+        key: 'figurinhas',
+        categoryCommand: `${p}figurinhas`,
+        categoryDescription: 'figurinhas e modos de corte',
+        emoji: '🖼️',
+        title: 'Figurinhas',
+        detailTitle: 'Figurinhas',
+        groups: [
+          {
+            items: [
+              [`${p}fig`, 'cria figurinha de imagem, vídeo, GIF ou link'],
+              [`${p}figsom`, 'cria figurinha de vídeo com som'],
+              [`${p}renomear`, 'muda pacote e autor da figurinha'],
+            ],
+          },
+        ],
+        notes: [
+          'Modos de corte: cortar, inteiro ou esticar.',
+        ],
+      },
+      {
+        key: 'economia',
+        categoryCommand: `${p}economia`,
+        categoryDescription: 'moedas, loja, fichas e temas',
+        emoji: '💰',
+        title: 'Economia',
+        detailTitle: 'Economia & Loja',
+        groups: [
+          {
+            items: [
+              [`${p}daily`, 'recompensa diária (a sequência aumenta o prêmio)'],
+              [`${p}moedas`, 'consulta seu saldo'],
+              [`${p}pagar`, 'transfere moedas para alguém'],
+              [`${p}loja`, 'lista os itens à venda'],
+              [`${p}comprar`, 'compra um tema ou ficha'],
+              [`${p}ver`, 'pré-visualiza um tema'],
+              [`${p}inventario`, 'mostra suas fichas de dica e pulo'],
+              [`${p}ranking`, 'usuários com mais moedas'],
+            ],
+          },
+        ],
+        notes: [
+          `Cada nível conquistado rende 🪙 ${LEVEL_UP_COIN_REWARD} moedas de bônus.`,
+          'Moedas também vêm do daily, das vitórias em Forca/Termo e das respostas certas do Show do Milhão.',
+        ],
+      },
+      {
+        key: 'social',
+        categoryCommand: `${p}social`,
+        categoryDescription: 'perfil, casamento, ship e temas',
+        emoji: '👤',
+        title: 'Social & Perfil',
+        detailTitle: 'Social & Perfil',
+        groups: [
+          {
+            title: 'Perfil',
+            items: [
+              [`${p}perfil`, 'mostra seu card e estatísticas'],
+              [`${p}bio`, 'define ou apaga sua bio'],
+              [`${p}temas`, 'lista os temas de perfil'],
+              [`${p}tema`, 'equipa um tema'],
+              [`${p}equipar`, 'reequipa um background'],
+            ],
+          },
+          {
+            title: 'Social',
+            items: [
+              [`${p}casar`, 'pede em casamento (grátis para VIP)'],
+              [`${p}aceitar`, 'aceita um pedido de casamento'],
+              [`${p}divorcio`, 'desfaz o casamento (grátis para VIP)'],
+              [`${p}ship`, 'testa a compatibilidade do casal'],
+            ],
+          },
+          {
+            title: 'VIP',
+            items: [
+              [`${p}vip`, 'benefícios e planos'],
+              [`${p}vip status`, 'status, plano e cota'],
+              [`${p}foto`, 'foto de perfil personalizada (VIP)'],
+              [`${p}bg`, 'background personalizado (VIP)'],
+              [`${p}listavip`, 'lista de usuários VIP'],
+              [`${p}listavipplus`, 'lista de usuários VIP+'],
+              [`${p}listavipgrupo`, 'lista de VIP Grupos'],
+              [`${p}gastos`, 'gastos de IA do dia'],
+            ],
+          },
+        ],
+      },
+      {
+        key: 'downloads',
+        categoryCommand: `${p}downloads`,
+        categoryDescription: 'vídeos, figurinhas e músicas em MP3',
+        emoji: '📥',
+        title: 'Downloads',
+        detailTitle: 'Downloads',
+        groups: [
+          {
+            title: 'Vídeos e figurinhas',
+            items: [
+              [`${p}baixar`, 'baixa vídeo ou figurinha por link'],
+            ],
+          },
+          {
+            title: 'Músicas',
+            items: [
+              [`${p}mp3`, 'baixa uma música individual em MP3'],
+            ],
+          },
+        ],
+      },
+      {
+        key: 'utilitarios',
+        categoryCommand: `${p}utilitarios`,
+        categoryDescription: 'clima, voz, sorteios e diversão',
+        emoji: '🧰',
+        title: 'Utilitários',
+        detailTitle: 'Utilitários',
+        groups: [
+          {
+            items: [
+              [`${p}clima`, 'temperatura e previsão atual'],
+              [`${p}tts`, 'converte texto em áudio/voz'],
+              [`${p}sorteio`, 'sorteia um membro ou número'],
+              [`${p}sorteioitem`, 'sorteia uma opção da lista'],
+              [`${p}enquete`, 'cria uma enquete nativa'],
+              [`${p}moeda`, 'cara ou coroa'],
+              [`${p}dado`, 'rola um dado'],
+            ],
+          },
+        ],
+      },
+      {
+        key: 'admin',
+        categoryCommand: `${p}admin`,
+        categoryDescription: 'moderação e configurações do grupo',
+        emoji: '🛡️',
+        title: 'Admin',
+        detailTitle: 'Admin & Moderação',
+        groups: [
+          {
+            title: 'Moderação',
+            items: [
+              [`${p}advertir`, 'adiciona uma advertência'],
+              [`${p}limparadv`, 'zera as advertências'],
+              [`${p}ban`, 'remove alguém do grupo'],
+              [`${p}fechar`, 'restringe mensagens a admins'],
+              [`${p}abrir`, 'libera as mensagens do grupo'],
+              [`${p}adm`, 'promove alguém a admin'],
+              [`${p}rebaixar`, 'rebaixa um admin'],
+              [`${p}apagar`, 'apaga a mensagem respondida'],
+              [`${p}todos`, 'menciona todos os membros'],
+              [`${p}regras`, 'mostra as regras do grupo'],
+              [`${p}setregras`, 'define as regras do grupo'],
+              [`${p}config`, 'mostra as configurações do grupo'],
+              [`${p}prefixo`, 'altera o prefixo do bot no grupo'],
+            ],
+          },
+          {
+            title: 'Configurações do grupo',
+            items: [
+              [`${p}jogos`, 'liga ou desliga todos os jogos'],
+              [`${p}individuais`, 'liga ou desliga os jogos individuais'],
+              [`${p}coop`, 'libera, restringe a admins ou desativa os cooperativos'],
+              [`${p}xp`, 'liga ou desliga o XP por mensagem'],
+              [`${p}ia`, 'liga ou desliga as respostas da IA'],
+            ],
+          },
+        ],
+      },
+      {
+        key: 'sistema',
+        categoryCommand: `${p}sistema`,
+        categoryDescription: 'ajuda, ping, ID e suporte',
+        emoji: 'ℹ️',
+        title: 'Sistema',
+        detailTitle: 'Sistema & Suporte',
+        groups: [
+          {
+            items: [
+              [`${p}ajuda`, 'mostra o menu principal'],
+              [`${p}ping`, 'verifica a latência e o tempo online'],
+              [`${p}id`, 'mostra os IDs do chat e do usuário'],
+              [`${p}bug`, 'relata um problema ao criador'],
+              [`${p}sugestao`, 'sugere uma melhoria'],
+            ],
+          },
+        ],
+      },
+    ];
+
+    if (forOwner) {
+      sections.push({
+        key: 'dono',
+        categoryCommand: `${p}ajuda dono`,
+        categoryDescription: 'comandos do dono do bot',
+        emoji: '👑',
+        title: 'Dono do Bot',
+        detailTitle: 'Comandos do Dono',
+        headingSuffix: ` (${p}ajuda dono)`,
+        groups: [
+          {
+            title: 'Bot',
+            items: [
+              [`${p}bot`, 'liga ou desliga o bot neste grupo'],
+            ],
+          },
+          {
+            title: 'VIP',
+            items: [
+              [`${p}darvip`, 'concede VIP amigo ou vaga em VIP Grupo'],
+              [`${p}remvip`, 'remove VIP'],
+              [`${p}darvipplus`, 'concede VIP+'],
+              [`${p}vipgrupo`, 'ativa um VIP Grupo'],
+              [`${p}listavip`, 'lista de usuários VIP'],
+              [`${p}listavipplus`, 'lista de usuários VIP+'],
+              [`${p}listavipgrupo`, 'lista de VIP Grupos'],
+              [`${p}removervip`, 'remove VIP pela lista'],
+              [`${p}removervipplus`, 'remove VIP+ pela lista'],
+              [`${p}removervipgrupo`, 'remove VIP Grupo ou slot'],
+              [`${p}vip cooldown`, 'ajusta os cooldowns de um VIP Grupo'],
+              [`${p}gastos`, 'gastos de IA de hoje por VIP Grupo e VIP+'],
+            ],
+          },
+          {
+            title: 'Gestão',
+            items: [
+              [`${p}dar`, 'adiciona moedas e XP'],
+              [`${p}aviso`, 'envia um anúncio aos grupos ativos'],
+              [`${p}responder`, 'responde a um bug ou sugestão'],
+              [`${p}backup`, 'envia um backup do banco no privado'],
+              [`${p}status`, 'uptime, RAM, disco, banco e ferramentas'],
+            ],
+          },
+        ],
+      });
+    }
+    return sections;
+  }
+
+  function renderHelpSection(section, p, { detail = false } = {}) {
+    const headingTitle = detail ? section.detailTitle : section.title;
+    const headingSuffix = !detail ? (section.headingSuffix ?? '') : '';
+    const groups = section.groups.map((group) => {
+      const title = group.title ? `*${group.title}:*\n` : '';
+      const items = group.items.map(([command, description]) => `• ${command} — ${description}`).join('\n');
+      return `${title}${items}`;
+    }).join('\n\n');
+    const notes = section.notes?.length ? `\n\n${section.notes.join('\n')}` : '';
+    const footer = detail ? `\n\n↩️ Menu principal: *${p}ajuda*` : '';
+    return `${section.emoji} *${headingTitle}*${headingSuffix}\n\n${groups}${notes}${footer}`;
+  }
+
   function helpCategoryText(p, category, forOwner) {
     const key = String(category ?? '')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
       .trim();
-
-    if (key === 'jogos' || key === 'jogo' || key === 'games') {
-      return (
-        `🎮 *Jogos do Pisholau*\n\n` +
-        `*Cooperativos:*\n` +
-        `• ${p}gartic — acertem os desenhos em grupo (modo sobrevivência)\n` +
-        `• ${p}forca — descubram a palavra juntos, letra por letra\n` +
-        `• ${p}bandeira (${p}bandeiras / ${p}flag / ${p}flags) — acertem bandeiras\n\n` +
-        `*Individuais (solo):*\n` +
-        `• ${p}termo — palavra de 5 letras em 6 tentativas\n` +
-        `• ${p}showdomilhao (${p}show / ${p}milhao) — 16 perguntas valendo até R$ 1 milhão fictício\n` +
-        `  Cada resposta certa dá 🪙 1 moeda; ganhar o milhão dá +10 moedas de bônus.\n` +
-        `  _Os valores em R$ são fictícios e não entram no saldo real do bot._\n\n` +
-        `*Durante a partida:*\n` +
-        `• ${p}dica — pede dica · ${p}pular — pula a rodada\n` +
-        `• ${p}cartas · ${p}placas · ${p}universitarios — ajudas do Show do Milhão\n` +
-        `• ${p}reportar [motivo] — reporta um desenho do Gartic (responda à imagem)\n` +
-        `• ${p}parar — encerra a partida (em cooperativos, só admins)\n\n` +
-        `*Rankings e recordes:*\n` +
-        `• ${p}recorde [jogo] — mostra recordes do grupo\n` +
-        `• ${p}ranking [jogo|xp|ricos] [geral] — rankings do grupo ou globais\n\n` +
-        `↩️ Menu principal: *${p}ajuda*`
-      );
-    }
-
-    if (key === 'figurinhas' || key === 'figurinha' || key === 'stickers' || key === 'fig') {
-      return (
-        `🖼️ *Figurinhas*\n\n` +
-        `• ${p}fig [modo] [link] (${p}s / ${p}sticker) — cria figurinha de imagem, vídeo, GIF ou link\n` +
-        `• ${p}figsom [modo] [link] — figurinha de vídeo com som (até 10s), mídia ou link\n` +
-        `• ${p}baixar <link> fig [modo] — figurinha sem som direto de link\n` +
-        `• ${p}baixar <link> figsom [modo] — figurinha com som direto de link\n` +
-        `• ${p}renomear / ${p}rename <Pacote | Autor> — muda metadados da figurinha\n\n` +
-        `*Modos de corte:* \`cortar\` (padrão), \`inteiro\` ou \`esticar\`\n` +
-        `*Formatos aceitos:* PNG, JPG, WEBP, MP4, WEBM, MOV e GIF\n\n` +
-        `↩️ Menu principal: *${p}ajuda*`
-      );
-    }
-
-    if (key === 'economia' || key === 'loja' || key === 'moedas') {
-      return (
-        `💰 *Economia & Loja*\n\n` +
-        `• ${p}daily / ${p}diario — resgata moedas diárias (streak aumenta o prêmio)\n` +
-        `• ${p}money / ${p}dinheiro / ${p}moedas — consulta seu saldo\n` +
-        `• ${p}pagar @pessoa <valor> — transfere moedas\n` +
-        `• ${p}ranking ricos [geral] — usuários com mais moedas\n` +
-        `• ${p}loja — lista os itens à venda\n` +
-        `• ${p}comprar <id> — compra um tema ou ficha (dica/pulo)\n` +
-        `• ${p}ver <tema> — pré-visualiza um tema do perfil\n` +
-        `• ${p}inventario / ${p}mochila — suas fichas de dica e pulo\n\n` +
-        `✨ *Recompensa de nível:* cada nível conquistado paga 🪙 ${LEVEL_UP_COIN_REWARD} moedas automaticamente.\n` +
-        `💡 Moedas também vêm do daily, das vitórias em Forca/Termo e das respostas certas do Show do Milhão.\n\n` +
-        `↩️ Menu principal: *${p}ajuda*`
-      );
-    }
-
-    if (key === 'perfil' || key === 'social' || key === 'casamento') {
-      return (
-        `👤 *Perfil & Social*\n\n` +
-        `• ${p}perfil [@pessoa] — mostra seu card e estatísticas\n` +
-        `• ${p}bio <texto|limpar> — define ou apaga sua bio (até 60 caracteres)\n` +
-        `• ${p}casar @pessoa — pede em casamento (${MARRIAGE_COST} moedas de cada; *grátis se um dos dois for VIP 💎*; +10% XP juntos)\n` +
-        `• ${p}aceitar [@pessoa] — aceita um pedido de casamento pendente\n` +
-        `• ${p}divorcio (${p}divorciar) — desfaz o casamento global (${DIVORCE_COST} moedas; *grátis se quem pedir for VIP 💎*)\n` +
-        `• ${p}ship — compatibilidade com card:\n` +
-        `  · ${p}ship @pessoa ou ${p}ship @pessoa1 @pessoa2\n` +
-        `  · ${p}ship Nome1 e Nome2 ou ${p}ship Nome1 | Nome2\n` +
-        `  · ${p}ship Nome — shippa você com esse nome\n` +
-        `  · Responder uma mensagem com ${p}ship também funciona\n` +
-        `• ${p}temas / ${p}tema <id> — lista ou equipa um tema de perfil\n` +
-        `• ${p}ver <tema> — pré-visualiza um tema\n` +
-        `• ${p}equipar <id|default> — reequipa um background salvo\n` +
-        `• ${p}vip — benefícios VIP · ${p}vip status — status/plano/cota · ${p}foto / ${p}bg — personalização (VIP)\n` +
-        `• ${p}vip lista (${p}listavip) · ${p}vip+ lista (${p}listavipplus) · ${p}vip grupos (${p}listavipgrupo) · ${p}gastos (${p}vip gastos)\n` +
-        `• ${p}ranking [jogo|xp|ricos] [geral] — rankings\n\n` +
-        `↩️ Menu principal: *${p}ajuda*`
-      );
-    }
-
-    if (key === 'downloads' || key === 'download' || key === 'dl' || key === 'mp3') {
-      return (
-        `📥 *Downloads*\n\n` +
-        `*Vídeos e figurinhas por link:*\n` +
-        `• ${p}baixar <link> — baixa vídeo (YouTube, TikTok, Instagram, X, etc.)\n` +
-        `• ${p}baixar <link> fig [modo] — baixa vídeo e vira figurinha animada sem som (até 10s)\n` +
-        `• ${p}baixar <link> figsom [modo] — baixa vídeo e vira figurinha com som (até 10s)\n` +
-        `• ${p}fig <link> / ${p}figsom <link> — atalhos diretos para figurinha por link\n\n` +
-        `*Músicas:*\n` +
-        `• ${p}mp3 <link ou nome> — baixa uma música individual (YouTube, Spotify, etc.) e envia como áudio MP3\n\n` +
-        `↩️ Menu principal: *${p}ajuda*`
-      );
-    }
-
-    if (key === 'utilitarios' || key === 'utils' || key === 'util') {
-      return (
-        `🧰 *Utilitários*\n\n` +
-        `• ${p}clima <cidade> — temperatura e previsão atual\n` +
-        `• ${p}tts <texto> (${p}falar <texto>) — converte texto em áudio/voz (até ${MAX_TTS_CHARS} caracteres; responda uma mensagem de texto com o comando para ler a mensagem)\n\n` +
-        `*Sorteios:*\n` +
-        `• ${p}sorteio [motivo] — sorteia um membro aleatório do grupo\n` +
-        `• ${p}sorteio numero <min> <max> (ou <max>) — sorteia um número\n` +
-        `• ${p}sorteioitem <op1, op2, ...> — sorteia uma opção da lista\n\n` +
-        `*Diversão:*\n` +
-        `• ${p}enquete <pergunta> | <op1> | <op2> ... — cria enquete nativa do WhatsApp\n` +
-        `• ${p}moeda / ${p}caraoucoroa — cara ou coroa rápido\n` +
-        `• ${p}dado [lados] — rola um dado (padrão: 6 lados)\n\n` +
-        `↩️ Menu principal: *${p}ajuda*`
-      );
-    }
-
-    if (key === 'admin' || key === 'moderacao' || key === 'moderador') {
-      return (
-        `🛡️ Moderação / Admin\n\n` +
-        `• ${p}advertir @pessoa [motivo] — adiciona advertência (3/3 remove)\n` +
-        `• ${p}limparadv / ${p}removeradv @pessoa — zera advertências\n` +
-        `• ${p}ban @pessoa — remove do grupo\n` +
-        `• ${p}fechar / ${p}abrir — restringe mensagens a admins ou libera\n` +
-        `• ${p}adm / ${p}rebaixar @pessoa — promove ou rebaixa admin\n` +
-        `• ${p}apagar — apaga a mensagem respondida para todos\n` +
-        `• ${p}todos [mensagem] / ${p}marcar — menciona todos os membros\n` +
-        `• ${p}regras / ${p}setregras <texto> — consulta ou define as regras\n` +
-        `• ${p}config — mostra as configurações atuais do grupo\n` +
-        `• ${p}prefixo <novo> — altera o prefixo do bot no grupo\n\n` +
-        `*Configurações (por admins):*\n` +
-        `• ${p}jogos on/off — libera ou desativa todos os jogos\n` +
-        `• ${p}individuais on/off — libera ou bloqueia Termo e Show do Milhão\n` +
-        `• ${p}coop on/admin/off — libera, restringe a admins ou desativa Forca, Gartic e Bandeiras\n` +
-        `• ${p}xp on/off — ativa ou desativa o XP por mensagem\n` +
-        `• ${p}ia on/off — ativa ou desativa as respostas da IA\n\n` +
-        `↩️ Menu principal: *${p}ajuda*`
-      );
-    }
-
-    if (key === 'sistema' || key === 'bot') {
-      return (
-        `ℹ️ *Sistema & Suporte*\n\n` +
-        `• ${p}ajuda / ${p}help / ${p}menu [categoria] — mostra o menu principal ou uma categoria\n` +
-        `• ${p}ping — verifica latência e tempo online\n` +
-        `• ${p}id — mostra IDs do chat e do usuário\n` +
-        `• ${p}bug <descrição> — relata um problema ao criador\n` +
-        `• ${p}sugestao (${p}sugestão) <descrição> — sugere uma melhoria\n\n` +
-        `↩️ Menu principal: *${p}ajuda*`
-      );
-    }
-
-    if (key === 'dono' || key === 'owner') {
-      if (!forOwner) return null;
-      return (
-        `👑 *Comandos do Dono*\n\n` +
-        `• ${p}bot on/off (${p}ativar / ${p}desativar) — liga ou desliga o bot neste grupo\n` +
-        `• ${p}darvip @pessoa — concede VIP\n` +
-        `• ${p}remvip @pessoa — remove VIP\n` +
-        `• ${p}darvipamigo <@usuario|jid> [dias=30] — concede VIP amigo\n` +
-        `• ${p}darvipplus <@usuario|jid> [dias=30] [cota_dia=0.05] — concede VIP+ com cota diária\n` +
-        `• ${p}vipgrupo <@responsavel|jid> [group_jid] [dias=30] [max_slots=5] — ativa VIP Grupo\n` +
-        `• ${p}listavip (${p}vip lista) · ${p}listavipplus (${p}vip+ lista) · ${p}listavipgrupo (${p}vip grupos)\n` +
-        `• ${p}removervip <numero|jid> · ${p}removervipplus <numero|jid>\n` +
-        `• ${p}removervipgrupo <numero_do_grupo|group_jid> [numero_do_slot|user_jid]\n` +
-        `• ${p}vip cooldown <user_sec> <group_sec> (ou <numero|group_jid> <user_sec> <group_sec>)\n` +
-        `• ${p}gastos (${p}vip gastos) — gastos de IA de hoje por VIP Grupo/VIP+\n` +
-        `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
-        `• ${p}aviso <texto> — envia anúncio aos grupos ativos\n` +
-        `  Flags: \`--titulo "TÍTULO"\`, \`--hora HH:MM\`, \`--em 30m/2h\`, \`--simular\`, \`--aqui\`\n` +
-        `• ${p}responder <texto> — responde bug/sugestão (no grupo de logs)\n` +
-        `• ${p}backup — gera e envia um backup seguro do banco no seu PV\n` +
-        `• ${p}status (${p}saude / ${p}saúde) — mostra uptime, RAM, disco, banco e ferramentas\n\n` +
-        `↩️ Menu principal: *${p}ajuda*`
-      );
-    }
-
-    return null;
+    const aliases = {
+      jogos: 'jogos',
+      jogo: 'jogos',
+      games: 'jogos',
+      figurinhas: 'figurinhas',
+      figurinha: 'figurinhas',
+      stickers: 'figurinhas',
+      fig: 'figurinhas',
+      economia: 'economia',
+      loja: 'economia',
+      moedas: 'economia',
+      perfil: 'social',
+      social: 'social',
+      casamento: 'social',
+      downloads: 'downloads',
+      download: 'downloads',
+      dl: 'downloads',
+      mp3: 'downloads',
+      utilitarios: 'utilitarios',
+      utils: 'utilitarios',
+      util: 'utilitarios',
+      admin: 'admin',
+      moderacao: 'admin',
+      moderador: 'admin',
+      sistema: 'sistema',
+      bot: 'sistema',
+      dono: 'dono',
+      owner: 'dono',
+    };
+    const sectionKey = aliases[key];
+    if (!sectionKey) return null;
+    if (sectionKey === 'dono' && !forOwner) return null;
+    const section = helpSectionsFor(p, forOwner).find((item) => item.key === sectionKey);
+    return section ? renderHelpSection(section, p, { detail: true }) : null;
   }
 
   function helpText(p, forOwner) {
-    const ownerSection = forOwner
-      ? `\n\n━━━━━━━━━━━━━━━━━━━━\n\n` +
-        `👑 *Dono do Bot* (${p}ajuda dono)\n\n` +
-        `• ${p}darvip @pessoa — concede VIP\n` +
-        `• ${p}remvip @pessoa — remove VIP\n` +
-        `• ${p}darvipamigo <@usuario|jid> [dias] · ${p}darvipplus <@usuario|jid> [dias] [cota_dia] · ${p}vipgrupo <@responsavel|jid> [group_jid] [dias] [max_slots]\n` +
-        `• ${p}listavip / ${p}vip lista · ${p}listavipplus / ${p}vip+ lista · ${p}listavipgrupo / ${p}vip grupos\n` +
-        `• ${p}removervip <numero|jid> · ${p}removervipplus <numero|jid> · ${p}removervipgrupo <numero_do_grupo|group_jid> [numero_do_slot|user_jid]\n` +
-        `• ${p}vip cooldown <user_sec> <group_sec> · ${p}gastos / ${p}vip gastos\n` +
-        `• ${p}dar @pessoa <moedas> [xp] — adiciona moedas e/ou XP\n` +
-        `• ${p}bot on/off (${p}ativar / ${p}desativar) · ${p}aviso · ${p}responder · ${p}backup · ${p}status`
+    const sections = helpSectionsFor(p, forOwner);
+    const publicSections = sections.filter((section) => section.key !== 'dono');
+    const ownerSection = sections.find((section) => section.key === 'dono');
+    const categories = sections
+      .map((section) => `• ${section.categoryCommand} — ${section.categoryDescription}`)
+      .join('\n');
+    const body = publicSections
+      .map((section) => renderHelpSection(section, p))
+      .join('\n\n━━━━━━━━━━━━━━━━━━━━\n\n');
+    const owner = ownerSection
+      ? `\n\n━━━━━━━━━━━━━━━━━━━━\n\n${renderHelpSection(ownerSection, p)}`
       : '';
     return (
       `📖 *Menu do Pisholau*\n\n` +
       `🤖 *Conversar com a IA*\n` +
       `Fale *"bot"*, *"pisholau"*, marque o bot ou responda uma mensagem dele.\n\n` +
-      `🧭 *Categorias* — use *${p}ajuda <categoria>* ou o atalho:\n` +
-      `• ${p}jogos — jogos, ajudas e rankings\n` +
-      `• ${p}figurinhas — figurinhas, modos de corte e renomear\n` +
-      `• ${p}economia — moedas, loja, fichas e temas\n` +
-      `• ${p}social — perfil, casamento, ship e temas\n` +
-      `• ${p}downloads — vídeos, figurinhas e músicas em MP3\n` +
-      `• ${p}utilitarios — clima, TTS, sorteios, enquetes, moeda e dado\n` +
-      `• ${p}admin — moderação e configurações do grupo\n` +
-      `• ${p}sistema — ajuda, ping, ID e suporte\n\n` +
-      `⚙️ *Configurações rápidas do grupo:*\n` +
-      `\`${p}xp on/off\` · \`${p}jogos on/off\` · \`${p}ia on/off\`\n` +
-      `\`${p}individuais on/off\` · \`${p}coop on/admin/off\`\n\n` +
+      `🧭 *Categorias*\n` +
+      `${categories}\n\n` +
+      `⚙️ *Configurações rápidas do grupo*\n` +
+      `• ${p}xp — liga ou desliga o XP\n` +
+      `• ${p}jogos — liga ou desliga todos os jogos\n` +
+      `• ${p}ia — liga ou desliga a IA\n` +
+      `• ${p}individuais — liga ou desliga os jogos individuais\n` +
+      `• ${p}coop — libera, restringe ou desativa os cooperativos\n\n` +
       `━━━━━━━━━━━━━━━━━━━━\n\n` +
-      `🎮 *Jogos* (${p}jogos)\n\n` +
-      `• ${p}gartic — desenhos em grupo · ${p}forca — palavra em grupo · ${p}bandeira — bandeiras\n` +
-      `• ${p}termo — 5 letras (solo) · ${p}showdomilhao — 16 perguntas (solo; R$ fictício)\n` +
-      `• ${p}dica · ${p}pular · ${p}parar · ${p}cartas · ${p}placas · ${p}universitarios · ${p}reportar\n` +
-      `• ${p}recorde [jogo] · ${p}ranking [jogo|xp|ricos] [geral]\n\n` +
-      `🖼️ *Figurinhas* (${p}figurinhas)\n\n` +
-      `• ${p}fig [modo] [link] — imagem, vídeo, GIF ou link (modos: cortar, inteiro, esticar)\n` +
-      `• ${p}figsom [modo] [link] — figurinha animada com som (até 10s)\n` +
-      `• ${p}baixar <link> fig / figsom [modo] — figurinha direto por link\n` +
-      `• ${p}renomear / ${p}rename <Pacote | Autor> — edita metadados\n\n` +
-      `💰 *Economia* (${p}economia)\n\n` +
-      `• ${p}daily — recompensa diária · ${p}moedas — saldo · ${p}pagar @pessoa <valor>\n` +
-      `• ${p}loja · ${p}comprar <id> · ${p}inventario · ${p}ranking ricos [geral]\n` +
-      `• Cada nível conquistado rende 🪙 ${LEVEL_UP_COIN_REWARD} moedas de bônus!\n\n` +
-      `👤 *Social & Perfil* (${p}social)\n\n` +
-      `• ${p}perfil [@pessoa] — card e stats · ${p}bio <texto|limpar>\n` +
-      `• ${p}casar @pessoa · ${p}aceitar · ${p}divorcio (${p}divorciar) · ${p}ship [@pessoa | Nome | Nome1 e Nome2]\n` +
-      `• ${p}temas · ${p}tema <id> · ${p}ver <tema> · ${p}equipar <id|default>\n` +
-      `• ${p}vip — benefícios e planos · ${p}vip status — status/cota · ${p}foto / ${p}bg — exclusivos VIP\n` +
-      `• ${p}vip lista (${p}listavip) · ${p}vip+ lista (${p}listavipplus) · ${p}vip grupos (${p}listavipgrupo) · ${p}gastos (${p}vip gastos)\n\n` +
-      `📥 *Downloads* (${p}downloads)\n\n` +
-      `• ${p}baixar <link> — baixa vídeo (YouTube, TikTok, Instagram, X etc.)\n` +
-      `• ${p}mp3 <link ou nome> — baixa uma música individual em MP3\n\n` +
-      `🧰 *Utilitários* (${p}utilitarios)\n\n` +
-      `• ${p}clima <cidade> — previsão do tempo\n` +
-      `• ${p}tts <texto> (${p}falar <texto>) — texto em áudio/voz (até ${MAX_TTS_CHARS} caracteres; responda uma mensagem de texto com o comando)\n` +
-      `• ${p}sorteio [motivo] · ${p}sorteio numero <min> <max> · ${p}sorteioitem <opções>\n` +
-      `• ${p}enquete <pergunta | op1 | op2> · ${p}moeda · ${p}dado [lados]\n\n` +
-      `🛡️ Moderação / Admin (${p}admin)\n\n` +
-      `• ${p}advertir · ${p}limparadv · ${p}ban · ${p}fechar / ${p}abrir · ${p}adm / ${p}rebaixar\n` +
-      `• ${p}apagar · ${p}todos · ${p}regras · ${p}setregras · ${p}config · ${p}prefixo <novo>\n` +
-      `• ${p}jogos on/off · ${p}individuais on/off · ${p}coop on/admin/off · ${p}xp on/off · ${p}ia on/off\n\n` +
-      `ℹ️ *Sistema* (${p}sistema)\n\n` +
-      `• ${p}ajuda / ${p}help / ${p}menu · ${p}ping · ${p}id · ${p}bug <texto> · ${p}sugestao <texto>` +
-      ownerSection +
-      `\n\n💡 _Dica: use *${p}ajuda <categoria>* para ver os detalhes e exemplos de cada área._`
+      `${body}${owner}\n\n` +
+      `💡 _Use *${p}ajuda* com o nome de uma categoria para ver os detalhes._`
     );
   }
 
@@ -3527,6 +3654,9 @@ export function createRouter({
           `• *VIP* (amigo/cortesia): benefícios de perfil e temas, IA só nos modelos Groq 1 e 2;\n` +
           `• *VIP+*: cota diária individual de DeepSeek (padrão R$ 0,05/dia) e fallback Groq com 3 modelos;\n` +
           `• *VIP Grupo*: cota compartilhada de DeepSeek (padrão R$ 0,25/dia), até 5 slots e fallback Groq com 3 modelos.\n\n` +
+          `Concessão:\n` +
+          `• O dono do bot concede VIP amigo com *${ctx.prefix}darvip*;\n` +
+          `• O responsável de um VIP Grupo adiciona pessoas aos slots com *${ctx.prefix}darvip*.\n\n` +
           `Benefícios atuais:\n` +
           `• Casar com *${ctx.prefix}casar* de graça com qualquer pessoa, sem exigir saldo de nenhum dos dois;\n` +
           `• Divorciar com *${ctx.prefix}divorcio* de graça (a taxa de ${DIVORCE_COST} moedas só vale para quem não é VIP);\n` +
@@ -3685,13 +3815,24 @@ export function createRouter({
         return;
       }
       if (!target) {
-        await say(ctx, `⚠️ Mencione alguém: *${ctx.prefix}darvip @pessoa*.`);
+        await say(ctx, `⚠️ Mencione alguém ou informe JID/LID: *${ctx.prefix}darvip @pessoa [dias]*.`);
         return;
       }
-      db.addVip(target.jid, { tier: 'vip', grantedBy: ctx.senderJid });
+      const settings = getVipSettings();
+      const days = vipParsePositiveInt(args[target.nextIndex], settings.vipFriendDefaultDays);
+      if (days === null) {
+        await say(ctx, '⚠️ Os dias devem ser um número inteiro maior que zero.');
+        return;
+      }
+      db.addVip(target.jid, {
+        tier: 'vip',
+        days,
+        dailyBudgetBrl: 0,
+        grantedBy: ctx.senderJid,
+      });
       await ctx.transport.sendText(
         ctx.groupJid,
-        `💎 VIP ativado para @${jidToNumber(target.jid)}.`,
+        `💎 VIP ativado para ${vipMention(target.jid)} por ${days} dias (VIP amigo).`,
         [target.jid],
       );
     },
@@ -3773,34 +3914,6 @@ export function createRouter({
           `Validade: ${days} dias (até ${vipExpiryLabel(group.expires_at)})\n` +
           `Slots: até ${group.max_slots} (dono ocupa o slot 1)\n` +
           `Cota: ${formatBrl(group.daily_budget_brl)}/dia · Cooldowns: ${group.user_cooldown_sec}s/usuário + ${group.group_cooldown_sec}s/grupo`,
-        [target.jid],
-      );
-    },
-    async darvipamigo(ctx, args = []) {
-      if (!isOwner(ctx)) {
-        await say(ctx, '🔒 Apenas o dono do bot pode conceder VIP amigo.');
-        return;
-      }
-      const settings = getVipSettings();
-      const target = vipResolveTargetUser(ctx, args, 0);
-      if (!target) {
-        await say(ctx, `⚠️ Uso: *${ctx.prefix}darvipamigo <@usuario|jid> [dias=30]*.`);
-        return;
-      }
-      const days = vipParsePositiveInt(args[target.nextIndex], settings.vipFriendDefaultDays);
-      if (days === null) {
-        await say(ctx, '⚠️ Os dias devem ser um número inteiro maior que zero.');
-        return;
-      }
-      db.addVip(target.jid, {
-        tier: 'vip',
-        days,
-        dailyBudgetBrl: 0,
-        grantedBy: ctx.senderJid,
-      });
-      await ctx.transport.sendText(
-        ctx.groupJid,
-        `💎 VIP amigo ativado para ${vipMention(target.jid)} por ${days} dias.`,
         [target.jid],
       );
     },

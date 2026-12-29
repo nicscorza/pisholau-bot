@@ -188,8 +188,8 @@ test('!tts e !falar enviam áudio como nota de voz, aceitam resposta e limpam o 
 
     await t.handle('!ajuda');
     assert.equal(t.sent.at(-1).type, 'text');
-    assert.match(t.sent.at(-1).text, /!tts <texto>/);
-    assert.match(t.sent.at(-1).text, /!falar <texto>/);
+    assert.match(t.sent.at(-1).text, /!tts — converte texto em áudio\/voz/);
+    assert.doesNotMatch(t.sent.at(-1).text, /!falar/);
   } finally {
     await t.cleanup();
   }

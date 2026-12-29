@@ -113,7 +113,7 @@ test('bot off/on e aliases desativar/ativar exigem dono e ignoram mensagens quan
   assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 1);
 
   await t.send('!ajuda dono', { senderJid: OWNER });
-  assert.match(t.sent.at(-1).text, /bot on\/off.*ativar.*desativar/);
+  assert.match(t.sent.at(-1).text, /!bot — liga ou desliga o bot neste grupo/);
 
   await t.send('!desativar', { senderJid: OWNER });
   assert.equal(t.db.getGroupSettings(GROUP_A).bot_enabled, 0);

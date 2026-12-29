@@ -4,6 +4,7 @@ import {
   createMessageRetryCounterCache,
   createSentMessageStore,
   createWhatsAppTransport,
+  resolveGroupPrefix,
 } from '../src/core/connection.js';
 
 test('cache de retries mantém contadores e permite limpar chaves', () => {
@@ -175,4 +176,14 @@ test('transporte não repete envio se a reconexão não acontecer no prazo', asy
 
   assert.equal(await transport.sendText('group', 'hello'), false);
   assert.equal(attempts, 1);
+});
+
+
+test('prefixo de boas-vindas usa o do grupo e cai para ! quando não configurado', () => {
+  assert.equal(resolveGroupPrefix(() => null, 'novo@g.us'), '!');
+  assert.equal(resolveGroupPrefix(() => '', 'novo@g.us'), '!');
+  assert.equal(resolveGroupPrefix(() => '/', 'antigo@g.us'), '/');
+  assert.equal(resolveGroupPrefix(() => '?', 'outro@g.us'), '?');
+  assert.equal(resolveGroupPrefix(() => { throw new Error('db off'); }, 'novo@g.us'), '!');
+  assert.equal(resolveGroupPrefix(null, 'novo@g.us'), '!');
 });
