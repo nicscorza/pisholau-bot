@@ -3,7 +3,7 @@ const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 const GROQ_TIMEOUT_MS = 15_000;
 const DEEPSEEK_TIMEOUT_MS = 20_000;
-export const DEFAULT_AI_MAX_TOKENS = 180;
+export const DEFAULT_AI_MAX_TOKENS = 600;
 export function resolveAiMaxTokens(env = process.env) {
   const parsed = Number(env?.AI_MAX_TOKENS);
   if (!Number.isFinite(parsed) || parsed < 32) return DEFAULT_AI_MAX_TOKENS;
