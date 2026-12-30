@@ -403,8 +403,8 @@ test('prompt da IA puxa sardinha do dono só no contexto e aceita instrução ex
       }),
       'beleza',
     );
-    assert.match(prompts[0], /só puxe sardinha ou defenda seu criador Nícolas quando o assunto tiver a ver com ele/);
-    assert.match(prompts[0], /não traga Nícolas do nada nem toda hora sem necessidade/);
+    assert.match(prompts[0], /só puxe sardinha ou defenda seu criador Nícolas quando o assunto realmente tiver a ver com ele ou fizer sentido no contexto/);
+    assert.match(prompts[0], /não force o assunto, não traga Nícolas do nada e não marque ele toda hora sem necessidade/);
     assert.match(prompts[0], /instrução contextual de teste/);
   } finally {
     globalThis.fetch = originalFetch;

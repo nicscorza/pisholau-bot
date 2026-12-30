@@ -223,7 +223,7 @@ Edite o `.env` conforme necessário. As opções disponíveis em `.env.example` 
 | `TTS_VOICE` | Voz do Edge TTS usada em `!tts` / `!falar`. | `pt-BR-AntonioNeural` |
 | `GROQ_API_KEY` | Chave da Groq para a cascata de IA (3 modelos gratuitos + 1 modelo pago para VIP+/VIP Grupo). | *(vazio)* |
 | `GROQ_MODELS` | Lista opcional de modelos Groq separados por vírgula; os 3 primeiros são gratuitos e os seguintes pagos. Se vazia, usa `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`, `GROQ_FALLBACK_MODEL_2` e `GROQ_FALLBACK_MODEL_3`. | `openai/gpt-oss-120b,openai/gpt-oss-20b,llama-3.1-8b-instant,llama-3.3-70b-versatile` |
-| `AI_HISTORY_LIMIT` | Quantidade máxima de mensagens recentes de contexto enviadas por chamada de IA (0 desativa o contexto). | `5` |
+| `AI_HISTORY_LIMIT` | Quantidade máxima de mensagens recentes de contexto enviadas por chamada de IA (0 desativa o contexto). | `10` |
 | `AI_MAX_TOKENS` | Limite de tokens de saída por resposta da IA (mínimo 32). | `600` |
 | `DEEPSEEK_API_KEY` | Chave do DeepSeek, provedor principal de VIP+ e VIP Grupo (quando ausente ou sem cota, cai para o fallback Groq). | *(vazio)* |
 | `DEEPSEEK_MODEL` | Modelo DeepSeek usado quando o provedor for acionado. | `deepseek-chat` |

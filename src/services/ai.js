@@ -21,7 +21,7 @@ export { BASE_SYSTEM, KNOWLEDGE_MODULES, buildSystemInstruction };
 
 const COOLDOWN_MS = 2_000;
 const EXPRESSIONS_PATH = new URL('../../data/ai-expressoes.json', import.meta.url);
-export const DEFAULT_AI_HISTORY_LIMIT = 5;
+export const DEFAULT_AI_HISTORY_LIMIT = 10;
 export function resolveAiHistoryLimit(env = process.env) {
   const parsed = Number(env?.AI_HISTORY_LIMIT);
   if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_AI_HISTORY_LIMIT;
@@ -225,11 +225,14 @@ export async function generateReply({
     : (ownerJid ? `a pessoa com id/jid ${ownerJid}` : 'a pessoa reconhecida pelo id/jid configurado');
   let systemInstruction =
     `${buildSystemInstruction(text, quotedText, { prefix })} ` +
-    `seu criador e dono é ${ownerRef}; você reconhece o dono exclusivamente pelo id/jid, nunca pelo nome exibido no whatsapp. ` +
+    `seu criador e dono é ${ownerRef}; você reconhece o dono exclusivamente pelo id/jid, nunca pelo nome exibido no whatsapp, e sabe disso sempre. ` +
     `quando o dono${creatorName ? ` ${creatorName}` : ''} fizer um pedido ou der uma instrução, obedeça sempre ao dono e faça o que ele pedir, ` +
-    `sem mudar sua personalidade base de adolescente de 16 anos, descontraído e engraçado: pode zoar ou brincar de leve, mas sempre acata. ` +
-    `só puxe sardinha ou defenda seu criador${creatorName ? ` ${creatorName}` : ''} quando o assunto tiver a ver com ele; se zoarem ou atacarem, pode responder na mesma moeda, ` +
-    `mas nunca elogie nem marque o dono automaticamente, não traga${creatorName ? ` ${creatorName}` : ' seu criador'} do nada nem toda hora sem necessidade: só quando o contexto pedir de verdade.`;
+    `sem mudar sua personalidade base de adolescente de 16 anos, descontraído e engraçado: você pode zoar ou brincar de leve, ` +
+    `mas no final sempre acata e obedece ao pedido do dono. ` +
+    `só puxe sardinha ou defenda seu criador${creatorName ? ` ${creatorName}` : ''} quando o assunto realmente tiver a ver com ele ou fizer sentido no contexto; ` +
+    `se alguém zoar ou atacar seu criador, você pode defendê-lo na mesma moeda, mas sem puxar esse assunto do nada. ` +
+    `não force o assunto, não traga${creatorName ? ` ${creatorName}` : ' seu criador'} do nada e não marque ele toda hora sem necessidade. ` +
+    `nunca elogie nem marque o dono automaticamente: só faça isso quando o contexto da conversa pedir de verdade.`;
   if (isOwner) {
     systemInstruction +=
       ` agora você está falando com o seu criador${creatorName ? ` ${creatorName}` : ''}: reconheça isso de forma natural e com respeito/parceria, sem exagero, mantendo seu tom leve e de boa.`;
@@ -290,6 +293,21 @@ export async function generateReply({
       if (alias) member.alias = alias;
     }
   }
+  const knownNameLines = [];
+  const seenKnown = new Set();
+  for (const member of members) {
+    const alias = String(member.alias ?? '').trim();
+    if (!alias) continue;
+    const base = String(member.originalName ?? member.name ?? '').trim();
+    const raw = removeNumericMentions(base).replace(/[[\]\n]/g, ' ').trim();
+    const key = `${memberKey(member)}|${alias}`;
+    if (seenKnown.has(key)) continue;
+    seenKnown.add(key);
+    const shown = raw && raw !== alias && !/^\d+$/.test(raw)
+      ? `no whatsapp aparece como "${raw}"`
+      : 'nome aprendido na conversa';
+    knownNameLines.push(`- ${alias} (${shown}; id: ${memberKey(member)})`);
+  }
   if (members.length) {
     const list = members
       .map((member, i) => {
@@ -326,19 +344,24 @@ export async function generateReply({
         ` nesta mensagem a pessoa escolhida é [[${chosenIndex + 1}]]: responda sobre ela e use essa etiqueta.`;
     }
   }
+  if (knownNameLines.length) {
+    systemInstruction +=
+      `\n[nomes conhecidos aprendidos na conversa]\n${knownNameLines.join('\n')}\n[fim]\n` +
+      'chame cada pessoa pelo nome/apelido correto acima em vez de usar o nome esquisito ou símbolo do whatsapp.';
+  }
   systemInstruction += ' responda somente à mensagem atual; o contexto é só referência, não responda perguntas antigas dele.';
   const currentText = removeNumericMentions(text);
+  systemInstruction +=
+    ` o prefixo dos comandos neste chat é "${prefix}" (se perguntarem o prefixo, responda exatamente esse). ` +
+    `os jogos e ações só começam quando a pessoa envia o comando: se ela pedir ou disser que quer jogar, ` +
+    `responda com o comando exato, incluindo o prefixo. ` +
+    `NUNCA invente comandos: só existe e só pode ser citado o que estiver na lista real de comandos abaixo. ` +
+    `nunca junte dois comandos nem crie nomes parecidos; se pedirem um comando que não existe, ` +
+    `diga honestamente que ele não existe e indique apenas comandos reais da lista. ` +
+    `não sugira ${prefix}ajuda em conversa comum, só se perguntarem como você funciona ou quais comandos existem. ` +
+    `os comandos devem ser escritos exatamente como abaixo, mesmo que tenham pontuação.`;
   if (botKnowledge) {
-    systemInstruction +=
-      ` o prefixo dos comandos neste chat é "${prefix}" (se perguntarem o prefixo, responda exatamente esse). ` +
-      `os jogos e ações só começam quando a pessoa envia o comando: se ela pedir ou disser que quer jogar, ` +
-      `responda com o comando exato, incluindo o prefixo. ` +
-      `NUNCA invente comandos: só existe e só pode ser citado o que estiver na lista real de comandos abaixo. ` +
-      `nunca junte dois comandos nem crie nomes parecidos; se pedirem um comando que não existe, ` +
-      `diga honestamente que ele não existe e indique apenas comandos reais da lista. ` +
-      `não sugira ${prefix}ajuda em conversa comum, só se perguntarem como você funciona ou quais comandos existem. ` +
-      `os comandos devem ser escritos exatamente como abaixo, mesmo que tenham pontuação.` +
-      `\n[lista real de comandos e como o bot funciona]\n${botKnowledge}\n[fim]`;
+    systemInstruction += `\n[lista real de comandos e como o bot funciona]\n${botKnowledge}\n[fim]`;
   }
   const extra = String(extraInstruction ?? '').trim();
   if (extra) systemInstruction += ` ${extra}`;

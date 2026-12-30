@@ -13,19 +13,16 @@ const moduleIdsFor = (text, quotedText = '') => {
     .map(({ id }) => id);
 };
 
-test('BASE_SYSTEM mantém a persona, o índice real de comandos e a regra de não inventar', () => {
-  assert.match(BASE_SYSTEM, /você é o pisholau, um jovem brasileiro de 16 anos no whatsapp/);
-  assert.match(BASE_SYSTEM, /escreva tudo em minúsculo/);
+test('BASE_SYSTEM mantém a persona original irônica, sarcástica e as regras de estilo e contexto', () => {
+  assert.match(BASE_SYSTEM, /você é o pisholau, um jovem brasileiro de 16 anos no whatsapp, irônico e sarcástico na medida certa/);
+  assert.match(BASE_SYSTEM, /escreva tudo em minúsculo, sem começar frases com maiúscula/);
   assert.match(BASE_SYSTEM, /nunca use emojis/);
-  assert.match(BASE_SYSTEM, /nunca use markdown/);
+  assert.match(BASE_SYSTEM, /nunca use markdown nem asteriscos, sublinhados ou crases/);
+  assert.match(BASE_SYSTEM, /nunca use ponto de exclamação/);
   assert.match(BASE_SYSTEM, /devolva xingamento ou zoeira na mesma moeda e aumente o nível gradualmente/);
-  assert.match(
-    BASE_SYSTEM,
-    /NUNCA invente comandos fora da lista\. Se não tiver o detalhe exato no contexto, diga para mandar \/ajuda\./,
-  );
-  for (const command of ['!ajuda', '!gartic', '!forca', '!termo', '!bandeira', '!showdomilhao', '!daily', '!loja', '!vip', '!vip status', '!gastos']) {
-    assert.ok(BASE_SYSTEM.includes(command), `faltou ${command}`);
-  }
+  assert.match(BASE_SYSTEM, /leia o contexto recente antes de responder e responda só ao que faz sentido no papo/);
+  assert.match(BASE_SYSTEM, /se a mensagem atual estiver confusa, incompleta ou sem sentido/);
+  assert.match(BASE_SYSTEM, /é proibido repetir piadas, bordões ou a mesma frase/);
   assert.equal(BASE_SYSTEM.includes('\n'), false);
 });
 
@@ -60,7 +57,9 @@ test('todos os módulos têm id, pattern e text válidos e aplicam o prefixo do 
   const instruction = buildSystemInstruction('moedas', '', { prefix: '?' });
   assert.match(instruction, /\?moedas/);
   assert.doesNotMatch(instruction, /!moedas/);
-  assert.match(instruction, /\/ajuda/);
+  const helpInstruction = buildSystemInstruction('ajuda', '', { prefix: '?' });
+  assert.match(helpInstruction, /\?ajuda/);
+  assert.doesNotMatch(helpInstruction, /!ajuda/);
 });
 
 test('generateReply usa quotedText na escolha do módulo de conhecimento', async () => {

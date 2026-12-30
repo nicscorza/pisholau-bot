@@ -232,7 +232,7 @@ test('generateReply coloca o histórico do grupo antes da mensagem atual', async
   );
 });
 
-test('generateReply envia somente as cinco mensagens mais recentes do histórico por padrão', async () => {
+test('generateReply envia somente as dez mensagens mais recentes do histórico por padrão', async () => {
   setGroqEnv();
   let requestBody;
   globalThis.fetch = async (_url, options) => {
@@ -253,8 +253,8 @@ test('generateReply envia somente as cinco mensagens mais recentes do histórico
   assert.equal(
     requestBody.messages[1].content,
     `[Contexto recente da conversa]\n${Array.from(
-      { length: 5 },
-      (_, index) => `Pessoa ${index + 8}: mensagem ${index + 8}`,
+      { length: 10 },
+      (_, index) => `Pessoa ${index + 3}: mensagem ${index + 3}`,
     ).join('\n')}\n[Fim do contexto]\n\nMensagem atual de Bia: E aí?`,
   );
 });

@@ -1719,41 +1719,31 @@ export function createRouter({
     return line;
   }
 
-  /** Catálogo compacto gerado do próprio !ajuda, sem descrições longas, para nunca divergir dos comandos reais. */
+  /** Gerado a partir do próprio !ajuda, para nunca divergir dos comandos reais. */
   function botKnowledge(activePrefix, forOwner = false) {
     const starts = games
       .map((game) => `${game.name}: ${game.startCommands.map((c) => activePrefix + c).join(' ou ')}`)
       .join('\n');
-    const commandSet = new Set();
-    for (const section of helpSectionsFor(activePrefix, Boolean(forOwner))) {
-      if (section.categoryCommand) commandSet.add(section.categoryCommand);
-      for (const group of section.groups ?? []) {
-        for (const [command] of group.items ?? []) {
-          if (command) commandSet.add(command);
-        }
-      }
-    }
+    // Marcador no lugar do prefixo: "*" ou "_" sumiriam junto com o markdown.
+    const help = helpText('\u0002', Boolean(forOwner))
+      .replace(/[*_`]/g, '')
+      .replace(/\p{Extended_Pictographic}\uFE0F?/gu, '')
+      .replace(/^[ \t]+|[ \t]+$/gm, '')
+      .replace(/\n{2,}/g, '\n')
+      .replace(/<([^<>\n]+)>/g, '[$1]')
+      .replaceAll('\u0002', activePrefix);
+    const escapedPrefix = String(activePrefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const commandSet = new Set(
+      [...help.matchAll(new RegExp(`${escapedPrefix}([a-z0-9+]+)`, 'gi'))]
+        .map((match) => `${activePrefix}${match[1]}`),
+    );
     for (const game of games) {
       for (const command of game.startCommands ?? []) commandSet.add(`${activePrefix}${command}`);
       for (const command of game.commands ?? []) commandSet.add(`${activePrefix}${command}`);
     }
     const catalog = [...commandSet].filter((command) => command.length > activePrefix.length).join(', ');
     return `comandos reais que existem (e somente estes; nunca combine nem invente outros):\n${catalog}\n\n` +
-      `para começar cada jogo:\n${starts}`;
-  }
-  /** Só injeta a lista de comandos quando a mensagem realmente fala de comandos/jogos/funcionamento. */
-  function needsBotKnowledge(text, activePrefix) {
-    const raw = String(text ?? '').trim();
-    if (!raw) return false;
-    if (asksHowBotWorks(raw)) return true;
-    if (activePrefix && raw.includes(activePrefix)) return true;
-    const normalized = normalizeForAffinity(raw);
-    return /\b(?:comandos?|jogos?|jogar|regras?|prefixo|funciona(?:r)?)\b/.test(normalized);
-  }
-  function botKnowledgeFor(ctx) {
-    const combined = [ctx.text, ctx.quotedText].filter(Boolean).join('\n');
-    if (!needsBotKnowledge(combined, ctx.prefix)) return '';
-    return botKnowledge(ctx.prefix, isOwner(ctx));
+      `para começar cada jogo:\n${starts}\n${help}`;
   }
   /** Comando exato quando a pessoa diz que quer jogar algo. */
   function playCommandFor(text, activePrefix) {
@@ -1851,7 +1841,7 @@ export function createRouter({
         chatId: ctx.groupJid,
         sender: displayNameFor(ctx, ctx.senderJid),
         prefix: ctx.prefix,
-        botKnowledge: botKnowledgeFor(ctx),
+        botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
         onCooldown: () => { cooledDown = true; },
         history,
         skipCooldown: true,
@@ -1993,7 +1983,7 @@ export function createRouter({
         chatId: ctx.groupJid,
         sender: displayNameFor(ctx, ctx.senderJid),
         prefix: ctx.prefix,
-        botKnowledge: botKnowledgeFor(ctx),
+        botKnowledge: botKnowledge(ctx.prefix, isOwner(ctx)),
         onCooldown: () => { cooledDown = true; },
         history,
         skipCooldown: true,

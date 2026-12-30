@@ -112,7 +112,7 @@ test('router envia menção/reply com contexto citado sem bloquear e ignora coma
   }
 });
 
-test('router envia as últimas cinco mensagens do grupo em ordem antes da menção', async () => {
+test('router envia as últimas dez mensagens do grupo em ordem antes da menção', async () => {
   const originalFetch = globalThis.fetch;
   const originalEnv = snapshotAiEnv();
   configureGroqEnv();
@@ -163,14 +163,14 @@ test('router envia as últimas cinco mensagens do grupo em ordem antes da menç�
       .split('[Contexto recente da conversa]\n')[1]
       .split('\n[Fim do contexto]')[0]
       .split('\n');
-    assert.equal(history.length, 5);
+    assert.equal(history.length, 10);
     assert.deepEqual(
       history.map((line) => line.split(': ')[1]),
-      Array.from({ length: 5 }, (_, index) => `mensagem ${index + 8}`),
+      Array.from({ length: 10 }, (_, index) => `mensagem ${index + 3}`),
     );
     assert.equal(prompt.endsWith('Mensagem atual de Ana: Pisholau, lembra do que falamos?'), true);
-    assert.equal(prompt.includes('mensagem 7\n'), false);
-    assert.equal(prompt.includes('mensagem 8\n'), true);
+    assert.equal(prompt.includes('mensagem 2\n'), false);
+    assert.equal(prompt.includes('mensagem 3\n'), true);
   } finally {
     gameManager.endAll();
     db.close();
