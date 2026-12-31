@@ -284,6 +284,25 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
   if (!Number.isFinite(originalWidth) || !Number.isFinite(originalHeight) || originalWidth <= 0 || originalHeight <= 0) {
     throw videoConversionError(new Error('stream de vídeo ausente ou inválido'));
   }
+  let hasAudio = false;
+  if (withSound) {
+    // Valida o áudio antes de gastar tempo comprimindo o vídeo.
+    try {
+      const audioStream = await runProcess('ffprobe', [
+        '-v', 'error',
+        '-select_streams', 'a:0',
+        '-show_entries', 'stream=codec_type',
+        '-of', 'default=noprint_wrappers=1:nokey=1',
+        inputPath,
+      ]);
+      hasAudio = Boolean(audioStream.trim());
+    } catch (error) {
+      throw videoConversionError(error);
+    }
+    if (!hasAudio) {
+      throw new StickerError('Vídeo sem faixa de áudio.', '🔊 O vídeo precisa ter áudio para criar uma figurinha com som.');
+    }
+  }
   const wasCropped = mode === 'crop'
     && Number.isFinite(originalWidth)
     && Number.isFinite(originalHeight)
@@ -298,7 +317,9 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
   let selectedProfile;
   let selectedDuration;
   let conversionFailure = null;
+  let hadConversionSuccess = false;
   for (const targetDuration of durations) {
+    let durationHadSuccess = false;
     for (const { scale, fps, quality } of ANIMATION_COMPRESSION_STEPS) {
       try {
         await runProcess('ffmpeg', [
@@ -322,9 +343,13 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
           outputPath,
         ]);
       } catch (error) {
+        // Um perfil pode falhar (ex.: recurso indisponível no ffmpeg); tenta o próximo
+        // perfil de compressão antes de desistir do vídeo inteiro.
         conversionFailure = error;
-        break;
+        continue;
       }
+      durationHadSuccess = true;
+      hadConversionSuccess = true;
       const outputInfo = await stat(outputPath);
       if (outputInfo.size <= MAX_OUTPUT_SIZE - OUTPUT_METADATA_RESERVE) {
         sticker = await readFile(outputPath);
@@ -333,27 +358,17 @@ export async function createAnimatedSticker(input, directory, { withSound = fals
         break;
       }
     }
-    if (sticker || conversionFailure) break;
+    if (sticker) break;
+    // Se o ffmpeg falhou em todos os perfis deste trecho, encurtar o vídeo não resolve.
+    if (!durationHadSuccess) break;
   }
-  if (conversionFailure) throw videoConversionError(conversionFailure);
+  if (!sticker && !hadConversionSuccess && conversionFailure) throw videoConversionError(conversionFailure);
   if (!sticker) {
     throw new StickerError('Figurinha excede o limite de saída.', '⚠️ A figurinha animada ficou grande demais. Tente usar um vídeo menor.');
   }
   let sound;
   if (withSound) {
-    let audioStream;
-    try {
-      audioStream = await runProcess('ffprobe', [
-        '-v', 'error',
-        '-select_streams', 'a:0',
-        '-show_entries', 'stream=codec_type',
-        '-of', 'default=noprint_wrappers=1:nokey=1',
-        inputPath,
-      ]);
-    } catch (error) {
-      throw videoConversionError(error);
-    }
-    if (!audioStream) {
+    if (!hasAudio) {
       throw new StickerError('Vídeo sem faixa de áudio.', '🔊 O vídeo precisa ter áudio para criar uma figurinha com som.');
     }
     try {

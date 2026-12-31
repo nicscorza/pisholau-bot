@@ -77,6 +77,7 @@ connection = await connectToWhatsApp({
   onConnectionOpen: router.reprocessPendingAiMentions,
   onSynced: resilience.synced,
   onIdentity: db.linkIdentity,
+  resolvePhone: db.resolvePhone,
   onBotIdentity: (botJids) => {
     const primaryBotJid = botJids.find((jid) => jid?.endsWith('@s.whatsapp.net')) ?? botJids[0];
     if (primaryBotJid) {

@@ -274,6 +274,55 @@ export async function cleanupTempDir(dir) {
 /**
  * Baixa um vídeo de link (YouTube, TikTok, Instagram, X/Twitter, etc.) via yt-dlp.
  */
+const TOO_LARGE_PATTERN = /(?:file is larger than max-filesize|larger than max-filesize|exceeds the maximum file size|file is larger than the maximum)/i;
+
+function tooLargeError(maxBytes) {
+  const error = new Error(`Vídeo excede o limite de ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+  error.code = 'VIDEO_TOO_LARGE';
+  return error;
+}
+
+function annotateDownloadError(error, { maxBytes } = {}) {
+  if (!error || typeof error !== 'object') return error;
+  const output = [error.stderr, error.stdout, error.message].filter(Boolean).join('\n');
+  if (!error.code && isYouTubeAntiBotError(error)) error.code = 'YOUTUBE_ANTIBOT';
+  if (!error.code && TOO_LARGE_PATTERN.test(output)) {
+    error.code = 'VIDEO_TOO_LARGE';
+    error.message = `Vídeo excede o limite de ${Math.round(maxBytes / (1024 * 1024))} MB.`;
+  }
+  return error;
+}
+
+async function resolveDownloadedFile(outputDir, stdout, { extensions = null, label = 'arquivo' } = {}) {
+  const printed = String(stdout ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (let index = printed.length - 1; index >= 0; index--) {
+    const line = printed[index];
+    if (!line || line.startsWith('[')) continue;
+    const candidate = path.isAbsolute(line) ? line : path.resolve(line);
+    try {
+      const info = await stat(candidate);
+      if (info.isFile()) return candidate;
+    } catch {
+      // linha de log ou caminho removido; tenta a próxima
+    }
+  }
+  const files = (await readdir(outputDir))
+    .filter((file) => !file.endsWith('.part') && !file.endsWith('.ytdl') && !file.endsWith('.temp'));
+  const matching = extensions
+    ? files.filter((file) => extensions.includes(path.extname(file).toLowerCase()))
+    : files;
+  const chosen = matching[0] ?? files[0];
+  if (!chosen) {
+    const error = new Error(`Nenhum ${label} gerado pelo yt-dlp.`);
+    error.code = 'DOWNLOAD_EMPTY';
+    throw error;
+  }
+  return path.join(outputDir, chosen);
+}
+
 export async function downloadVideo(url, outputDir, {
   maxBytes = MAX_VIDEO_DOWNLOAD_BYTES,
   forSticker = false,
@@ -282,7 +331,7 @@ export async function downloadVideo(url, outputDir, {
   const outputTemplate = path.join(outputDir, 'video.%(ext)s');
   const format = forSticker
     ? 'best[height<=720][ext=mp4]/bestvideo[height<=720][ext=mp4]+bestaudio/best[height<=720]/best'
-    : 'best[filesize<50M][ext=mp4]/bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720]/best';
+    : 'best[height<=1080][ext=mp4]/bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best';
   const args = [
     '--no-playlist',
     '--no-warnings',
@@ -293,17 +342,35 @@ export async function downloadVideo(url, outputDir, {
     '--print', 'after_move:filepath',
     url,
   ];
-  await run('yt-dlp', args, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
-  const files = (await readdir(outputDir))
-    .filter((f) => !f.endsWith('.part') && !f.endsWith('.ytdl'));
-  if (!files.length) throw new Error('Nenhum arquivo de vídeo gerado pelo yt-dlp.');
-  const filePath = path.join(outputDir, files[0]);
+  let result;
+  try {
+    result = await run('yt-dlp', args, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  } catch (error) {
+    throw annotateDownloadError(error, { maxBytes });
+  }
+  const resultText = [result?.stdout, result?.stderr].filter(Boolean).join('\n');
+  if (TOO_LARGE_PATTERN.test(resultText)) throw tooLargeError(maxBytes);
+  const filePath = await resolveDownloadedFile(outputDir, result?.stdout, {
+    extensions: VIDEO_EXTENSIONS,
+    label: 'arquivo de vídeo',
+  });
   const info = await stat(filePath);
   if (info.size > maxBytes) {
-    throw new Error(`Vídeo excede o limite de ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+    await rm(filePath, { force: true }).catch(() => {});
+    throw tooLargeError(maxBytes);
+  }
+  if (!info.size) {
+    await rm(filePath, { force: true }).catch(() => {});
+    const error = new Error('Arquivo de vídeo baixado está vazio.');
+    error.code = 'DOWNLOAD_EMPTY';
+    throw error;
   }
   const buffer = await readFile(filePath);
-  return { filePath, buffer, size: info.size, fileName: files[0] };
+  if (buffer.length > maxBytes) {
+    await rm(filePath, { force: true }).catch(() => {});
+    throw tooLargeError(maxBytes);
+  }
+  return { filePath, buffer, size: info.size, fileName: path.basename(filePath) };
 }
 
 /**
@@ -400,18 +467,34 @@ export async function downloadAudioMp3(queryOrUrl, outputDir, {
     '--audio-format', 'mp3',
     '--audio-quality', '5',
     '-o', outputTemplate,
+    '--print', 'after_move:filepath',
     target,
   ];
-  await run('yt-dlp', args, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
-  const files = (await readdir(outputDir))
-    .filter((f) => f.toLowerCase().endsWith('.mp3'));
-  if (!files.length) throw new Error('Nenhum arquivo MP3 gerado.');
-  const filePath = path.join(outputDir, files[0]);
+  let result;
+  try {
+    result = await run('yt-dlp', args, { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  } catch (error) {
+    throw annotateDownloadError(error, { maxBytes });
+  }
+  const resultText = [result?.stdout, result?.stderr].filter(Boolean).join('\n');
+  if (TOO_LARGE_PATTERN.test(resultText)) {
+    const error = new Error(`Áudio excede o limite de ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+    error.code = 'AUDIO_TOO_LARGE';
+    throw error;
+  }
+  const filePath = await resolveDownloadedFile(outputDir, result?.stdout, {
+    extensions: ['.mp3'],
+    label: 'arquivo MP3',
+  });
   const info = await stat(filePath);
   if (info.size > maxBytes) {
-    throw new Error(`Áudio excede o limite de ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+    await rm(filePath, { force: true }).catch(() => {});
+    const error = new Error(`Áudio excede o limite de ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+    error.code = 'AUDIO_TOO_LARGE';
+    throw error;
   }
   const buffer = await readFile(filePath);
-  const title = files[0].replace(/\.mp3$/i, '');
-  return { filePath, buffer, size: info.size, fileName: files[0], title };
+  const fileName = path.basename(filePath);
+  const title = fileName.replace(/\.mp3$/i, '');
+  return { filePath, buffer, size: info.size, fileName, title };
 }

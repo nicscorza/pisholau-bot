@@ -49,19 +49,19 @@ export const KNOWLEDGE_MODULES = [
     id: 'jogos',
     pattern: /\b(?:jogos?|jogar|partidas?|ranking|recorde|recordes|vitorias?|cooperativos?|individuais?|modo solo)\b/,
     text:
-      'jogos reais: cooperativos gartic (!gartic), forca (!forca) e adivinhe a bandeira (!bandeira); individuais termo (!termo) e show do milhão (!showdomilhao). durante a partida use !dica, !pular, !parar ou, no show do milhão, !cartas !placas !universitarios; !reportar reporta desenho do gartic. !ranking [jogo] [geral] e !recorde [jogo] mostram rankings e recordes. cada acerto em gartic/bandeira vale 1 moeda; vitória em forca/termo vale 10 moedas; show do milhão dá 1 moeda por acerto e +10 pelo milhão. só comece um jogo quando a pessoa mandar o comando.',
+      'jogos reais: cooperativos gartic (!gartic), forca (!forca) e adivinhe a bandeira (!bandeira); individuais termo (!termo) e show do milhão (!showdomilhao). durante a partida use !dica, !pular, !parar ou, no show do milhão, !cartas !placas !universitarios; !reportar reporta desenho do gartic. !ranking [jogo] [geral] e !recorde [jogo] mostram rankings e recordes; !ranking grupos [jogo] mostra grupos com mais vitórias por jogo e !podio sorteia 3 membros distintos no pódio. cada acerto em gartic/bandeira vale 1 moeda; vitória em forca/termo vale 10 moedas; show do milhão dá 1 moeda por acerto e +10 pelo milhão. só comece um jogo quando a pessoa mandar o comando.',
   },
   {
     id: 'utilitarios',
     pattern: /\b(?:clima|temperatura|previsao|sorteio|sorteioitem|enquete|\bmoeda\b|cara ou coroa|dado|rolar|ping|latencia|uptime|id|bug|sugestao)\b/,
     text:
-      'utilitários e sistema: !clima mostra temperatura e previsão; !tts <texto> (alias !falar) vira áudio; !sorteio sorteia membro ou número; !sorteioitem sorteia opção de uma lista; !enquete cria enquete; !moeda (alias !caraoucoroa) cara ou coroa; !dado rola um dado; !ping mostra latência e uptime; !id mostra IDs do chat e usuário; !bug e !sugestao enviam relato/melhoria ao criador.',
+      'utilitários e sistema: !clima <cidade> [UF] mostra temperatura e previsão (aceita cidade e estado com vírgula, hífen ou espaço); !tts <texto> (alias !falar) vira áudio; !sorteio sorteia membro ou número; !sorteioitem sorteia opção de uma lista; !enquete cria enquete; !moeda (alias !caraoucoroa) cara ou coroa; !dado rola um dado; !ping mostra latência e uptime; !id mostra IDs do chat e usuário; !bug e !sugestao enviam relato/melhoria ao criador.',
   },
   {
     id: 'moedas',
     pattern: /\b(?:moedas|saldo|daily|diario|streak|pagar|transferir|dinheiro|ricos?|recompensa|recompensas|xp|subir de nivel|level up)\b|quanto (?:tenho|ganho|vale)|ganhar moedas/,
     text:
-      'moedas e XP: !moedas (aliases !dinheiro e !money) mostra seu saldo; !moedas @pessoa mostra o saldo dela. !daily (alias !diario) dá 20 moedas a cada 24h e +5 por dia de sequência até o máximo de 50 (a sequência continua se resgatar em até 48h). !pagar @pessoa <valor> transfere moedas inteiras positivas. !ranking moedas (ou !ranking ricos) mostra os mais ricos do grupo e !ranking moedas geral o ranking global. ganhos: +1 moeda por acerto no gartic/bandeira, +1 por resposta certa no show do milhão (+10 de bônus ao ganhar o milhão), +10 por vitória em forca/termo e +100 moedas por nível ganho. cada mensagem válida no grupo rende 1 XP a cada 7s; !ranking xp mostra o ranking de XP e !xp on/off (admin) liga ou desliga. o dono pode dar moedas com !dar.',
+      'moedas e XP: !moedas (aliases !dinheiro e !money) mostra seu saldo; !moedas @pessoa mostra o saldo dela. !daily (alias !diario) dá 20 moedas a cada 24h e +5 por dia de sequência até o máximo de 50 (a sequência continua se resgatar em até 48h). !pagar @pessoa <valor> transfere moedas inteiras positivas. !ranking moedas (ou !ranking ricos) mostra os mais ricos do grupo e !ranking moedas geral o ranking global. ganhos: +1 moeda por acerto no gartic/bandeira, +1 por resposta certa no show do milhão (+10 de bônus ao ganhar o milhão), +10 por vitória em forca/termo e +50 moedas por nível ganho. cada mensagem válida no grupo rende 1 XP a cada 7s; !ranking xp mostra o ranking de XP e !xp on/off (admin) liga ou desliga. o dono pode dar moedas/xp com !dar [@pessoa] moedas <qtd> xp <qtd> (sem @ aplica em si) e remover com !tirar, sempre limitado a zero.',
   },
   {
     id: 'economia',
@@ -91,7 +91,7 @@ export const KNOWLEDGE_MODULES = [
     id: 'admin_grupo',
     pattern: /\b(?:admin|administrador|moderacao|advertir|advertencia|limparadv|removeradv|ban|banir|fechar|abrir|rebaixar|apagar|todos|marcar|regras|setregras|config|prefixo|individuais|coop)\b|\b(?:xp|ia)\s+(?:on|off)\b/,
     text:
-      'admin e configuração do grupo (admins ou dono): !advertir @pessoa [motivo] (3 advertências removem a pessoa), !limparadv (alias !removeradv), !ban, !fechar, !abrir, !adm, !rebaixar, !apagar (respondendo à mensagem), !todos (alias !marcar), !regras, !setregras <texto>, !config, !prefixo <novo>. configurações: !jogos on/off, !individuais on/off (Termo e Show do Milhão), !coop on/admin/off (Forca, Gartic e Bandeiras), !xp on/off e !ia on/off. !bot on/off (aliases !ativar/!desativar) é exclusivo do dono; dono também tem !darvip, !remvip, !darvipplus, !vipgrupo, !removervip, !removervipplus, !removervipgrupo, !vip cooldown, !dar, !aviso, !responder, !backup e !status.',
+      'admin e configuração do grupo (admins ou dono): !advertir @pessoa [motivo] (3 advertências removem a pessoa), !limparadv (alias !removeradv), !ban, !fechar, !abrir, !adm, !rebaixar, !apagar (respondendo à mensagem), !todos (alias !marcar), !regras, !setregras <texto>, !config, !prefixo <novo>. configurações: !jogos on/off, !individuais on/off (Termo e Show do Milhão), !coop on/admin/off (Forca, Gartic e Bandeiras), !xp on/off e !ia on/off. !bot on/off (aliases !ativar/!desativar) é exclusivo do dono; dono também tem !darvip, !remvip, !darvipplus, !vipgrupo, !removervip, !removervipplus, !removervipgrupo, !vip cooldown, !dar, !tirar, !aviso, !responder, !backup e !status.',
   },
   {
     id: 'geral_ajuda',

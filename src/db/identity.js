@@ -13,6 +13,11 @@ export function createIdentityStore(db) {
   const pendingStmt = db.prepare(
     'SELECT lid_jid, pn_jid FROM user_links WHERE canonical_jid IS NULL ORDER BY lid_jid',
   );
+  const findByAnyStmt = db.prepare(`
+    SELECT lid_jid, pn_jid, canonical_jid FROM user_links
+    WHERE lid_jid = ? OR pn_jid = ? OR canonical_jid = ?
+    LIMIT 1
+  `);
   const hasData = db.prepare(`
     SELECT EXISTS (SELECT 1 FROM game_wins WHERE user_id = @id)
       OR EXISTS (SELECT 1 FROM user_items WHERE user_jid = @id)
@@ -28,6 +33,25 @@ export function createIdentityStore(db) {
   `);
 
   const resolve = (id) => findCanonical.get({ id })?.canonical_jid ?? id;
+
+  /**
+   * Devolve preferencialmente o JID de telefone (@s.whatsapp.net) de uma pessoa.
+   * É esse formato que o WhatsApp/Baileys usa para transformar "@número" em menção clicável.
+   * Sem vínculo conhecido, mantém o próprio ID recebido.
+   */
+  function resolvePhone(id) {
+    if (!id) return id;
+    const raw = String(id).trim();
+    if (!raw) return id;
+    if (raw.endsWith('@s.whatsapp.net')) return raw;
+    const direct = findByAnyStmt.get(raw, raw, raw);
+    if (direct?.pn_jid) return direct.pn_jid;
+    const canonical = resolve(raw);
+    if (canonical?.endsWith('@s.whatsapp.net')) return canonical;
+    const viaCanonical = canonical ? findByAnyStmt.get(canonical, canonical, canonical) : null;
+    if (viaCanonical?.pn_jid) return viaCanonical.pn_jid;
+    return canonical || raw;
+  }
 
   /** Recebe os IDs conhecidos de uma pessoa; só age se houver um @lid e um número. */
   function link(ids) {
@@ -173,5 +197,11 @@ export function createIdentityStore(db) {
     return { merged: report, totals: after };
   });
 
-  return { resolve, link, pending: () => pendingStmt.all(), mergePending: () => mergePending() };
+  return {
+    resolve,
+    resolvePhone,
+    link,
+    pending: () => pendingStmt.all(),
+    mergePending: () => mergePending(),
+  };
 }

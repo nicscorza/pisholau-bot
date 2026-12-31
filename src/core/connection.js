@@ -189,6 +189,87 @@ async function sendWithRetry(label, send, isConnected, waitForConnection) {
   return false;
 }
 
+const MENTION_NUMBER_PATTERN = /@(\d{6,20})(?!\d)/g;
+
+const mentionDigits = (jid) => {
+  const raw = String(jid ?? '').split('@')[0].split(':')[0];
+  return /^\d+$/.test(raw) ? raw : '';
+};
+
+/**
+ * Deixa menções prontas para o WhatsApp: resolvedor de LID -> telefone quando disponível,
+ * `mentions` sem duplicatas e tokens `@número` alinhados ao JID realmente mencionado.
+ */
+export function normalizeOutgoingContent(content, resolvePhone = null) {
+  if (!content || typeof content !== 'object') return content;
+  const textKey = typeof content.text === 'string'
+    ? 'text'
+    : (typeof content.caption === 'string' ? 'caption' : null);
+  const originalText = textKey ? content[textKey] : '';
+  const originalMentions = Array.isArray(content.mentions) ? content.mentions : [];
+  const canResolve = typeof resolvePhone === 'function';
+  const resolveSafe = (jid) => {
+    const raw = String(jid ?? '').trim();
+    if (!raw) return raw;
+    if (!canResolve) return raw;
+    try {
+      return String(resolvePhone(raw) || raw).trim();
+    } catch {
+      return raw;
+    }
+  };
+  const finalMentions = [];
+  const addMention = (jid) => {
+    if (jid && !finalMentions.includes(jid)) finalMentions.push(jid);
+  };
+  const rewriteByDigits = new Map();
+  for (const rawJid of originalMentions) {
+    const original = String(rawJid ?? '').trim();
+    if (!original) continue;
+    const resolved = resolveSafe(original);
+    const fromDigits = mentionDigits(original);
+    const toDigits = mentionDigits(resolved);
+    if (fromDigits) rewriteByDigits.set(fromDigits, toDigits || fromDigits);
+    addMention(resolved);
+  }
+
+  let nextText = originalText;
+  if (textKey && originalText) {
+    nextText = originalText.replace(MENTION_NUMBER_PATTERN, (match, digits) => {
+      let targetJid = null;
+      if (rewriteByDigits.has(digits)) {
+        const targetDigits = rewriteByDigits.get(digits);
+        targetJid = finalMentions.find((jid) => mentionDigits(jid) === targetDigits) ?? null;
+      }
+      if (!targetJid && canResolve) {
+        // Um token pode ser o número de um LID já vinculado a um telefone.
+        const resolvedLid = resolveSafe(`${digits}@lid`);
+        if (resolvedLid.endsWith('@s.whatsapp.net') && mentionDigits(resolvedLid) !== digits) {
+          targetJid = resolvedLid;
+        } else {
+          const directPhone = resolveSafe(`${digits}@s.whatsapp.net`);
+          if (directPhone.endsWith('@s.whatsapp.net')) targetJid = directPhone;
+        }
+      }
+      if (!targetJid && digits.length >= 8) targetJid = `${digits}@s.whatsapp.net`;
+      if (!targetJid) return match;
+      addMention(targetJid);
+      return `@${mentionDigits(targetJid) || digits}`;
+    });
+  }
+
+  const mentionsChanged = finalMentions.length !== originalMentions.length
+    || finalMentions.some((jid, index) => jid !== originalMentions[index]);
+  const textChanged = nextText !== originalText;
+  if (!mentionsChanged && !textChanged) return content;
+
+  const normalized = { ...content };
+  if (textKey && textChanged) normalized[textKey] = nextText;
+  if (finalMentions.length) normalized.mentions = finalMentions;
+  else if ('mentions' in content) normalized.mentions = finalMentions;
+  return normalized;
+}
+
 /**
  * Transport = o que os jogos enxergam do WhatsApp. Recebe um getter para sempre usar o socket atual
  * (o socket muda a cada reconexão).
@@ -198,9 +279,11 @@ export function createWhatsAppTransport(
   isConnected = () => true,
   sentMessages = null,
   waitForConnection = null,
+  resolvePhone = null,
 ) {
   async function send(jid, content, options = {}) {
-    const sent = await getSock().sendMessage(jid, content, { useCachedGroupMetadata: true, ...options });
+    const normalized = normalizeOutgoingContent(content, resolvePhone);
+    const sent = await getSock().sendMessage(jid, normalized, { useCachedGroupMetadata: true, ...options });
     sentMessages?.remember(sent);
     return sent;
   }
@@ -223,7 +306,7 @@ export function createWhatsAppTransport(
     async sendTextAndGetKey(jid, text, mentions = []) {
       let sentMessage;
       const sent = await sendWithRetry('falha ao enviar texto', async () => {
-        sentMessage = await send(jid, { text, mentions });
+        sentMessage = await send(jid, { text, ...(mentions.length ? { mentions } : {}) });
       }, isConnected, waitForConnection);
       return sent ? sentMessage?.key ?? false : false;
     },
@@ -234,7 +317,7 @@ export function createWhatsAppTransport(
     },
     async sendText(jid, text, mentions = [], quoted = null) {
       const sent = await sendWithRetry('falha ao enviar texto', async () => {
-        await send(jid, { text, mentions }, quoted ? { quoted } : {});
+        await send(jid, { text, ...(mentions.length ? { mentions } : {}) }, quoted ? { quoted } : {});
       }, isConnected, waitForConnection);
       if (sent) rememberChatMessage(jid, 'Pisholau', text);
       return sent;
@@ -356,6 +439,7 @@ export async function connectToWhatsApp({
   onConnectionOpen = async () => {},
   onSynced = () => {},
   onBotIdentity = () => {},
+  resolvePhone = null,
   bridge = null,
 }) {
   let sock = null;
@@ -396,6 +480,7 @@ export async function connectToWhatsApp({
     isConnected,
     sentMessages,
     waitForConnection,
+    resolvePhone,
   );
 
   function markDisconnected() {
@@ -578,15 +663,29 @@ export async function connectToWhatsApp({
 
     learnIdentity([senderJid, ...senderAltJids]);
 
+    const resolveMentionJid = (jid) => {
+      if (!jid) return jid;
+      if (typeof resolvePhone !== 'function') return jid;
+      try {
+        return String(resolvePhone(jid) || jid);
+      } catch {
+        return jid;
+      }
+    };
+    const mentionedJids = [...new Set(
+      (normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.mentionedJid ?? [])
+        .map(normJid)
+        .filter(Boolean)
+        .map(resolveMentionJid),
+    )];
+
     return {
       transport,
       groupJid,
       senderJid,
       senderAltJids,
       senderName: msg.pushName || null,
-      mentionedJids: (normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.mentionedJid ?? [])
-        .map(normJid)
-        .filter(Boolean),
+      mentionedJids,
       repliedJid: normJid(normalizeMessageContent(msg.message)?.extendedTextMessage?.contextInfo?.participant),
       quotedKey: contextInfo?.stanzaId
         ? {

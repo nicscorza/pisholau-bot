@@ -186,6 +186,14 @@ CREATE TABLE IF NOT EXISTS marriages (
   UNIQUE (user_a),
   UNIQUE (user_b)
 );
+
+-- Casamento extra exclusivo do dono do bot. O casamento oficial com o Pisholau
+-- continua em "marriages"; esta tabela guarda apenas a pessoa extra escolhida.
+CREATE TABLE IF NOT EXISTS owner_extra_marriages (
+  owner_jid TEXT PRIMARY KEY NOT NULL,
+  partner_jid TEXT NOT NULL UNIQUE,
+  married_at TEXT NOT NULL
+);
 `;
 
 /** Cria o banco. Para começar do zero, remova o arquivo antes de iniciar o bot. */
@@ -402,6 +410,26 @@ export function createDatabase(dbPath) {
       coins = user_profiles.coins + excluded.coins,
       xp = user_profiles.xp + excluded.xp
   `);
+  const subtractRewardsStmt = db.prepare(`
+    UPDATE user_profiles
+    SET coins = MAX(0, coins - @coins),
+        xp = MAX(0, xp - @xp)
+    WHERE user_jid = @userId
+  `);
+  const getProfileRewardsStmt = db.prepare(
+    'SELECT coins, xp FROM user_profiles WHERE user_jid = ?',
+  );
+  const getGroupXpRowsStmt = db.prepare(`
+    SELECT group_id, xp
+    FROM group_message_xp
+    WHERE user_id = @userId AND xp > 0
+    ORDER BY CASE WHEN group_id = @groupId THEN 0 ELSE 1 END, xp DESC, group_id ASC
+  `);
+  const setGroupXpStmt = db.prepare(`
+    UPDATE group_message_xp
+    SET xp = @xp, updated_at = @now
+    WHERE group_id = @groupId AND user_id = @userId
+  `);
   const addGroupXpStmt = db.prepare(`
     INSERT INTO group_message_xp (group_id, user_id, user_name, xp, updated_at)
     VALUES (@groupId, @userId, @userName, @xp, @now)
@@ -486,10 +514,35 @@ export function createDatabase(dbPath) {
   const deleteMarriageStmt = db.prepare(
     'DELETE FROM marriages WHERE user_a = ? AND user_b = ?',
   );
+  const getExtraByOwnerStmt = db.prepare(
+    'SELECT owner_jid, partner_jid, married_at FROM owner_extra_marriages WHERE owner_jid = ?',
+  );
+  const getExtraByPartnerStmt = db.prepare(
+    'SELECT owner_jid, partner_jid, married_at FROM owner_extra_marriages WHERE partner_jid = ?',
+  );
+  const insertExtraMarriageStmt = db.prepare(
+    'INSERT INTO owner_extra_marriages (owner_jid, partner_jid, married_at) VALUES (?, ?, ?)',
+  );
+  const deleteExtraMarriageStmt = db.prepare(
+    'DELETE FROM owner_extra_marriages WHERE owner_jid = ? AND partner_jid = ?',
+  );
+  function getExtraMarriage(userJid) {
+    if (!userJid) return null;
+    const row = getExtraByOwnerStmt.get(userJid) ?? getExtraByPartnerStmt.get(userJid);
+    if (!row) return null;
+    return {
+      user_a: row.owner_jid,
+      user_b: row.partner_jid,
+      owner_jid: row.owner_jid,
+      partner_jid: row.owner_jid === userJid ? row.partner_jid : row.owner_jid,
+      married_at: row.married_at,
+      extra: true,
+    };
+  }
   function getMarriage(userJid) {
     if (!userJid) return null;
     const row = getMarriageStmt.get(userJid, userJid);
-    if (!row) return null;
+    if (!row) return getExtraMarriage(userJid);
     return {
       user_a: row.user_a,
       user_b: row.user_b,
@@ -497,26 +550,71 @@ export function createDatabase(dbPath) {
       married_at: row.married_at,
     };
   }
+  function getDisplayMarriage(userJid) {
+    if (!userJid) return null;
+    // Para o dono, o casamento extra tem prioridade na exibição; Pisholau continua
+    // guardado em "marriages" como casamento oficial interno.
+    const extra = getExtraMarriage(userJid);
+    if (extra) return extra;
+    return getMarriage(userJid);
+  }
+  const debitPairMarriageCost = (userA, userB, cost) => {
+    if (cost <= 0) return null;
+    const balanceA = getCoinsStmt.get(userA)?.coins ?? 0;
+    const balanceB = getCoinsStmt.get(userB)?.coins ?? 0;
+    const missing = [];
+    if (balanceA < cost) missing.push({ jid: userA, balance: balanceA });
+    if (balanceB < cost) missing.push({ jid: userB, balance: balanceB });
+    if (missing.length) return missing;
+    debitCoinsStmt.run(cost, userA);
+    debitCoinsStmt.run(cost, userB);
+    return null;
+  };
   const marryUsers = db.transaction((userA, userB, cost = 300, nowMs = Date.now()) => {
     if (!userA || !userB || userA === userB) {
       return { ok: false, reason: 'invalid_pair' };
     }
     const existingA = getMarriage(userA);
-    if (existingA) return { ok: false, reason: 'already_married', user: userA, partner: existingA.partner_jid };
     const existingB = getMarriage(userB);
-    if (existingB) return { ok: false, reason: 'already_married', user: userB, partner: existingB.partner_jid };
-    if (cost > 0) {
-      const balanceA = getCoinsStmt.get(userA)?.coins ?? 0;
-      const balanceB = getCoinsStmt.get(userB)?.coins ?? 0;
-      const missing = [];
-      if (balanceA < cost) missing.push({ jid: userA, balance: balanceA });
-      if (balanceB < cost) missing.push({ jid: userB, balance: balanceB });
-      if (missing.length) {
-        return { ok: false, reason: 'insufficient_funds', missing };
+    const ownerA = isOwnerJid(userA);
+    const ownerB = isOwnerJid(userB);
+    if (ownerA || ownerB) {
+      // Exclusivo do dono: um único casamento extra, sem tocar no casamento com o Pisholau.
+      const ownerJid = ownerA ? userA : userB;
+      const partnerJid = ownerA ? userB : userA;
+      const extraExisting = getExtraMarriage(ownerJid);
+      if (extraExisting) {
+        return { ok: false, reason: 'already_married', user: ownerJid, partner: extraExisting.partner_jid };
       }
-      debitCoinsStmt.run(cost, userA);
-      debitCoinsStmt.run(cost, userB);
+      const partnerExisting = ownerA ? existingB : existingA;
+      if (partnerExisting) {
+        return { ok: false, reason: 'already_married', user: partnerJid, partner: partnerExisting.partner_jid };
+      }
+      const ownerExisting = ownerA ? existingA : existingB;
+      const ownerBaseIsBot = Boolean(ownerExisting && (
+        knownBotJids.has(ownerExisting.partner_jid)
+        || knownBotJids.has(identity.resolve(ownerExisting.partner_jid))
+      ));
+      if (ownerExisting && !ownerBaseIsBot) {
+        return { ok: false, reason: 'already_married', user: ownerJid, partner: ownerExisting.partner_jid };
+      }
+      const missing = debitPairMarriageCost(userA, userB, cost);
+      if (missing) return { ok: false, reason: 'insufficient_funds', missing };
+      const marriedAt = new Date(nowMs).toISOString();
+      insertExtraMarriageStmt.run(ownerJid, partnerJid, marriedAt);
+      return {
+        ok: true,
+        user_a: ownerJid,
+        user_b: partnerJid,
+        married_at: marriedAt,
+        cost,
+        extra: true,
+      };
     }
+    if (existingA) return { ok: false, reason: 'already_married', user: userA, partner: existingA.partner_jid };
+    if (existingB) return { ok: false, reason: 'already_married', user: userB, partner: existingB.partner_jid };
+    const missing = debitPairMarriageCost(userA, userB, cost);
+    if (missing) return { ok: false, reason: 'insufficient_funds', missing };
     const [first, second] = userA < userB ? [userA, userB] : [userB, userA];
     const marriedAt = new Date(nowMs).toISOString();
     insertMarriageStmt.run(first, second, marriedAt);
@@ -528,6 +626,18 @@ export function createDatabase(dbPath) {
     return knownBotJids.has(marriage.user_a) || knownBotJids.has(marriage.user_b);
   };
   const divorceUser = db.transaction((userJid, cost = 150) => {
+    const extra = getExtraMarriage(userJid);
+    if (extra) {
+      if (cost > 0) {
+        const balance = getCoinsStmt.get(userJid)?.coins ?? 0;
+        if (balance < cost) {
+          return { ok: false, reason: 'insufficient_funds', balance, cost };
+        }
+        debitCoinsStmt.run(cost, userJid);
+      }
+      deleteExtraMarriageStmt.run(extra.owner_jid, extra.partner_jid);
+      return { ok: true, partner_jid: extra.partner_jid, cost, extra: true };
+    }
     const marriage = getMarriage(userJid);
     if (!marriage) return { ok: false, reason: 'not_married' };
     if (isProtectedBotMarriage(marriage)) {
@@ -1066,6 +1176,22 @@ export function createDatabase(dbPath) {
     ORDER BY wins DESC, user_name ASC
     LIMIT ?
   `);
+  const groupGameRanking = db.prepare(`
+    SELECT group_id, SUM(wins) AS wins
+    FROM game_wins
+    WHERE game_id = ? AND wins > 0
+    GROUP BY group_id
+    ORDER BY wins DESC, group_id ASC
+    LIMIT ?
+  `);
+  const groupGeneralRanking = db.prepare(`
+    SELECT group_id, SUM(wins) AS wins
+    FROM game_wins
+    WHERE wins > 0
+    GROUP BY group_id
+    ORDER BY wins DESC, group_id ASC
+    LIMIT ?
+  `);
   const groupXpRanking = db.prepare(`
     SELECT user_id, MAX(user_name) AS user_name, SUM(xp) AS xp
     FROM group_message_xp
@@ -1306,6 +1432,43 @@ export function createDatabase(dbPath) {
     }
     return result;
   }
+  const removeRewardsTx = db.transaction((groupId, userId, rewards) => {
+    const normalized = normalizeRewards(rewards);
+    const row = getProfileRewardsStmt.get(userId);
+    const remainingCoins = row?.coins ?? 0;
+    const coinsRemoved = Math.min(remainingCoins, normalized.coins);
+    if (row) {
+      subtractRewardsStmt.run({ userId, coins: normalized.coins, xp: normalized.xp });
+    }
+    const now = new Date().toISOString();
+    let xpToRemove = normalized.xp;
+    let xpRemoved = 0;
+    if (xpToRemove > 0) {
+      const rows = getGroupXpRowsStmt.all({
+        userId,
+        groupId: typeof groupId === 'string' ? groupId : '',
+      });
+      for (const xpRow of rows) {
+        if (xpToRemove <= 0) break;
+        const take = Math.min(Number(xpRow.xp) || 0, xpToRemove);
+        if (take <= 0) continue;
+        setGroupXpStmt.run({
+          groupId: xpRow.group_id,
+          userId,
+          xp: (Number(xpRow.xp) || 0) - take,
+          now,
+        });
+        xpToRemove -= take;
+        xpRemoved += take;
+      }
+    }
+    return {
+      coinsRemoved,
+      xpRemoved,
+      remainingCoins: Math.max(0, remainingCoins - normalized.coins),
+      remainingXp: getUserTotalXpStmt.get(userId).xp,
+    };
+  });
   if (process.env.BOT_JID?.trim()) {
     ensureOwnerBotMarriageTx(process.env.BOT_JID.trim());
   }
@@ -1313,6 +1476,7 @@ export function createDatabase(dbPath) {
   const api = {
     linkIdentity: identity.link,
     resolveUserId: identity.resolve,
+    resolvePhone: identity.resolvePhone,
     pendingLinks: identity.pending,
     mergeLinkedProfiles: identity.mergePending,
     isOwner: isOwnerJid,
@@ -1374,6 +1538,10 @@ export function createDatabase(dbPath) {
         });
       }
     },
+    removeRewards(groupId, userId, rewards) {
+      const normalized = normalizeRewards(rewards);
+      return removeRewardsTx(groupId, userId, normalized);
+    },
     listUserItems(_groupJid, userJid) {
       return listUserItemsStmt.all(userJid);
     },
@@ -1432,7 +1600,7 @@ export function createDatabase(dbPath) {
       const records = Object.fromEntries(
         getProfileRecordsStmt.all(groupId).map(({ game_id, best_rounds }) => [game_id, best_rounds]),
       );
-      const marriage = getMarriage(userId);
+      const marriage = getDisplayMarriage(userId);
       return {
         user_id: userId,
         user_name: userName,
@@ -1454,8 +1622,11 @@ export function createDatabase(dbPath) {
       };
     },
     getMarriage,
+    getExtraMarriage,
+    getDisplayMarriage,
     areMarried(userA, userB) {
       if (!userA || !userB || userA === userB) return false;
+      if (getExtraMarriage(userA)?.partner_jid === userB) return true;
       const marriage = getMarriage(userA);
       return Boolean(marriage && marriage.partner_jid === userB);
     },
@@ -1714,6 +1885,20 @@ export function createDatabase(dbPath) {
         ? gameRanking.all(groupId, gameId, limit)
         : generalRanking.all(groupId, limit);
     },
+    getGroupRanking(gameId = null, limit = 10) {
+      const safeLimit = Number.isFinite(Number(limit))
+        ? Math.max(1, Math.floor(Number(limit)))
+        : 10;
+      return gameId
+        ? groupGameRanking.all(gameId, safeLimit)
+        : groupGeneralRanking.all(safeLimit);
+    },
+    getGroupRankingByGame(gameId, limit = 10) {
+      return this.getGroupRanking(gameId, limit);
+    },
+    getGroupGameRanking(gameId, limit = 10) {
+      return this.getGroupRanking(gameId, limit);
+    },
     getGlobalRanking(gameId = null, limit = 10) {
       return gameId
         ? globalGameRanking.all(gameId, limit)
@@ -1792,7 +1977,7 @@ export function createDatabase(dbPath) {
   // Posições dos argumentos que são IDs de usuário: passam pelo ID canônico.
   const userArgs = {
     addWin: [2], recordGroupMessage: [1], recordGroupActivity: [1], addMessageXp: [1],
-    setUserName: [0], addRewards: [1], listUserItems: [1], hasUserItem: [1],
+    setUserName: [0], addRewards: [1], removeRewards: [1], listUserItems: [1], hasUserItem: [1],
     addWarning: [1], getWarningCount: [1], clearWarnings: [1],
     purchaseItem: [1], purchaseConsumable: [1], getInventory: [1], consumeItem: [1], refundItem: [1],
     transferCoins: [1, 2], claimDaily: [1], getProfile: [1], getBio: [1], setBio: [1],
@@ -1800,7 +1985,8 @@ export function createDatabase(dbPath) {
     getEquippedTheme: [1], setEquippedTheme: [1], getVipUser: [0], isVip: [0],
     isVipPlus: [0], getVipTier: [0], addVip: [0], removeVip: [0], removeVipTier: [0],
     isVipSlotMember: [0], getVipSlotMembership: [1], addVipSlot: [1], removeVipSlot: [1],
-    getMarriage: [0], areMarried: [0, 1], marryUsers: [0, 1], divorceUser: [0],
+    getMarriage: [0], getExtraMarriage: [0], getDisplayMarriage: [0],
+    areMarried: [0, 1], marryUsers: [0, 1], divorceUser: [0],
   };
   for (const [name, positions] of Object.entries(userArgs)) {
     const original = api[name];

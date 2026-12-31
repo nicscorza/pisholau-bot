@@ -64,13 +64,52 @@ function stripAccents(value) {
   return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+const BRAZIL_STATE_ABBRS = new Set([
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG',
+  'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
+]);
+const BRAZIL_STATE_NAMES = [
+  'acre', 'alagoas', 'amapa', 'amazonas', 'bahia', 'ceara', 'distrito federal',
+  'espirito santo', 'goias', 'maranhao', 'mato grosso', 'mato grosso do sul',
+  'minas gerais', 'para', 'paraiba', 'parana', 'pernambuco', 'piaui',
+  'rio de janeiro', 'rio grande do norte', 'rio grande do sul', 'rondonia',
+  'roraima', 'santa catarina', 'sao paulo', 'sergipe', 'tocantins',
+].sort((a, b) => b.split(' ').length - a.split(' ').length);
+const normalizeStateTail = (value) =>
+  stripAccents(String(value ?? '').trim()).toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ').trim();
+
+function stripTrailingBrazilState(rawCity) {
+  // Formas aceitas: "Cidade - UF", "Cidade, UF", "Cidade/UF" e "Cidade UF".
+  const separated = rawCity.match(/^(.*?)\s*[,–—|/\-]\s*(.+)$/u);
+  if (separated) {
+    const base = separated[1].trim();
+    const tail = separated[2].trim();
+    const normTail = normalizeStateTail(tail);
+    if (base && (BRAZIL_STATE_ABBRS.has(normTail.toUpperCase()) || BRAZIL_STATE_NAMES.includes(normTail))) {
+      return base;
+    }
+  }
+  const spacedAbbr = rawCity.match(/^(.*\S)\s+([A-Za-z]{2})\.?$/u);
+  if (spacedAbbr && BRAZIL_STATE_ABBRS.has(spacedAbbr[2].toUpperCase())) {
+    return spacedAbbr[1].trim();
+  }
+  const tokens = rawCity.split(/\s+/);
+  for (const stateName of BRAZIL_STATE_NAMES) {
+    const stateTokens = stateName.split(' ');
+    if (tokens.length <= stateTokens.length) continue;
+    const tail = tokens.slice(-stateTokens.length).map(normalizeStateTail).join(' ');
+    if (tail === stateName) return tokens.slice(0, tokens.length - stateTokens.length).join(' ').trim();
+  }
+  return rawCity;
+}
+
 function buildGeocodingQueries(rawCity) {
   const cleaned = String(rawCity ?? '').replace(/\s+/g, ' ').trim();
   if (!cleaned) return [];
   const candidates = [cleaned];
-  const withoutDashSuffix = cleaned.replace(/\s+[-–]\s+[A-Za-zÀ-ÿ\s]+$/, '').trim();
-  if (withoutDashSuffix && withoutDashSuffix !== cleaned) candidates.push(withoutDashSuffix);
-  const unaccented = stripAccents(withoutDashSuffix || cleaned);
+  const withoutStateSuffix = stripTrailingBrazilState(cleaned).trim();
+  if (withoutStateSuffix && withoutStateSuffix !== cleaned) candidates.push(withoutStateSuffix);
+  const unaccented = stripAccents(withoutStateSuffix || cleaned);
   if (unaccented && !candidates.includes(unaccented)) candidates.push(unaccented);
   return candidates;
 }

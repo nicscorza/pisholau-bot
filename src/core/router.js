@@ -261,7 +261,7 @@ const MAX_RECOVERED_AI_MENTIONS = 5;
 const AI_REPLY_LINE_DELAY_MS = 500;
 export const MESSAGE_XP_COOLDOWN_MS = 7_000;
 export const MESSAGE_XP_AMOUNT = 1;
-export const LEVEL_UP_COIN_REWARD = 100;
+export const LEVEL_UP_COIN_REWARD = 50;
 export const AVISO_GROUP_DELAY_MS = 2_500;
 export const AVISO_CONFIRM_TIMEOUT_MS = 60_000;
 export const FREE_LIMIT_WARNING_COOLDOWN_MS = 15 * 60 * 1000;
@@ -706,6 +706,19 @@ export function createRouter({
   const messageXpCooldown = new Map();
   const resolveCanonicalId = (id) =>
     (typeof db.resolveUserId === 'function' ? db.resolveUserId(id) : id) ?? id;
+  const isBotId = (jid, botIds = new Set()) => Boolean(
+    jid && (
+      botIds.has(jid)
+      || botIds.has(resolveCanonicalId(jid))
+      || Boolean(db.isBotJid?.(jid))
+    )
+  );
+  const onlyOfficialBotMarriage = (jid, botIds) => {
+    if (!isOwnerId(jid)) return false;
+    if (db.getExtraMarriage?.(jid)) return false;
+    const marriage = db.getMarriage?.(jid);
+    return !marriage || isBotId(marriage.partner_jid, botIds);
+  };
   const userHasVipAccess = (ctx, jid) => {
     if (!jid) return false;
     if (resolveCanonicalId(jid) === resolveCanonicalId(ctx.senderJid)) return isVip(ctx, db);
@@ -1400,13 +1413,13 @@ export function createRouter({
     let xpToAward = canEarn ? MESSAGE_XP_AMOUNT : 0;
     let coupleBonusApplied = false;
     if (canEarn && typeof db.getMarriage === 'function') {
-      const marriage = db.getMarriage(ctx.senderJid);
+      const marriage = (typeof db.getDisplayMarriage === 'function'
+        ? db.getDisplayMarriage(ctx.senderJid)
+        : db.getMarriage(ctx.senderJid));
       if (marriage?.partner_jid) {
         const partnerCanonical = resolveCanonicalId(marriage.partner_jid);
         const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
-        const partnerIsBot = botIds.has(marriage.partner_jid)
-          || botIds.has(partnerCanonical)
-          || Boolean(db.isBotJid?.(marriage.partner_jid));
+        const partnerIsBot = isBotId(marriage.partner_jid, botIds);
         const activity = partnerIsBot
           ? []
           : (typeof db.getGroupActivity === 'function' ? db.getGroupActivity(ctx.groupJid, 100) : []);
@@ -1635,6 +1648,72 @@ export function createRouter({
       return `${prefix} ${name} — *${row.coins} ${row.coins === 1 ? 'moeda' : 'moedas'}*`;
     });
     return `${title}\n${lines.join('\n')}`;
+  }
+
+  const GROUP_RANKING_GAME_FALLBACKS = {
+    gartic: { type: 'gartic', name: 'Gartic', rankingLabels: ['acerto', 'acertos'] },
+    bandeira: { type: 'bandeira', name: 'Adivinhe a Bandeira', rankingLabels: ['acerto', 'acertos'] },
+    bandeiras: { type: 'bandeira', name: 'Adivinhe a Bandeira', rankingLabels: ['acerto', 'acertos'] },
+    forca: { type: 'forca', name: 'Forca', rankingLabels: ['vitória', 'vitórias'] },
+    termo: { type: 'termo', name: 'Termo', rankingLabels: ['vitória', 'vitórias'] },
+    milhao: { type: 'milhao', name: 'Show do Milhão', rankingLabels: ['vitória', 'vitórias'] },
+    showdomilhao: { type: 'milhao', name: 'Show do Milhão', rankingLabels: ['vitória', 'vitórias'] },
+  };
+
+  async function buildGroupRankingMessage(ctx, requestedGame = '') {
+    if (typeof db.getGroupRanking !== 'function') {
+      return '⚠️ O ranking entre grupos ainda não está disponível neste banco.';
+    }
+    const resolveGame = (query) => {
+      const key = normalizeGameKey(query);
+      if (key === 'bandeiras') return byType.get('bandeira') ?? GROUP_RANKING_GAME_FALLBACKS.bandeira;
+      return gameKeys.get(key) ?? GROUP_RANKING_GAME_FALLBACKS[key] ?? null;
+    };
+    const renderGameBlock = async (game) => {
+      const rows = db.getGroupRanking(game.type, 10) ?? [];
+      const title = `🏆 *Ranking de grupos — ${game.name}*`;
+      if (!rows.length) return `${title}\nAinda sem registros.`;
+      const labeledRows = [];
+      for (const row of rows) {
+        const label = await groupDisplayName(ctx, row.group_id);
+        labeledRows.push({ user_name: label, wins: Number(row.wins) || 0 });
+      }
+      return formatRanking(labeledRows, title, game.rankingLabels);
+    };
+
+    if (requestedGame) {
+      const game = resolveGame(requestedGame);
+      if (!game) {
+        const fallbackGames = Object.values(GROUP_RANKING_GAME_FALLBACKS)
+          .filter((g, index, list) => list.findIndex((item) => item.type === g.type) === index);
+        const options = (games.length ? games : fallbackGames)
+          .map((g) => `• ${g.type} — ${g.name}`)
+          .join('\n');
+        return `🤔 Não reconheço esse jogo. Opções válidas:\n${options}`;
+      }
+      return renderGameBlock(game);
+    }
+
+    const categories = [];
+    const seenTypes = new Set();
+    const fallbackGames = Object.values(GROUP_RANKING_GAME_FALLBACKS)
+      .filter((g, index, list) => list.findIndex((item) => item.type === g.type) === index);
+    const gameList = [
+      ...games,
+      ...RANKING_CATEGORIES
+        .map(([type]) => byType.get(type) ?? fallbackGames.find((g) => g.type === type))
+        .filter(Boolean),
+    ];
+    for (const game of gameList) {
+      if (!game?.type || seenTypes.has(game.type)) continue;
+      seenTypes.add(game.type);
+      const rows = db.getGroupRanking(game.type, 10) ?? [];
+      if (rows.length) categories.push(await renderGameBlock(game));
+    }
+    if (!categories.length) {
+      return '🏆 *Ranking de grupos*\n\nAinda não há registros de vitórias entre grupos.';
+    }
+    return `🏆 *Ranking de grupos por jogo*\n\n${categories.join('\n\n')}`;
   }
 
   async function buildRankingMessage(ctx, requestedGame, scope) {
@@ -2191,7 +2270,9 @@ export function createRouter({
             title: 'Rankings e recordes',
             items: [
               [`${p}recorde`, 'mostra os recordes do grupo'],
-              [`${p}ranking`, 'rankings do grupo ou globais'],
+              [`${p}ranking`, 'rankings do grupo, globais ou entre grupos'],
+              [`${p}ranking grupos`, 'ranking entre grupos por jogo (ex.: ranking grupos gartic)'],
+              [`${p}podio`, 'sorteia 3 membros distintos no pódio (1º, 2º e 3º)'],
             ],
           },
         ],
@@ -2409,7 +2490,7 @@ export function createRouter({
           {
             title: 'VIP',
             items: [
-              [`${p}darvip`, 'concede VIP amigo ou vaga em VIP Grupo'],
+              [`${p}darvip`, 'concede VIP amigo (vitalício por padrão) ou vaga em VIP Grupo'],
               [`${p}remvip`, 'remove VIP'],
               [`${p}darvipplus`, 'concede VIP+'],
               [`${p}vipgrupo`, 'ativa um VIP Grupo'],
@@ -2427,6 +2508,7 @@ export function createRouter({
             title: 'Gestão',
             items: [
               [`${p}dar`, 'adiciona moedas e XP'],
+              [`${p}tirar`, 'remove moedas e XP'],
               [`${p}aviso`, 'envia um anúncio aos grupos ativos'],
               [`${p}responder`, 'responde a um bug ou sugestão'],
               [`${p}backup`, 'envia um backup do banco no privado'],
@@ -2562,6 +2644,19 @@ export function createRouter({
     );
   }
 
+  function mediaDownloadErrorMessage(error, { maxMb = 50 } = {}) {
+    if (error?.code === 'YOUTUBE_ANTIBOT' || isYouTubeAntiBotError(error)) {
+      return '🤖 O YouTube pediu verificação anti-bot ("Sign in to confirm you\'re not a bot") e bloqueou o download. Tente novamente mais tarde.';
+    }
+    if (error?.code === 'ETIMEDOUT') {
+      return '⏱️ O download excedeu o tempo limite. Tente novamente ou use um vídeo mais curto.';
+    }
+    if (error?.code === 'VIDEO_TOO_LARGE' || /excede o limite/i.test(String(error?.message ?? ''))) {
+      return `📦 O vídeo ultrapassa o limite de ${maxMb} MB. Tente um vídeo menor.`;
+    }
+    return null;
+  }
+
   async function handleStickerFromUrl(ctx, url, { fit, withSound = false } = {}) {
     const prefix = ctx.prefix ?? '!';
     if (!isSupportedStickerFit(fit)) {
@@ -2629,7 +2724,12 @@ export function createRouter({
       });
     } catch (error) {
       log.error(`[${ctx.groupJid}] falha ao baixar vídeo para figurinha: ${errMsg(error)}`);
-      await say(ctx, `😕 Não consegui baixar esse vídeo para criar a figurinha.\nVerifique se o link é público e tem tamanho/duração compatível.`);
+      const specific = mediaDownloadErrorMessage(error);
+      await say(
+        ctx,
+        specific
+          ?? `😕 Não consegui baixar esse vídeo para criar a figurinha.\nVerifique se o link é público e tem tamanho/duração compatível.`,
+      );
     } finally {
       await cleanupTempDir(tempDir);
     }
@@ -2948,6 +3048,54 @@ export function createRouter({
   }
 
   // ---- Comandos globais ----
+  const REWARD_COIN_KEYWORDS = new Set(['moeda', 'moedas', 'coin', 'coins', 'dinheiro']);
+  const parseRewardCommand = (rawArgs = []) => {
+    const tokens = rawArgs
+      .map((value) => String(value ?? '').trim())
+      .filter((value) => value && !value.startsWith('@'));
+    const result = { coins: 0, xp: 0, hasCoins: false, hasXp: false };
+    const positional = [];
+    const isUnsignedInt = (value) => /^\d+$/.test(value);
+    for (let index = 0; index < tokens.length; index++) {
+      const token = tokens[index];
+      const normalized = token
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      if (REWARD_COIN_KEYWORDS.has(normalized)) {
+        const next = tokens[index + 1];
+        if (next === undefined || !isUnsignedInt(next)) return { ok: false, error: 'usage' };
+        result.coins += Number(next);
+        result.hasCoins = true;
+        index++;
+        continue;
+      }
+      if (normalized === 'xp') {
+        const next = tokens[index + 1];
+        if (next === undefined || !isUnsignedInt(next)) return { ok: false, error: 'usage' };
+        result.xp += Number(next);
+        result.hasXp = true;
+        index++;
+        continue;
+      }
+      if (isUnsignedInt(token)) {
+        positional.push(Number(token));
+        continue;
+      }
+      return { ok: false, error: 'usage' };
+    }
+    if (positional.length) {
+      if (result.hasCoins || result.hasXp || positional.length > 2) return { ok: false, error: 'usage' };
+      result.coins = positional[0];
+      result.xp = positional[1] ?? 0;
+      result.hasCoins = true;
+      if (positional.length > 1) result.hasXp = true;
+    }
+    if (!result.hasCoins && !result.hasXp) return { ok: false, error: 'usage' };
+    if (![result.coins, result.xp].every(Number.isSafeInteger)) return { ok: false, error: 'invalid' };
+    return { ok: true, coins: result.coins, xp: result.xp };
+  };
+
   const globalCommands = {
     async fig(ctx, args = []) {
       const { url, fit } = parseStickerCommandArgs(args);
@@ -3003,7 +3151,12 @@ export function createRouter({
         if (!sent) await say(ctx, '😕 Não consegui enviar o vídeo. Tente novamente.');
       } catch (error) {
         log.error(`[${ctx.groupJid}] falha no !baixar: ${errMsg(error)}`);
-        await say(ctx, '😕 Não consegui baixar esse vídeo. Verifique se o link é válido, público e não ultrapassa 50 MB.');
+        const specific = mediaDownloadErrorMessage(error, { maxMb: 50 });
+        await say(
+          ctx,
+          specific
+            ?? '😕 Não consegui baixar esse vídeo. Verifique se o link é válido, público e não ultrapassa 50 MB.',
+        );
       } finally {
         await cleanupTempDir(tempDir);
       }
@@ -3165,6 +3318,10 @@ export function createRouter({
         return globalCommands.sorteioitem(ctx, args.slice(1), rest);
       }
 
+      if (['podio', 'podium', 'pódio'].includes(sub)) {
+        return globalCommands.podio(ctx, args.slice(1), rest);
+      }
+
       if (!ctx.isGroup) {
         await say(
           ctx,
@@ -3188,6 +3345,43 @@ export function createRouter({
         ? `🎲 *Sorteio: ${reason}*\nA pessoa sorteada foi ${mentionText(mentionJid)}!`
         : `🎲 A pessoa sorteada foi ${mentionText(mentionJid)}!`;
       await ctx.transport.sendText(ctx.groupJid, message, [mentionJid]);
+    },
+    async podio(ctx, args = [], rawText) {
+      if (!ctx.isGroup) {
+        await say(ctx, `🏆 O pódio só funciona em grupos! Use *${ctx.prefix}podio* dentro de um grupo.`);
+        return;
+      }
+      const groupCtx = await resolveGroupContext(ctx);
+      const members = groupCtx?.members ?? [];
+      const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
+      const unique = new Map();
+      for (const member of members) {
+        if (!member?.jid) continue;
+        const ids = [member.jid, ...(member.ids ?? [])].filter(Boolean);
+        if (ids.some((id) => isBotId(id, botIds))) continue;
+        const key = resolveCanonicalId(member.jid);
+        if (!unique.has(key)) unique.set(key, member);
+      }
+      const pool = [...unique.values()];
+      if (pool.length < 3) {
+        await say(ctx, '⚠️ Preciso de pelo menos 3 membros no grupo para sortear o pódio.');
+        return;
+      }
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      const chosen = pool.slice(0, 3);
+      const mentionJid = (member) =>
+        member.ids?.find((id) => String(id).endsWith('@s.whatsapp.net')) ?? member.jid;
+      const reason = String(rawText ?? args.join(' ')).trim().replace(/\s+/g, ' ');
+      const medals = ['🥇', '🥈', '🥉'];
+      const ordinals = ['1º', '2º', '3º'];
+      const lines = chosen.map((member, index) =>
+        `${medals[index]} ${ordinals[index]} lugar — ${mentionText(mentionJid(member))}`);
+      const message =
+        `🏆 *Pódio sorteado${reason ? `: ${reason}` : ''}!*\n\n${lines.join('\n')}`;
+      await ctx.transport.sendText(ctx.groupJid, message, chosen.map(mentionJid));
     },
     async sorteioitem(ctx, args = [], rawText) {
       const input = String(rawText ?? args.join(' ')).trim();
@@ -3266,6 +3460,15 @@ export function createRouter({
     },
     async ranking(ctx, args = []) {
       const raw = args.map((arg) => arg.trim()).filter(Boolean);
+      const normalizedTokens = raw.map((arg) => normalizeForAffinity(arg));
+      const groupsIndex = normalizedTokens.findIndex((token) =>
+        ['grupos', 'groups', 'group'].includes(token));
+      if (groupsIndex >= 0) {
+        const requestedGame = raw.filter((_, index) => index !== groupsIndex).join(' ').trim();
+        const message = await buildGroupRankingMessage(ctx, requestedGame);
+        await say(ctx, message);
+        return;
+      }
       let scope = 'group';
       const lastNormalized = raw.length ? normalizeForAffinity(raw.at(-1)) : '';
       if (['geral', 'global', 'todos', 'all'].includes(lastNormalized)) {
@@ -3411,20 +3614,24 @@ export function createRouter({
         return;
       }
       const existingProposer = db.getMarriage?.(ctx.senderJid);
-      if (existingProposer) {
+      const proposerExtra = db.getExtraMarriage?.(ctx.senderJid);
+      if (existingProposer && !onlyOfficialBotMarriage(ctx.senderJid, botIds)) {
+        const partner = proposerExtra?.partner_jid ?? existingProposer.partner_jid;
         await ctx.transport.sendText(
           ctx.groupJid,
-          `💍 Você já é casado(a) com @${jidToNumber(existingProposer.partner_jid)}! Use *${ctx.prefix}divorcio* antes de pedir outra pessoa em casamento.`,
-          [existingProposer.partner_jid],
+          `💍 Você já é casado(a) com @${jidToNumber(partner)}! Use *${ctx.prefix}divorcio* antes de pedir outra pessoa em casamento.`,
+          [partner],
         );
         return;
       }
       const existingTarget = db.getMarriage?.(targetJid);
-      if (existingTarget) {
+      const targetExtra = db.getExtraMarriage?.(targetJid);
+      if (existingTarget && !onlyOfficialBotMarriage(targetJid, botIds)) {
+        const partner = targetExtra?.partner_jid ?? existingTarget.partner_jid;
         await ctx.transport.sendText(
           ctx.groupJid,
-          `💔 @${jidToNumber(targetJid)} já é casado(a) com outra pessoa!`,
-          [targetJid],
+          `💔 @${jidToNumber(targetJid)} já é casado(a) com @${jidToNumber(partner)}!`,
+          [targetJid, partner],
         );
         return;
       }
@@ -3520,17 +3727,6 @@ export function createRouter({
       await finalizeMarriageProposal(ctx, proposal);
     },
     async divorcio(ctx) {
-      const existing = db.getMarriage?.(ctx.senderJid);
-      if (existing) {
-        const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
-        const partnerIsBot = botIds.has(existing.partner_jid)
-          || botIds.has(resolveCanonicalId(existing.partner_jid))
-          || Boolean(db.isBotJid?.(existing.partner_jid));
-        if (partnerIsBot) {
-          await say(ctx, '💍 Nem pense nisso! Nosso casamento com o dono é eterno e inquebrável! ❤️');
-          return;
-        }
-      }
       const freeDivorce = userHasVipAccess(ctx, ctx.senderJid);
       const result = db.divorceUser(ctx.senderJid, freeDivorce ? 0 : DIVORCE_COST);
       if (!result.ok) {
@@ -3973,24 +4169,32 @@ export function createRouter({
         return;
       }
       if (!target) {
-        await say(ctx, `⚠️ Mencione alguém ou informe JID/LID: *${ctx.prefix}darvip @pessoa [dias]*.`);
+        await say(ctx, `⚠️ Mencione alguém ou informe JID/LID: *${ctx.prefix}darvip @pessoa [dias|diasd]*.`);
         return;
       }
-      const settings = getVipSettings();
-      const days = vipParsePositiveInt(args[target.nextIndex], settings.vipFriendDefaultDays);
-      if (days === null) {
-        await say(ctx, '⚠️ Os dias devem ser um número inteiro maior que zero.');
-        return;
+      const rawDuration = args[target.nextIndex];
+      let days = null;
+      if (rawDuration !== undefined && rawDuration !== null && String(rawDuration).trim() !== '') {
+        const durationToken = String(rawDuration).trim();
+        const match = durationToken.match(/^(\d+)d?$/i);
+        const parsed = match ? Number(match[1]) : NaN;
+        if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+          await say(ctx, '⚠️ A duração deve ser um número inteiro de dias maior que zero (ex.: 30 ou 30d). Omita para VIP vitalício.');
+          return;
+        }
+        days = parsed;
       }
       db.addVip(target.jid, {
         tier: 'vip',
-        days,
+        ...(days !== null ? { days } : {}),
         dailyBudgetBrl: 0,
         grantedBy: ctx.senderJid,
       });
       await ctx.transport.sendText(
         ctx.groupJid,
-        `💎 VIP ativado para ${vipMention(target.jid)} por ${days} dias (VIP amigo).`,
+        days !== null
+          ? `💎 VIP ativado para ${vipMention(target.jid)} por ${days} dias (VIP amigo).`
+          : `💎 VIP vitalício ativado para ${vipMention(target.jid)} (VIP amigo, sem expiração).`,
         [target.jid],
       );
     },
@@ -4250,21 +4454,18 @@ export function createRouter({
         await say(ctx, '🔒 Apenas o dono do bot pode conceder moedas e XP.');
         return;
       }
-      const userJid = ctx.mentionedJids?.[0];
-      if (!userJid) {
-        await say(ctx, `⚠️ Mencione alguém: *${ctx.prefix}dar @pessoa <moedas> [xp]*.`);
+      const userJid = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? ctx.senderJid;
+      const parsed = parseRewardCommand(args);
+      if (!parsed.ok) {
+        await say(
+          ctx,
+          parsed.error === 'invalid'
+            ? '⚠️ Moedas e XP devem ser inteiros válidos.'
+            : `⚠️ Uso correto: *${ctx.prefix}dar [@pessoa] moedas <qtd> xp <qtd>* ou *${ctx.prefix}dar @pessoa <moedas> [xp]* (sem @, aplica em você).`,
+        );
         return;
       }
-      const values = args.filter((arg) => !arg.startsWith('@'));
-      if (values.length < 1 || values.length > 2 || values.some((value) => !/^\d+$/.test(value))) {
-        await say(ctx, `⚠️ Uso correto: *${ctx.prefix}dar @pessoa <moedas> [xp]*.`);
-        return;
-      }
-      const [coins, xp = '0'] = values.map(Number);
-      if (![coins, xp].every(Number.isSafeInteger)) {
-        await say(ctx, '⚠️ Moedas e XP devem ser inteiros válidos.');
-        return;
-      }
+      const { coins, xp } = parsed;
       const previousXp = db.getProfile(ctx.groupJid, userJid).xp;
       db.addRewards(ctx.groupJid, userJid, { coins, xp });
       const levelReward = xp > 0
@@ -4277,6 +4478,35 @@ export function createRouter({
       await ctx.transport.sendText(
         ctx.groupJid,
         `✅ @${jidToNumber(userJid)} recebeu *${coins} moedas* e *${xp} XP*.${levelLine}`,
+        [userJid],
+      );
+    },
+    async tirar(ctx, args = []) {
+      if (!isOwner(ctx)) {
+        await say(ctx, '🔒 Apenas o dono do bot pode remover moedas e XP.');
+        return;
+      }
+      const userJid = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? ctx.senderJid;
+      const parsed = parseRewardCommand(args);
+      if (!parsed.ok) {
+        await say(
+          ctx,
+          parsed.error === 'invalid'
+            ? '⚠️ Moedas e XP devem ser inteiros válidos.'
+            : `⚠️ Uso correto: *${ctx.prefix}tirar [@pessoa] moedas <qtd> xp <qtd>* ou *${ctx.prefix}tirar @pessoa <moedas> [xp]* (sem @, aplica em você).`,
+        );
+        return;
+      }
+      const { coins, xp } = parsed;
+      const result = db.removeRewards(ctx.groupJid, userJid, { coins, xp });
+      const clamped = result.coinsRemoved < coins || result.xpRemoved < xp;
+      const clampNote = clamped
+        ? '\nℹ️ Parte do valor pedido não existia no saldo; o total foi limitado a zero (nunca fica negativo).'
+        : '';
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `🗑️ @${jidToNumber(userJid)} perdeu *${result.coinsRemoved} moedas* e *${result.xpRemoved} XP*.\n` +
+          `Saldo atual: *${result.remainingCoins} moedas* e *${result.remainingXp} XP*.${clampNote}`,
         [userJid],
       );
     },
