@@ -15,6 +15,9 @@ let senderSeq = 0;
 
 const originalFetch = globalThis.fetch;
 const originalEnv = {
+  ADAPTION_API_KEY: process.env.ADAPTION_API_KEY,
+  ADAPTION_BASE_URL: process.env.ADAPTION_BASE_URL,
+  ADAPTION_MODELS: process.env.ADAPTION_MODELS,
   GROQ_API_KEY: process.env.GROQ_API_KEY,
   GROQ_MODELS: process.env.GROQ_MODELS,
   GROQ_MODEL: process.env.GROQ_MODEL,
@@ -49,6 +52,9 @@ async function createHarness(participants, replyText = 'beleza') {
   delete process.env.GROQ_FALLBACK_MODEL_2;
   delete process.env.DEEPSEEK_API_KEY;
   delete process.env.DEEPSEEK_MODEL;
+  delete process.env.ADAPTION_API_KEY;
+  delete process.env.ADAPTION_BASE_URL;
+  delete process.env.ADAPTION_MODELS;
   globalThis.fetch = async (_url, options) => {
     prompts.push(JSON.parse(options.body).messages[0].content);
     return {

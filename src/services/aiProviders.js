@@ -1,8 +1,15 @@
-// Provedores de IA em cascata (3 modelos Groq gratuitos + 2 exclusivos para pagantes: Groq pago e DeepSeek).
+// Provedores de IA em cascata (Adaption Labs como principal + fallback Groq/DeepSeek).
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 const GROQ_TIMEOUT_MS = 15_000;
 const DEEPSEEK_TIMEOUT_MS = 20_000;
+const ADAPTION_TIMEOUT_MS = 20_000;
+export const DEFAULT_ADAPTION_BASE_URL = 'https://api.prod.adaptionlabs.ai/api/v1';
+export const DEFAULT_ADAPTION_MODELS = Object.freeze([
+  'deepseek-v4-flash',
+  'glm-5.3-flash',
+  'qwen4-35b-a3b',
+]);
 export const DEFAULT_AI_MAX_TOKENS = 600;
 export function resolveAiMaxTokens(env = process.env) {
   const parsed = Number(env?.AI_MAX_TOKENS);
@@ -84,6 +91,14 @@ export function isModelCooldownFailure(result) {
 }
 
 const PROVIDERS = Object.freeze({
+  adaption: Object.freeze({
+    url: (env) => resolveAdaptionChatUrl(env),
+    apiKeyEnv: 'ADAPTION_API_KEY',
+    timeoutMs: ADAPTION_TIMEOUT_MS,
+    payload: Object.freeze({
+      temperature: 0.85,
+    }),
+  }),
   groq: Object.freeze({
     url: GROQ_URL,
     apiKeyEnv: 'GROQ_API_KEY',
@@ -115,6 +130,22 @@ const cleanList = (values) => {
   }
   return list;
 };
+
+export function resolveAdaptionBaseUrl(env = process.env) {
+  const configured = String(env?.ADAPTION_BASE_URL ?? '').trim();
+  return (configured || DEFAULT_ADAPTION_BASE_URL).replace(/\/+$/, '');
+}
+
+export function resolveAdaptionChatUrl(env = process.env) {
+  const base = resolveAdaptionBaseUrl(env);
+  return /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
+}
+
+export function resolveAdaptionModels(env = process.env) {
+  const listed = cleanList(String(env?.ADAPTION_MODELS ?? '').split(','));
+  const models = listed.length ? listed : DEFAULT_ADAPTION_MODELS;
+  return cleanList([...models]).slice(0, 10);
+}
 
 /**
  * Resolve os modelos Groq: os 3 primeiros são gratuitos e os seguintes são
@@ -166,10 +197,11 @@ export function estimateDeepSeekCostBrl(tokensIn = 0, tokensOut = 0, env = proce
 
 /**
  * Monta a cascata de provedores/modelos.
+ * - Adaption Labs (quando há ADAPTION_API_KEY) vem primeiro, com seus modelos em ordem
+ * - `preferDeepSeek` coloca o DeepSeek em seguida (quando VIP+ tem cota disponível)
  * - 3 primeiros modelos Groq: gratuitos (grátis e VIP comum)
- * - modelos seguintes da Groq + DeepSeek: exclusivos de pagantes (VIP+/VIP Grupo)
+ * - modelos seguintes da Groq: exclusivos de pagantes (VIP+/VIP Grupo)
  * - `maxGroqModels` limita quantos modelos Groq entram na cascata (sem limite = todos)
- * - `preferDeepSeek` coloca o DeepSeek primeiro (quando VIP+ tem cota disponível)
  */
 export function resolveProviderCascade({
   preferDeepSeek = false,
@@ -177,6 +209,11 @@ export function resolveProviderCascade({
   maxGroqModels = null,
 } = {}) {
   const cascade = [];
+  if (hasProviderCredentials('adaption', env)) {
+    for (const model of resolveAdaptionModels(env)) {
+      cascade.push({ provider: 'adaption', model });
+    }
+  }
   if (preferDeepSeek) {
     cascade.push({ provider: 'deepseek', model: resolveDeepSeekModel(env) });
   }
@@ -212,7 +249,8 @@ export async function requestChatCompletion({
   if (!apiKey) return { content: null, failure: `${settings.apiKeyEnv} ausente` };
 
   try {
-    const response = await fetchImpl(settings.url, {
+    const url = typeof settings.url === 'function' ? settings.url(env) : settings.url;
+    const response = await fetchImpl(url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,

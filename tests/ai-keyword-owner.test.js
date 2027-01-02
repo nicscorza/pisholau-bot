@@ -10,6 +10,9 @@ import { generateReply } from '../src/services/ai.js';
 
 const originalEnv = Object.fromEntries(
   [
+    'ADAPTION_API_KEY',
+    'ADAPTION_BASE_URL',
+    'ADAPTION_MODELS',
     'GROQ_API_KEY',
     'GROQ_MODELS',
     'GROQ_MODEL',
@@ -22,6 +25,9 @@ const originalEnv = Object.fromEntries(
 );
 const clearAiEnv = () => {
   for (const key of [
+    'ADAPTION_API_KEY',
+    'ADAPTION_BASE_URL',
+    'ADAPTION_MODELS',
     'GROQ_API_KEY',
     'GROQ_MODELS',
     'GROQ_MODEL',

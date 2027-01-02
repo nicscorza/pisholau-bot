@@ -427,7 +427,10 @@ export async function generateReply({
             tokensIn,
             tokensOut,
             costBrl,
-            fallback: Boolean(fallbackFromDeepSeek || (preferDeepSeek && provider === 'groq')),
+            fallback: Boolean(
+              fallbackFromDeepSeek
+              || (provider === 'groq' && (preferDeepSeek || hasProviderCredentials('adaption'))),
+            ),
           });
         } catch (error) {
           log.warn(`[IA] falha ao registrar uso de IA: ${error?.message ?? error}`);
@@ -455,7 +458,7 @@ export async function generateReply({
       }
     }
   }
-  if (!attempted) log.warn('[IA] nenhuma chave de IA configurada (GROQ_API_KEY/DEEPSEEK_API_KEY).');
+  if (!attempted) log.warn('[IA] nenhuma chave de IA configurada (ADAPTION_API_KEY/GROQ_API_KEY/DEEPSEEK_API_KEY).');
   log.warn('[IA] nenhum modelo conseguiu responder; nenhuma resposta de texto será enviada.');
   return null;
 }

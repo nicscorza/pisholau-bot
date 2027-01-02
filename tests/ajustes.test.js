@@ -21,6 +21,9 @@ const GROUP = 'ajustes@g.us';
 const originalEnv = {
   OWNER_JID: process.env.OWNER_JID,
   OWNER_NAME: process.env.OWNER_NAME,
+  ADAPTION_API_KEY: process.env.ADAPTION_API_KEY,
+  ADAPTION_BASE_URL: process.env.ADAPTION_BASE_URL,
+  ADAPTION_MODELS: process.env.ADAPTION_MODELS,
   GROQ_API_KEY: process.env.GROQ_API_KEY,
   GROQ_MODELS: process.env.GROQ_MODELS,
   GROQ_MODEL: process.env.GROQ_MODEL,
@@ -113,6 +116,9 @@ async function createHarness({
 
 function setGroqFetch(onRequest, content = 'resposta da ia') {
   process.env.GROQ_API_KEY = 'test-key';
+  delete process.env.ADAPTION_API_KEY;
+  delete process.env.ADAPTION_BASE_URL;
+  delete process.env.ADAPTION_MODELS;
   delete process.env.GROQ_MODELS;
   delete process.env.GROQ_MODEL;
   delete process.env.GROQ_FALLBACK_MODEL;

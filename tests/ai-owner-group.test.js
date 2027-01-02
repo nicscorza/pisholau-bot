@@ -7,6 +7,9 @@ import { GameManager } from '../src/core/gameManager.js';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = {
+  ADAPTION_API_KEY: process.env.ADAPTION_API_KEY,
+  ADAPTION_BASE_URL: process.env.ADAPTION_BASE_URL,
+  ADAPTION_MODELS: process.env.ADAPTION_MODELS,
   GROQ_API_KEY: process.env.GROQ_API_KEY,
   GROQ_MODELS: process.env.GROQ_MODELS,
   GROQ_MODEL: process.env.GROQ_MODEL,
@@ -25,6 +28,9 @@ const clearAiModelsEnv = () => {
   delete process.env.GROQ_FALLBACK_MODEL_2;
   delete process.env.DEEPSEEK_API_KEY;
   delete process.env.DEEPSEEK_MODEL;
+  delete process.env.ADAPTION_API_KEY;
+  delete process.env.ADAPTION_BASE_URL;
+  delete process.env.ADAPTION_MODELS;
 };
 
 test.after(() => {

@@ -35,6 +35,9 @@ const DAVE = '5511800000005@s.whatsapp.net';
 
 const AI_ENV_KEYS = [
   'OWNER_JID',
+  'ADAPTION_API_KEY',
+  'ADAPTION_BASE_URL',
+  'ADAPTION_MODELS',
   'GROQ_API_KEY',
   'GROQ_MODELS',
   'GROQ_MODEL',

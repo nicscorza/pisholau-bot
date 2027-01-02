@@ -13,6 +13,9 @@ const SENDER = '5511999999999@s.whatsapp.net';
 const SENDER_2 = '5511999999998@s.whatsapp.net';
 const SENDER_3 = '5511999999997@s.whatsapp.net';
 const AI_ENV_KEYS = [
+  'ADAPTION_API_KEY',
+  'ADAPTION_BASE_URL',
+  'ADAPTION_MODELS',
   'GROQ_API_KEY',
   'GROQ_MODELS',
   'GROQ_MODEL',

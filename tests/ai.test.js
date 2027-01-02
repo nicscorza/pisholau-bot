@@ -6,6 +6,9 @@ import { resetModelCooldowns } from '../src/services/aiProviders.js';
 
 const originalFetch = globalThis.fetch;
 const envKeys = [
+  'ADAPTION_API_KEY',
+  'ADAPTION_BASE_URL',
+  'ADAPTION_MODELS',
   'GROQ_API_KEY',
   'GROQ_MODELS',
   'GROQ_MODEL',
