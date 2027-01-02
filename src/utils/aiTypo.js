@@ -56,8 +56,14 @@ export function resolveTypoDelayMs(rng = Math.random) {
 
 /** Delay entre parte com typo e sua correção (lê variáveis de ambiente). */
 export function resolveTypoCorrectionDelayMs(rng = Math.random, env = process.env) {
-  const minMs = Number(env?.AI_TYPO_CORRECTION_DELAY_MIN_MS) || AI_TYPO_DELAY_MIN_MS;
-  const maxMs = Number(env?.AI_TYPO_CORRECTION_DELAY_MAX_MS) || AI_TYPO_DELAY_MAX_MS;
+  const rawMin = env?.AI_TYPO_CORRECTION_DELAY_MIN_MS;
+  const rawMax = env?.AI_TYPO_CORRECTION_DELAY_MAX_MS;
+  const minMs = (rawMin !== undefined && rawMin !== null && rawMin !== '')
+    ? Math.max(0, Number(rawMin))
+    : AI_TYPO_DELAY_MIN_MS;
+  const maxMs = (rawMax !== undefined && rawMax !== null && rawMax !== '')
+    ? Math.max(0, Number(rawMax))
+    : AI_TYPO_DELAY_MAX_MS;
   const value = Number(typeof rng === 'function' ? rng() : 0.5);
   const normalized = Number.isFinite(value) ? Math.min(0.999999, Math.max(0, value)) : 0.5;
   return Math.round(minMs + normalized * (maxMs - minMs));
@@ -65,8 +71,14 @@ export function resolveTypoCorrectionDelayMs(rng = Math.random, env = process.en
 
 /** Delay inicial antes da primeira mensagem da IA (lê variáveis de ambiente). */
 export function resolveReplyDelayMs(rng = Math.random, env = process.env) {
-  const minMs = Number(env?.AI_REPLY_DELAY_MIN_MS) || 1200;
-  const maxMs = Number(env?.AI_REPLY_DELAY_MAX_MS) || 2800;
+  const rawMin = env?.AI_REPLY_DELAY_MIN_MS;
+  const rawMax = env?.AI_REPLY_DELAY_MAX_MS;
+  const minMs = (rawMin !== undefined && rawMin !== null && rawMin !== '')
+    ? Math.max(0, Number(rawMin))
+    : 1200;
+  const maxMs = (rawMax !== undefined && rawMax !== null && rawMax !== '')
+    ? Math.max(0, Number(rawMax))
+    : 2800;
   const value = Number(typeof rng === 'function' ? rng() : 0.5);
   const normalized = Number.isFinite(value) ? Math.min(0.999999, Math.max(0, value)) : 0.5;
   return Math.round(minMs + normalized * (maxMs - minMs));
@@ -74,8 +86,14 @@ export function resolveReplyDelayMs(rng = Math.random, env = process.env) {
 
 /** Delay entre partes quando a resposta é dividida (lê variáveis de ambiente). */
 export function resolveSplitDelayMs(rng = Math.random, env = process.env) {
-  const minMs = Number(env?.AI_SPLIT_DELAY_MIN_MS) || 1500;
-  const maxMs = Number(env?.AI_SPLIT_DELAY_MAX_MS) || 3200;
+  const rawMin = env?.AI_SPLIT_DELAY_MIN_MS;
+  const rawMax = env?.AI_SPLIT_DELAY_MAX_MS;
+  const minMs = (rawMin !== undefined && rawMin !== null && rawMin !== '')
+    ? Math.max(0, Number(rawMin))
+    : 1500;
+  const maxMs = (rawMax !== undefined && rawMax !== null && rawMax !== '')
+    ? Math.max(0, Number(rawMax))
+    : 3200;
   const value = Number(typeof rng === 'function' ? rng() : 0.5);
   const normalized = Number.isFinite(value) ? Math.min(0.999999, Math.max(0, value)) : 0.5;
   return Math.round(minMs + normalized * (maxMs - minMs));

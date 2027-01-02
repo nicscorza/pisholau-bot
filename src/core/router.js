@@ -646,6 +646,9 @@ export function createRouter({
     });
   };
   async function sendAiReply(ctx, message, { memberMentions = [], commandHint = null } = {}) {
+    const sendStart = Date.now();
+    log.info(`[sendAiReply] iniciando envio para ${ctx.groupJid}`);
+
     // 1. Fazer split da resposta em partes PRIMEIRO
     const lines = message.split('\n').map((line) => line.trim()).filter(Boolean)
       .slice(0, commandHint ? 2 : 3);
@@ -674,6 +677,7 @@ export function createRouter({
 
     // 3. Delay inicial antes da primeira mensagem
     const initialDelay = resolveReplyDelayMs(Math.random, process.env);
+    log.info(`[sendAiReply] delay inicial: ${initialDelay}ms`);
     await new Promise((resolve) => setTimeout(resolve, initialDelay));
 
     // 4. Enviar partes em sequência com a ordem correta do typo
@@ -681,6 +685,7 @@ export function createRouter({
       // Delay entre splits (não aplica antes da primeira mensagem)
       if (index > 0) {
         const splitDelay = resolveSplitDelayMs(Math.random, process.env);
+        log.info(`[sendAiReply] delay split[${index}]: ${splitDelay}ms`);
         await new Promise((resolve) => setTimeout(resolve, splitDelay));
       }
 
@@ -693,6 +698,7 @@ export function createRouter({
           .filter((jid) => jid && new RegExp(`@${jidToNumber(jid)}(?!\\d)`).test(line)),
       )];
 
+      const sendMsgStart = Date.now();
       let sent;
       try {
         sent = await ctx.transport.sendText(
@@ -708,12 +714,16 @@ export function createRouter({
       }
       if (!sent) return index > 0;
 
-      // Grava já na primeira linha: uma queda no meio não pode gerar resposta repetida
-      if (index === 0) await markAiMessageCompleted(ctx.groupJid, ctx.key);
+      if (index === 0) {
+        const firstMsgTime = Date.now() - sendStart;
+        log.info(`[sendAiReply] primeira mensagem enviada em ${firstMsgTime}ms (delay=${initialDelay}ms, envio=${Date.now() - sendMsgStart}ms)`);
+        await markAiMessageCompleted(ctx.groupJid, ctx.key);
+      }
 
       // 5. Se esta parte tem typo, enviar correção IMEDIATAMENTE após delay curto
       if (index === typoPartIndex && typoData) {
         const correctionDelay = resolveTypoCorrectionDelayMs(Math.random, process.env);
+        log.info(`[sendAiReply] delay correção typo: ${correctionDelay}ms`);
         await new Promise((resolve) => setTimeout(resolve, correctionDelay));
         try {
           const corrected = await ctx.transport.sendText(ctx.groupJid, typoData.correction);
@@ -725,6 +735,8 @@ export function createRouter({
         }
       }
     }
+    const totalTime = Date.now() - sendStart;
+    log.info(`[sendAiReply] envio completo em ${totalTime}ms`);
     return true;
   }
 
@@ -1940,6 +1952,8 @@ export function createRouter({
     history,
     { queueOnFailure = true, skipCooldown = false, recovering = false, prepared = null } = {},
   ) {
+    const flowStart = Date.now();
+    log.info(`[IA:flow] iniciando processamento para ${ctx.groupJid}`);
     const messageKey = aiMessageKey(ctx.groupJid, ctx.key);
     if (messageKey && (completedAiMessages.has(messageKey) || processingAiMessages.has(messageKey))) {
       return false;
@@ -1949,8 +1963,10 @@ export function createRouter({
       const gs = db.getGroupSettings(ctx.groupJid);
       if (!gs.bot_enabled || !gs.ai_enabled) return false;
     }
+    const prepareStart = Date.now();
     const gate = prepared ?? await prepareAiRequest(ctx, { skipCooldown });
     if (!gate) return false;
+    log.info(`[IA:flow] prepareAiRequest levou ${Date.now() - prepareStart}ms`);
     if (messageKey) processingAiMessages.add(messageKey);
     const greetingKey = ctx.isGroup ? `group:${ctx.groupJid}` : null;
     const firstTime = greetingKey ? claimGreeting(greetingKey) : false;
@@ -2017,6 +2033,7 @@ export function createRouter({
           ' a mensagem atual responde a você, mas isso não significa que o assunto seja sobre você: ' +
           'se a pessoa falar de terceiros ou usar "ele"/"ela"/"esse cara", descubra o alvo real e não vista a carapuça.';
       }
+      const generateStart = Date.now();
       const reply = await generateReply({
         text,
         quotedText: ctx.quotedText ?? '',
@@ -2046,6 +2063,9 @@ export function createRouter({
         onUsage: (usage) => recordAiUsageFromGate(gate, usage, ctx.transport),
         onModelCooldown: (info) => notifyModelCooldown(ctx.transport, info),
       });
+      if (reply) {
+        log.info(`[IA:flow] generateReply levou ${Date.now() - generateStart}ms`);
+      }
       if (!reply) {
         releaseGreetingOnFailure();
         // Ignorada de propósito pelo cooldown: não é pendência para recuperar depois.
@@ -2081,6 +2101,7 @@ export function createRouter({
       }
       if (firstTime) completeGreeting(greetingKey);
       await markAiMessageCompleted(ctx.groupJid, ctx.key);
+      log.info(`[IA:flow] tempo total: ${Date.now() - flowStart}ms (prepareAiRequest + generateReply + sendAiReply)`);
       return true;
     } catch (error) {
       releaseGreetingOnFailure();

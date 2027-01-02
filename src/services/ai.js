@@ -237,6 +237,7 @@ export async function generateReply({
   onModelCooldown = null,
 }) {
   const now = Date.now();
+  const totalStart = Date.now();
   if (!skipCooldown && now - (lastRequestAt.get(userId) ?? 0) < COOLDOWN_MS) {
     log.info('[IA] interação ignorada pelo cooldown de 2 segundos.');
     onCooldown?.();
@@ -469,6 +470,8 @@ export async function generateReply({
     if (result.reply) {
       clearModelCooldown(provider, model);
       recordResponse();
+      const totalTime = Date.now() - totalStart;
+      log.info(`[IA] resposta gerada em ${totalTime}ms (${provider}/${model})`);
       if (typeof onUsage === 'function') {
         const tokensIn = Math.max(0, Number(result.usage?.tokensIn) || 0);
         const tokensOut = Math.max(0, Number(result.usage?.tokensOut) || 0);
@@ -514,6 +517,7 @@ export async function generateReply({
     }
   }
   if (!attempted) log.warn('[IA] nenhuma chave de IA configurada (ADAPTION_API_KEY/GROQ_API_KEY/DEEPSEEK_API_KEY).');
-  log.warn('[IA] nenhum modelo conseguiu responder; nenhuma resposta de texto será enviada.');
+  const totalTime = Date.now() - totalStart;
+  log.warn(`[IA] processamento total levou ${totalTime}ms; nenhum modelo conseguiu responder.`);
   return null;
 }

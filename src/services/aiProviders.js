@@ -1,9 +1,10 @@
 // Provedores de IA em cascata (Adaption Labs como principal + fallback Groq/DeepSeek).
+import { log } from '../core/logger.js';
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
-const GROQ_TIMEOUT_MS = 15_000;
-const DEEPSEEK_TIMEOUT_MS = 20_000;
-const ADAPTION_TIMEOUT_MS = 20_000;
+const GROQ_TIMEOUT_MS = 8_000;
+const DEEPSEEK_TIMEOUT_MS = 10_000;
+const ADAPTION_TIMEOUT_MS = 8_000;
 export const DEFAULT_ADAPTION_BASE_URL = 'https://api.prod.adaptionlabs.ai/api/v1';
 export const DEFAULT_ADAPTION_MODELS = Object.freeze([
   'deepseek-v4-flash',
@@ -248,6 +249,7 @@ export async function requestChatCompletion({
   const apiKey = String(env[settings.apiKeyEnv] ?? '').trim();
   if (!apiKey) return { content: null, failure: `${settings.apiKeyEnv} ausente` };
 
+  const requestStart = Date.now();
   try {
     const url = typeof settings.url === 'function' ? settings.url(env) : settings.url;
     const response = await fetchImpl(url, {
@@ -267,7 +269,9 @@ export async function requestChatCompletion({
         max_tokens: resolveAiMaxTokens(env),
       }),
     });
+    const requestTime = Date.now() - requestStart;
     if (!response.ok) {
+      log.warn(`[IA:${provider}] ${model} falhou em ${requestTime}ms (HTTP ${response.status})`);
       return {
         content: null,
         failure: `HTTP ${response.status}`,
@@ -292,12 +296,17 @@ export async function requestChatCompletion({
         ?? 0,
       ) || 0),
     };
-    return typeof content === 'string' && content.trim()
-      ? { content, failure: null, usage }
-      : { content: null, failure: 'resposta vazia', failureKind: 'empty', usage };
+    if (typeof content === 'string' && content.trim()) {
+      log.info(`[IA:${provider}] ${model} respondeu em ${requestTime}ms (${usage.tokensIn} in, ${usage.tokensOut} out)`);
+      return { content, failure: null, usage };
+    }
+    log.warn(`[IA:${provider}] ${model} retornou vazio em ${requestTime}ms`);
+    return { content: null, failure: 'resposta vazia', failureKind: 'empty', usage };
   } catch (error) {
+    const requestTime = Date.now() - requestStart;
     const timedOut = error instanceof Error &&
       ['TimeoutError', 'AbortError'].includes(error.name);
+    log.warn(`[IA:${provider}] ${model} falhou em ${requestTime}ms (${timedOut ? 'timeout' : 'erro de rede'})`);
     return {
       content: null,
       failure: timedOut ? 'timeout' : 'erro de rede ou leitura da resposta',
