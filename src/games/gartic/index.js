@@ -37,7 +37,7 @@ const MAX_HINT_LEVEL = 1; // por rodada: 1 dica = categoria + máscara + 2 letra
 const HINT_REVEAL_LETTERS = 2; // letras reveladas pela única dica da rodada
 const COMMAND_UNLOCK_MS = 30_000 * SCALE; // !dica e !pular liberam 30s após o início da rodada
 const RESUME_BONUS_MS = 15_000 * SCALE; // queda/reconexão: +15s ao tempo restante
-const COINS_PER_CORRECT = 1; // 1 moeda por acerto, independente das dicas usadas
+const COINS_PER_CORRECT = 15; // 15 moedas por acerto, independente das dicas usadas
 const NEAR_COOLDOWN_MS = 3_000; // 1 reação "perto" por jogador a cada 3s
 const MAX_NEAR_REACTIONS = 20; // teto de reações "perto" por rodada
 const EMOJI = { near: '🔥', correct: '🎉' };
@@ -248,7 +248,7 @@ async function sendRound(ctx, session, round) {
   const text =
     `🎨 *GARTIC — Rodada ${round.id}* | 🔥 ${m.solved}\n` +
     `⏱️ ${Math.round(ROUND_MS / 1000)}s · 💡 Dicas: ${m.hintsLeft}/${MAX_HINTS} · ⏭️ Pulos: ${m.skipsLeft}/${MAX_SKIPS}\n` +
-    `🪙 +1 moeda por acerto — digite a resposta!\n\n` +
+    `🪙 +15 moedas por acerto — digite a resposta!\n\n` +
     `⚠️ _Desenho/resposta sem sentido? Depois que a rodada acabar, responda esta imagem com *!reportar*_`;
   if ((await say(ctx, text)) === false) return false;
   return key || true;

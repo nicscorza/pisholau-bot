@@ -44,7 +44,7 @@ test('perfil sem registros mostra valores zerados e incentivo para jogar', async
 
   assert.match(sent[0].message, /\*Ana\*/);
   assert.match(sent[0].message, /Nível 1 — Novato/);
-  assert.match(sent[0].message, /▱{10} 0% • 0\/100 XP/);
+  assert.match(sent[0].message, /░{10} 0% • 0\/100 XP/);
   assert.match(sent[0].message, /🪙 Moedas: 0/);
   assert.match(sent[0].message, /Total de vitórias: 0/);
   assert.match(sent[0].message, /Ainda não há partidas registradas/);
@@ -125,7 +125,7 @@ test('perfil mostra nível, XP, moedas e recordes do grupo', async () => {
   await send('!perfil');
 
   assert.match(sent[0].message, /Nível 1 — Novato/);
-  assert.match(sent[0].message, /▰▰▰▰▰▰▰▱▱▱ 70% • 70\/100 XP/);
+  assert.match(sent[0].message, /█{7}░{3} 70% • 70\/100 XP/);
   assert.match(sent[0].message, /🪙 Moedas: 12/);
   assert.match(sent[0].message, /🎖️ \*Recordes do grupo\*\n· Gartic: 4 rodadas/);
   db.close();
@@ -136,7 +136,7 @@ test('perfil, economia, bio e loja são compartilhados entre grupos pelo usuári
   const groupB = 'grupo-b@g.us';
   const { db, sent, send } = createHarness();
   try {
-    db.addRewards(groupA, OWNER, { coins: 200, xp: 70 });
+    db.addRewards(groupA, OWNER, { coins: 2000, xp: 70 });
     db.saveMatchResult(groupA, 'gartic', 4);
     db.addWin(groupA, 'forca', OWNER, 'Ana');
     await send('!bio Perfil global', [], groupA);
@@ -145,7 +145,7 @@ test('perfil, economia, bio e loja são compartilhados entre grupos pelo usuári
 
     await send('!perfil', [], groupB);
     const profile = db.getProfile(groupB, OWNER);
-    assert.equal(profile.coins, 70);
+    assert.equal(profile.coins, 470);
     assert.equal(profile.xp, 70);
     assert.equal(profile.bio, 'Perfil global');
     assert.equal(profile.equipped_theme, 'blue');
@@ -160,7 +160,7 @@ test('perfil, economia, bio e loja são compartilhados entre grupos pelo usuári
     assert.equal(db.hasUserItem(groupB, OWNER, 'noite-neon'), false);
     assert.deepEqual(db.getInventory(groupB, OWNER), { hints: 1, skips: 0 });
     assert.match(sent[3].message, /Nível 1 — Novato/);
-    assert.match(sent[3].message, /🪙 Moedas: 70/);
+    assert.match(sent[3].message, /🪙 Moedas: 470/);
     await send('!loja', [], groupB);
     assert.match(sent[4].message, /blue.*✅ Comprado/);
   } finally {
@@ -171,8 +171,8 @@ test('perfil, economia, bio e loja são compartilhados entre grupos pelo usuári
 test('temas identifica o padrão, temas pagos e o tema já adquirido/equipado', async () => {
   const { db, sent, send } = createHarness();
   try {
-    db.addRewards(GROUP, OWNER, { coins: 100 });
-    db.purchaseItem(GROUP, OWNER, 'purple', 100);
+    db.addRewards(GROUP, OWNER, { coins: 1500 });
+    db.purchaseItem(GROUP, OWNER, 'purple', 1500);
     db.setEquippedTheme(GROUP, OWNER, 'purple');
     await send('!temas');
 
@@ -181,7 +181,7 @@ test('temas identifica o padrão, temas pagos e o tema já adquirido/equipado', 
     }
     assert.match(sent[0].message, /• padrao.*Grátis \/ liberado \(padrão\)/);
     assert.match(sent[0].message, /• purple — equipado · ✅ Já possui/);
-    assert.match(sent[0].message, /• blue.*100 moedas/);
+    assert.match(sent[0].message, /• blue.*1500 moedas/);
     assert.match(sent[0].message, /!ver <tema>/);
     assert.match(sent[0].message, /!comprar <id>/);
   } finally {
@@ -252,7 +252,7 @@ test('temas novos mantêm suas cores e podem ser listados e equipados por ID', a
       assert.deepEqual(CARD_THEMES[themeId], colors);
     }
 
-    db.addRewards(GROUP, OWNER, { coins: 100 });
+    db.addRewards(GROUP, OWNER, { coins: 1800 });
     await send('!temas');
     for (const themeId of Object.keys(expectedThemes)) {
       assert.match(sent[0].message, new RegExp(`• ${themeId}`));
@@ -270,7 +270,7 @@ test('temas novos mantêm suas cores e podem ser listados e equipados por ID', a
 test('tema equipa um tema válido para o usuário no grupo', async () => {
   const { db, sent, send } = createHarness();
   try {
-    db.addRewards(GROUP, OWNER, { coins: 100 });
+    db.addRewards(GROUP, OWNER, { coins: 1500 });
     await send('!comprar blue');
     await send('!tema blue');
 
@@ -290,7 +290,7 @@ test('tema padrão equipa gratuitamente e tema bloqueado não pode ser equipado'
 
     await send('!tema vinho');
     assert.equal(db.getEquippedTheme(GROUP, OWNER), 'padrao');
-    assert.match(sent[1].message, /Compre por 100 moedas/);
+    assert.match(sent[1].message, /Compre por 2200 moedas/);
   } finally {
     db.close();
   }

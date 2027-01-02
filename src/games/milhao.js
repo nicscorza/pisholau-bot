@@ -18,8 +18,13 @@ const PRIZES = [
   100_000, 200_000, 300_000, 400_000, 500_000, 1_000_000,
 ];
 const DIFFICULTIES = ['easy', 'easy', 'easy', 'easy', 'easy', 'medium', 'medium', 'medium', 'medium', 'medium', 'hard', 'hard', 'hard', 'hard', 'hard', 'hard'];
-const COINS_PER_QUESTION = 1;
-const MILLION_BONUS_COINS = 10;
+const MIN_COINS = 20;
+const MAX_COINS = 300;
+const TOTAL_QUESTIONS = 16;
+const coinsForProgress = (correctCount) => {
+  const progress = Math.max(0, Math.min(TOTAL_QUESTIONS, Number(correctCount) || 0));
+  return Math.round(MIN_COINS + (progress / TOTAL_QUESTIONS) * (MAX_COINS - MIN_COINS));
+};
 const FICTIONAL_MONEY_NOTE =
   'ℹ️ Os valores em R$ do Show do Milhão são apenas fictícios: eles não entram no saldo real do bot. As moedas 🪙 são a recompensa de verdade.';
 
@@ -142,9 +147,26 @@ async function timeoutQuestion(ctx, session) {
   await finish(ctx, session, state, 'timeout', winnings);
 }
 
+async function payMilhaoCoins(ctx, state, targetTotal) {
+  const current = state.coinsEarned ?? 0;
+  const delta = Math.max(0, targetTotal - current);
+  if (delta <= 0) return 0;
+  try {
+    await ctx.db?.addRewards(ctx.groupJid, state.startedBy, { coins: delta, xp: 0 });
+    state.coinsEarned = current + delta;
+    return delta;
+  } catch (e) {
+    log.error(`[${ctx.groupJid}] falha ao salvar recompensa do milhão: ${errMsg(e)}`);
+    return 0;
+  }
+}
+
 async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
   const correct = state.question.correct_answer;
   if (!session.end()) return;
+
+  const totalCoins = coinsForProgress(state.correctCount);
+  await payMilhaoCoins(ctx, state, totalCoins);
 
   if (reason === 'win') {
     try {
@@ -158,16 +180,16 @@ async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
     if (reason === 'stop') {
       await say(ctx, state,
         `🛑 Você decidiu parar!\n\n` +
-        `💰 *Valor final conquistado:* ${formatPrize(winnings)}\n\n` +
+        `💰 *Valor final conquistado:* ${formatPrize(winnings)}\n` +
+        `🪙 *Recompensa em moedas:* ${totalCoins} moedas (pelo progresso)\n\n` +
         FICTIONAL_MONEY_NOTE,
         quoteCtx,
       );
     } else if (reason === 'win') {
-      const totalCoins = COINS_PER_QUESTION + MILLION_BONUS_COINS;
       await say(ctx, state,
         `🏆 *VOCÊ ACABOU DE GANHAR O MILHÃO!*\n\n` +
         `💰 *Valor final conquistado:* ${formatPrize(winnings)}\n` +
-        `🪙 +${totalCoins} moedas (${COINS_PER_QUESTION} pela pergunta + ${MILLION_BONUS_COINS} de bônus pelo milhão)\n\n` +
+        `🪙 +${totalCoins} moedas de recompensa pelo progresso máximo!\n\n` +
         FICTIONAL_MONEY_NOTE,
         quoteCtx,
       );
@@ -175,7 +197,8 @@ async function finish(ctx, session, state, reason, winnings, quoteCtx = null) {
       await say(ctx, state,
         `❌ ${reason === 'timeout' ? 'Tempo esgotado!' : 'Resposta errada!'}\n` +
         `✅ A resposta certa era: *${correct}*\n\n` +
-        `💰 *Valor final conquistado:* ${formatPrize(winnings)}\n\n` +
+        `💰 *Valor final conquistado:* ${formatPrize(winnings)}\n` +
+        `🪙 *Recompensa em moedas:* ${totalCoins} moedas (pelo progresso)\n\n` +
         FICTIONAL_MONEY_NOTE,
         quoteCtx,
       );
@@ -255,6 +278,8 @@ export const milhaoGame = {
       questionVersion: 0,
       over: false,
       replaced: false,
+      correctCount: 0,
+      coinsEarned: 0,
     };
     session.data = state;
     await say(ctx, state,
@@ -262,7 +287,7 @@ export const milhaoGame = {
       `👤 Participante: *${state.starterName}*\n` +
       `Responda apenas você; os demais não podem jogar esta partida.\n` +
       `Você tem *45 segundos* por pergunta.\n` +
-      `Cada resposta certa vale 🪙 ${COINS_PER_QUESTION} moeda; ganhar o milhão dá +${MILLION_BONUS_COINS} moedas de bônus.\n` +
+      `A recompensa em moedas cresce com o progresso: de 🪙 ${MIN_COINS} a ${MAX_COINS} moedas ao parar, errar ou ganhar o milhão.\n` +
       `_Prêmios em R$ são fictícios e não entram no saldo real do bot._`,
     );
     // No início, o router já avisa o erro ao jogador.
@@ -482,13 +507,9 @@ export const milhaoGame = {
     state.processed = true;
     session.stopTurn();
     if (index === state.question.correctIndex) {
-      const isFinalQuestion = state.index === 15;
-      const coins = COINS_PER_QUESTION + (isFinalQuestion ? MILLION_BONUS_COINS : 0);
-      try {
-        ctx.db?.addRewards(ctx.groupJid, state.startedBy, { coins, xp: 0 });
-      } catch (e) {
-        log.error(`[${ctx.groupJid}] falha ao salvar recompensa por resposta do milhão: ${errMsg(e)}`);
-      }
+      state.correctCount = (state.correctCount ?? 0) + 1;
+      const targetCoins = coinsForProgress(state.correctCount);
+      const coins = await payMilhaoCoins(ctx, state, targetCoins);
 
       if (state.index === 15) {
         state.over = true;
@@ -505,7 +526,7 @@ export const milhaoGame = {
         await say(
           ctx,
           state,
-          `✅ *CERTA RESPOSTA!* Você garantiu *${formatPrize(guaranteedPrize)}* e ganhou 🪙 ${coins} ${coins === 1 ? 'moeda' : 'moedas'}!\n` +
+          `✅ *CERTA RESPOSTA!* Você garantiu *${formatPrize(guaranteedPrize)}* e ganhou 🪙 +${coins} ${coins === 1 ? 'moeda' : 'moedas'} (total acumulado: ${state.coinsEarned})!\n` +
           `_Lembrete: os valores em R$ são fictícios; só as moedas 🪙 entram no seu saldo._`,
           ctx,
         );

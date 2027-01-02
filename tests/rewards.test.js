@@ -123,7 +123,7 @@ test('addRewards soma moedas e XP independentemente entre grupos', () => {
   db.close();
 });
 
-test('vitórias em Forca e Termo concedem 10 moedas e nenhum XP', async () => {
+test('vitórias em Forca e Termo concedem de 75 a 100 moedas e nenhum XP', async () => {
   const db = createDatabase(':memory:');
   const { ctx, sent } = createContext(db);
   const originalRandom = Math.random;
@@ -132,16 +132,16 @@ test('vitórias em Forca e Termo concedem 10 moedas e nenhum XP', async () => {
     const forca = createSession('forca');
     await forcaGame.start(ctx, forca);
     await forcaGame.handleGuess(ctx, forca, forca.state.word, true);
-    assertRewards(db, 'forca', 10);
-    assert.match(sent.at(-1).text, /🪙 \+10 moedas/);
+    assertRewards(db, 'forca', 75);
+    assert.match(sent.at(-1).text, /🪙 \+75 moedas/);
     assert.doesNotMatch(sent.at(-1).text, /XP/);
     forca.end();
 
     const termo = createSession('termo');
     await termoGame.start(ctx, termo);
     await termoGame.onMessage({ ...ctx, text: termoRespostas[0] }, termo);
-    assertRewards(db, 'termo', 20);
-    assert.match(sent.at(-1).text, /🪙 \+10 moedas/);
+    assertRewards(db, 'termo', 150);
+    assert.match(sent.at(-1).text, /🪙 \+75 moedas/);
     assert.doesNotMatch(sent.at(-1).text, /XP/);
     termo.end();
   } finally {
@@ -150,7 +150,7 @@ test('vitórias em Forca e Termo concedem 10 moedas e nenhum XP', async () => {
   }
 });
 
-test('Show do Milhão concede 1 moeda por pergunta + 10 de bônus ao vencer e nenhum XP', async () => {
+test('Show do Milhão concede 20 a 300 moedas conforme o progresso e nenhum XP', async () => {
   const db = createDatabase(':memory:');
   const { ctx } = createContext(db);
   const session = createSession('milhao');
@@ -168,7 +168,7 @@ test('Show do Milhão concede 1 moeda por pergunta + 10 de bônus ao vencer e ne
         session,
       );
     }
-    assertRewards(db, 'milhao', 26, 0);
+    assertRewards(db, 'milhao', 300, 0);
   } finally {
     globalThis.setTimeout = originalTimeout;
     session.end();
@@ -176,7 +176,7 @@ test('Show do Milhão concede 1 moeda por pergunta + 10 de bônus ao vencer e ne
   }
 });
 
-test('cada acerto em Gartic e Bandeiras concede 1 moeda e nenhum XP', async () => {
+test('cada acerto em Gartic e Bandeiras concede 15 moedas e nenhum XP', async () => {
   const db = createDatabase(':memory:');
   const { ctx, sent } = createContext(db);
   try {
@@ -186,8 +186,8 @@ test('cada acerto em Gartic e Bandeiras concede 1 moeda e nenhum XP', async () =
       { ...ctx, text: gartic.data.round.entry.resposta, key: ctx.key },
       gartic,
     );
-    assertRewards(db, 'gartic', 1);
-    assert.match(sent.at(-2).text, /🪙 \+1 moeda/);
+    assertRewards(db, 'gartic', 15);
+    assert.match(sent.at(-2).text, /🪙 \+15 moedas/);
     assert.doesNotMatch(sent.at(-2).text, /XP/);
     gartic.end();
 
@@ -197,9 +197,9 @@ test('cada acerto em Gartic e Bandeiras concede 1 moeda e nenhum XP', async () =
       { ...ctx, text: bandeira.data.round.entry.name, key: ctx.key },
       bandeira,
     );
-    assertRewards(db, 'bandeira', 2);
-    assert.match(sent.findLast(({ text }) => text?.includes('🪙 +1 moeda')).text, /🪙 \+1 moeda/);
-    assert.doesNotMatch(sent.findLast(({ text }) => text?.includes('🪙 +1 moeda')).text, /XP/);
+    assertRewards(db, 'bandeira', 30);
+    assert.match(sent.findLast(({ text }) => text?.includes('🪙 +15 moedas')).text, /🪙 \+15 moedas/);
+    assert.doesNotMatch(sent.findLast(({ text }) => text?.includes('🪙 +15 moedas')).text, /XP/);
     bandeira.end();
   } finally {
     db.close();

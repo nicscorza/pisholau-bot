@@ -102,8 +102,8 @@ test('banco de dados impede casamento múltiplo e gerencia casamento/divórcio g
     assert.equal(db.areMarried(ALICE, BOB), true);
     assert.equal(db.areMarried(BOB, ALICE), true);
     assert.equal(db.getProfile(GROUP_B, ALICE).married_to, BOB);
-    assert.equal(db.getProfile(GROUP_B, ALICE).coins, 1700);
-    assert.equal(db.getProfile(GROUP_B, BOB).coins, 1700);
+    assert.equal(db.getProfile(GROUP_B, ALICE).coins, 1000);
+    assert.equal(db.getProfile(GROUP_B, BOB).coins, 1000);
 
     // Impede segundo casamento
     const r2 = db.marryUsers(ALICE, CAROL, MARRIAGE_COST);
@@ -111,18 +111,18 @@ test('banco de dados impede casamento múltiplo e gerencia casamento/divórcio g
     assert.equal(r2.reason, 'already_married');
 
     // Divórcio sem saldo suficiente falha
-    db.transferCoins(GROUP_A, ALICE, CAROL, 1600);
+    db.transferCoins(GROUP_A, ALICE, CAROL, 900);
     const dFail = db.divorceUser(ALICE, DIVORCE_COST);
     assert.equal(dFail.ok, false);
     assert.equal(dFail.reason, 'insufficient_funds');
     assert.equal(db.areMarried(ALICE, BOB), true);
 
-    // Bob tem 1700 moedas e divorcia (-150)
+    // Bob tem 1000 moedas e divorcia (-150)
     const dOk = db.divorceUser(BOB, DIVORCE_COST);
     assert.equal(dOk.ok, true);
     assert.equal(dOk.partner_jid, ALICE);
     assert.equal(db.areMarried(ALICE, BOB), false);
-    assert.equal(db.getProfile(GROUP_B, BOB).coins, 1550);
+    assert.equal(db.getProfile(GROUP_B, BOB).coins, 850);
   } finally {
     db.close();
   }
@@ -146,11 +146,11 @@ test('!casar recusa o próprio bot citando o nome resolvido do dono pelo ID e va
   }
 });
 
-test('!casar aceito via !aceitar e via reação desconta 300 de cada e gera arte festiva', async () => {
+test('!casar aceito via !aceitar e via reação desconta 1000 de cada e gera arte festiva', async () => {
   const t = await createHarness();
   try {
-    t.db.addRewards(GROUP_A, ALICE, { coins: 500, xp: 0 });
-    t.db.addRewards(GROUP_A, BOB, { coins: 500, xp: 0 });
+    t.db.addRewards(GROUP_A, ALICE, { coins: 1200, xp: 0 });
+    t.db.addRewards(GROUP_A, BOB, { coins: 1200, xp: 0 });
     t.db.setUserName(ALICE, 'Alice');
     t.db.setUserName(BOB, 'Bob');
 

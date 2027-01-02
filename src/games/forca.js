@@ -85,9 +85,13 @@ async function sendImage(ctx, ...args) {
   if (sent === false) throw new Error('transporte não conseguiu enviar a imagem');
 }
 
-async function saveWin(ctx, name) {
+function rollForcaCoins() {
+  return 75 + Math.floor(Math.random() * 26);
+}
+
+async function saveWin(ctx, name, coins) {
   try {
-    await ctx.db?.addWin(ctx.groupJid, 'forca', ctx.senderJid, name, { coins: 10, xp: 0 });
+    await ctx.db?.addWin(ctx.groupJid, 'forca', ctx.senderJid, name, { coins, xp: 0 });
   } catch (e) {
     log.error(`[${ctx.groupJid}] falha ao salvar vitória da forca: ${errMsg(e)}`);
   }
@@ -281,13 +285,14 @@ export const forcaGame = {
             if (isWordSolved(state.word, state.guessedLetters)) {
               state.over = true;
               clearInactivityTimers(session, state);
-              const caption = buildCaption(state, `🎉 *${name}* acertou a palavra *${state.word.toUpperCase()}*!\n🪙 +10 moedas`);
+              const coins = rollForcaCoins();
+              const caption = buildCaption(state, `🎉 *${name}* acertou a palavra *${state.word.toUpperCase()}*!\n🪙 +${coins} moedas`);
               await sendImage(
                 ctx,
                 getImage('win'),
                 caption,
               );
-              await saveWin(ctx, name);
+              await saveWin(ctx, name, coins);
               session.end();
               await recordSoloGame(ctx, session, 'forca');
               return;
@@ -349,13 +354,14 @@ export const forcaGame = {
           state.over = true;
           clearInactivityTimers(session, state);
           try {
-            const caption = buildCaption(state, `🎉 *${name}* acertou a palavra inteira: *${state.word.toUpperCase()}*!\n🪙 +10 moedas`);
+            const coins = rollForcaCoins();
+            const caption = buildCaption(state, `🎉 *${name}* acertou a palavra inteira: *${state.word.toUpperCase()}*!\n🪙 +${coins} moedas`);
             await sendImage(
               ctx,
               getImage('win'),
               caption,
             );
-            await saveWin(ctx, name);
+            await saveWin(ctx, name, coins);
             session.end();
             await recordSoloGame(ctx, session, 'forca');
             return;

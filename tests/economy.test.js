@@ -124,19 +124,22 @@ test('migra perfis e inventário legados para dados globais por usuário', () =>
 
 test('!daily concede recompensa no primeiro resgate e informa o cooldown', async () => {
   const { db, sent, send } = createHarness();
+  const originalRandom = Math.random;
+  Math.random = () => 0;
   await withFakeClock(Date.parse('2026-01-01T12:00:00.000Z'), async () => {
     try {
       await send('!daily');
-      assert.match(sent[0].message, /20 moedas/);
+      assert.match(sent[0].message, /150 moedas/);
       assert.match(sent[0].message, /Streak: \*1\* dia/);
-      assert.equal(db.getProfile(GROUP, SENDER).coins, 20);
+      assert.equal(db.getProfile(GROUP, SENDER).coins, 150);
       assert.equal(db.getProfile(GROUP, SENDER).daily_streak, 1);
 
       await send('!daily');
       assert.match(sent[1].message, /resgatou seu daily/);
       assert.match(sent[1].message, /24h/);
-      assert.equal(db.getProfile(GROUP, SENDER).coins, 20);
+      assert.equal(db.getProfile(GROUP, SENDER).coins, 150);
     } finally {
+      Math.random = originalRandom;
       db.close();
     }
   });
@@ -144,17 +147,20 @@ test('!daily concede recompensa no primeiro resgate e informa o cooldown', async
 
 test('!daily aumenta o streak e o bônus em resgates consecutivos', async () => {
   const { db, sent, send } = createHarness();
+  const originalRandom = Math.random;
+  Math.random = () => 0;
   await withFakeClock(Date.parse('2026-01-01T12:00:00.000Z'), async (advance) => {
     try {
       await send('!daily');
       advance(24 * 60 * 60 * 1000);
       await send('!daily');
 
-      assert.match(sent[1].message, /25 moedas/);
+      assert.match(sent[1].message, /175 moedas/);
       assert.match(sent[1].message, /Streak: \*2\* dias/);
-      assert.equal(db.getProfile(GROUP, SENDER).coins, 45);
+      assert.equal(db.getProfile(GROUP, SENDER).coins, 325);
       assert.equal(db.getProfile(GROUP, SENDER).daily_streak, 2);
     } finally {
+      Math.random = originalRandom;
       db.close();
     }
   });
@@ -162,29 +168,35 @@ test('!daily aumenta o streak e o bônus em resgates consecutivos', async () => 
 
 test('!diario funciona como alias de !daily', async () => {
   const { db, sent, send } = createHarness();
+  const originalRandom = Math.random;
+  Math.random = () => 0;
   try {
     await send('!diario');
 
-    assert.match(sent[0].message, /20 moedas/);
-    assert.equal(db.getProfile(GROUP, SENDER).coins, 20);
+    assert.match(sent[0].message, /150 moedas/);
+    assert.equal(db.getProfile(GROUP, SENDER).coins, 150);
   } finally {
+    Math.random = originalRandom;
     db.close();
   }
 });
 
 test('!daily reinicia o streak após mais de 48 horas', async () => {
   const { db, sent, send } = createHarness();
+  const originalRandom = Math.random;
+  Math.random = () => 0;
   await withFakeClock(Date.parse('2026-01-01T12:00:00.000Z'), async (advance) => {
     try {
       await send('!daily');
       advance(48 * 60 * 60 * 1000 + 1);
       await send('!daily');
 
-      assert.match(sent[1].message, /20 moedas/);
+      assert.match(sent[1].message, /150 moedas/);
       assert.match(sent[1].message, /Streak: \*1\* dia/);
-      assert.equal(db.getProfile(GROUP, SENDER).coins, 40);
+      assert.equal(db.getProfile(GROUP, SENDER).coins, 300);
       assert.equal(db.getProfile(GROUP, SENDER).daily_streak, 1);
     } finally {
+      Math.random = originalRandom;
       db.close();
     }
   });
@@ -212,17 +224,17 @@ test('!money e !dinheiro consultam o saldo próprio e o de uma pessoa mencionada
 test('!loja lista os itens, o status de compra e o saldo', async () => {
   const { db, sent, send } = createHarness();
   try {
-    db.addRewards(GROUP, SENDER, { coins: 125 });
-    db.purchaseItem(GROUP, SENDER, 'red', 100);
+    db.addRewards(GROUP, SENDER, { coins: 1225 });
+    db.purchaseItem(GROUP, SENDER, 'red', 1200);
 
     await send('!loja');
 
-    assert.match(sent[0].message, /PROMOÇÃO: todos os temas por 100 moedas/);
+    assert.match(sent[0].message, /Temas de perfil custam de 🪙 1\.000 a 2\.500 moedas/);
     assert.match(sent[0].message, /red.*✅ Comprado/);
-    assert.match(sent[0].message, /blue.*🪙 100 moedas/);
+    assert.match(sent[0].message, /blue.*🪙 1500 moedas/);
     assert.match(sent[0].message, /padrao.*Grátis/);
-    assert.match(sent[0].message, /dark.*100 moedas/);
-    assert.match(sent[0].message, /branco.*100 moedas/);
+    assert.match(sent[0].message, /dark.*1000 moedas/);
+    assert.match(sent[0].message, /branco.*1000 moedas/);
     assert.match(sent[0].message, /Seu saldo: 25 moedas/);
     assert.match(sent[0].message, /Temas de perfil/);
     assert.doesNotMatch(sent[0].message, /noite-neon|oceano|cyber-roxo|dourado-dark/);
@@ -257,11 +269,10 @@ test('catálogo oferece todos os temas pagos e consumíveis, sem backgrounds', (
   const themes = shopItems.filter(({ type }) => type === 'theme');
   const consumables = shopItems.filter(({ type }) => type === 'consumable');
   assert.deepEqual(
-    themes.map(({ id, price }) => [id, price]),
-    Object.keys(CARD_THEMES)
-      .filter((id) => id !== 'padrao')
-      .map((id) => [id, 100]),
+    themes.map(({ id }) => id),
+    Object.keys(CARD_THEMES).filter((id) => id !== 'padrao'),
   );
+  assert.ok(themes.every(({ price }) => Number.isInteger(price) && price >= 1000 && price <= 2500));
   assert.deepEqual(consumables.map(({ id, price }) => [id, price]), [['dica', 30], ['pulo', 40]]);
   assert.ok(shopItems.every(({ type }) => ['theme', 'consumable'].includes(type)));
   assert.ok(!shopItems.some(({ id }) =>
@@ -408,7 +419,7 @@ test('!ver tema válido envia prévia com avatar real e não altera tema equipad
     assert.equal(sent[0].type, 'image');
     assert.deepEqual([...sent[0].image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
     assert.match(sent[0].message, /Rosa Bebê.*rosa_bebe/);
-    assert.match(sent[0].message, /100 moedas/);
+    assert.match(sent[0].message, /1800 moedas/);
     assert.match(sent[0].message, /comprar rosa_bebe/);
     assert.equal(db.getEquippedTheme(GROUP, SENDER), 'padrao');
     assert.equal(db.getEquippedBg(GROUP, SENDER), 'oceano');
@@ -433,7 +444,7 @@ test('!ver rejeita um ID inválido', async () => {
 test('!comprar desconta moedas, registra e equipa o tema', async () => {
   const { db, sent, send } = createHarness();
   try {
-    db.addRewards(GROUP, SENDER, { coins: 125 });
+    db.addRewards(GROUP, SENDER, { coins: 1225 });
 
     await send('!comprar red');
 
@@ -456,18 +467,18 @@ test('!comprar recusa saldo insuficiente e item já comprado sem cobrar', async 
     assert.equal(db.getProfile(GROUP, SENDER).coins, 99);
     assert.equal(db.hasUserItem(GROUP, SENDER, 'red'), false);
 
-    db.addRewards(GROUP, SENDER, { coins: 101 });
+    db.addRewards(GROUP, SENDER, { coins: 1101 });
     await send('!comprar red');
-    assert.equal(db.getProfile(GROUP, SENDER).coins, 100);
+    assert.equal(db.getProfile(GROUP, SENDER).coins, 0);
     await send('!comprar red');
 
     assert.match(sent[2].message, /já possui esse item/);
-    assert.equal(db.getProfile(GROUP, SENDER).coins, 100);
+    assert.equal(db.getProfile(GROUP, SENDER).coins, 0);
     assert.equal(db.listUserItems(GROUP, SENDER).length, 1);
 
     await send('!comprar noite-neon');
     assert.match(sent[3].message, /Não encontrei esse item/);
-    assert.equal(db.getProfile(GROUP, SENDER).coins, 100);
+    assert.equal(db.getProfile(GROUP, SENDER).coins, 0);
   } finally {
     db.close();
   }

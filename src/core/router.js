@@ -24,6 +24,18 @@ import {
   getShipTier,
 } from '../utils/shipCard.js';
 import { shopItems } from '../data/shopItems.js';
+import {
+  CRIME_FAIL_PHRASES,
+  CRIME_WIN_PHRASES,
+  DEFAULT_JOB_ID,
+  JOBS,
+  MARKET_INTERVAL_MS,
+  MAX_BET,
+  WORK_PHRASES,
+  jobByIdOrNumber,
+  marketAssetByCode,
+  randomInt,
+} from '../data/economy.js';
 import { getXpProgress } from '../utils/xpProgress.js';
 import { getOwnerJids, OWNER_JID } from '../config.js';
 import { hasVipAccess } from '../db/database.js';
@@ -235,7 +247,8 @@ const resolveThemeId = (value) => {
     Object.keys(CARD_THEMES).find((themeId) => normalizeThemeName(themeId) === normalized);
 };
 const DEFAULT_THEME_ID = 'padrao';
-const THEME_PRICE = 100;
+const themePrice = (themeId) =>
+  shopItems.find(({ id, type }) => id === themeId && type === 'theme')?.price ?? 1_000;
 const hasThemeAccess = (ctx, db, themeId, userId = ctx.senderJid) => {
   if (!Object.hasOwn(CARD_THEMES, themeId)) return false;
   if (themeId === DEFAULT_THEME_ID || db.hasUserItem(ctx.groupJid, userId, themeId)) return true;
@@ -261,11 +274,18 @@ const MAX_RECOVERED_AI_MENTIONS = 5;
 const AI_REPLY_LINE_DELAY_MS = 500;
 export const MESSAGE_XP_COOLDOWN_MS = 7_000;
 export const MESSAGE_XP_AMOUNT = 1;
-export const LEVEL_UP_COIN_REWARD = 50;
+export const LEVEL_UP_BASE_COIN_REWARD = 500;
+export const LEVEL_UP_COIN_PER_LEVEL = 100;
+// Compatibilidade: o valor base da fórmula 500 + (nível * 100).
+export const LEVEL_UP_COIN_REWARD = LEVEL_UP_BASE_COIN_REWARD;
+export function levelUpCoinsForLevel(level) {
+  const reached = Math.max(1, Math.trunc(Number(level) || 1));
+  return LEVEL_UP_BASE_COIN_REWARD + reached * LEVEL_UP_COIN_PER_LEVEL;
+}
 export const AVISO_GROUP_DELAY_MS = 2_500;
 export const AVISO_CONFIRM_TIMEOUT_MS = 60_000;
 export const FREE_LIMIT_WARNING_COOLDOWN_MS = 15 * 60 * 1000;
-export const MARRIAGE_COST = 300;
+export const MARRIAGE_COST = 1_000;
 export const DIVORCE_COST = 150;
 export const MARRIAGE_TIMEOUT_MS = 60_000;
 
@@ -524,6 +544,8 @@ export function createRouter({
     : INTRUDER_REPLY_COOLDOWN_MS;
   const intruderCooldown = new Map();
   const pendingProposals = new Map();
+  const pendingDuels = new Map();
+  const blackjackGames = new Map();
   const pendingAvisoConfirmations = new Map();
   const scheduledAvisoTimers = new Set();
   const coupleXpFraction = new Map();
@@ -725,9 +747,15 @@ export function createRouter({
     return hasVipAccess(db, jid);
   };
   const levelUpRewardBetween = (previousXp, newXp) => {
-    const levelsGained = getXpProgress(newXp).level - getXpProgress(previousXp).level;
+    const previousLevel = getXpProgress(previousXp).level;
+    const newLevel = getXpProgress(newXp).level;
+    const levelsGained = newLevel - previousLevel;
     if (levelsGained <= 0) return null;
-    return { levelsGained, coins: levelsGained * LEVEL_UP_COIN_REWARD };
+    let coins = 0;
+    for (let level = previousLevel + 1; level <= newLevel; level += 1) {
+      coins += levelUpCoinsForLevel(level);
+    }
+    return { levelsGained, coins };
   };
   const grantLevelUpCoins = (groupJid, userId, previousXp, newXp) => {
     const reward = levelUpRewardBetween(previousXp, newXp);
@@ -1739,6 +1767,11 @@ export function createRouter({
     }
     if (!requestedGame) {
       if (isGeneral) {
+        const aggregate = formatRanking(
+          db.getGlobalRanking(null, 10),
+          '🏆 *Ranking geral de vitórias (todos os grupos)*',
+          ['vitória', 'vitórias'],
+        );
         const categories = RANKING_CATEGORIES
           .filter(([type]) => byType.has(type))
           .map(([type, unit]) => {
@@ -1749,7 +1782,7 @@ export function createRouter({
               ? formatRanking(rows, title, game.rankingLabels)
               : `${title}\nAinda sem registros.`;
           });
-        return `🏆 *Ranking geral (todos os grupos)*\n\n${categories.join('\n\n')}`;
+        return `${aggregate}\n\n🏆 *Por categoria*\n\n${categories.join('\n\n')}`;
       }
       const sections = games
         .map((game) => {
@@ -2277,7 +2310,7 @@ export function createRouter({
           },
         ],
         notes: [
-          'Cada resposta certa no Show do Milhão dá 🪙 1 moeda; ganhar o milhão dá +10 moedas de bônus.',
+          'Gartic/Bandeira pagam 🪙 15 moedas por acerto; Forca/Termo pagam 75–100 por vitória; Show do Milhão paga 20–300 conforme o progresso.',
           'Os valores em R$ são fictícios e não entram no saldo real do bot.',
         ],
       },
@@ -2310,21 +2343,64 @@ export function createRouter({
         detailTitle: 'Economia & Loja',
         groups: [
           {
+            title: 'Ganhos e progressão',
             items: [
-              [`${p}daily`, 'recompensa diária (a sequência aumenta o prêmio)'],
+              [`${p}economia`, 'guia rápido da economia completo'],
+              [`${p}daily`, '150–250 moedas + bônus de sequência (+25/dia, até 500)'],
+              [`${p}empregos`, 'lista os empregos e requisitos'],
+              [`${p}emprego`, 'escolhe o emprego por nome ou número'],
+              [`${p}trabalhar`, 'rende o salário do emprego a cada 30min'],
+              [`${p}crime`, '55% de lucro ou 45% de multa a cada 1h'],
+              [`${p}saldo`, 'carteira, banco, emprego, bolsa e cooldowns'],
               [`${p}moedas`, 'consulta seu saldo'],
+              [`${p}ranking`, 'usuários com mais moedas'],
+            ],
+          },
+          {
+            title: 'Banco e transferências',
+            items: [
+              [`${p}depositar`, 'guarda moedas no banco (100% seguro contra roubo)'],
+              [`${p}sacar`, 'retira moedas do banco para a carteira'],
+              [`${p}pix`, 'transfere moedas da carteira para outra pessoa'],
               [`${p}pagar`, 'transfere moedas para alguém'],
+              [`${p}roubar`, 'tenta roubar 20% da carteira (1h por vítima)'],
+              [`${p}ricos`, 'ranking por carteira + banco + Mini-Bolsa'],
+            ],
+          },
+          {
+            title: 'Apostas (máx. 5.000 moedas)',
+            items: [
+              [`${p}cara`, 'moeda 50/50 apostando um valor'],
+              [`${p}coroa`, 'moeda 50/50 apostando um valor'],
+              [`${p}slot`, '3 iguais = 5x / 2 iguais = 2x'],
+              [`${p}x1`, 'duelo valendo moedas; aceite com !aceitar'],
+              [`${p}blackjack`, '21 contra a banca: vitória 2x, natural 2,5x, empate devolve'],
+              [`${p}pedir`, 'compra carta no blackjack ativo'],
+              [`${p}parar`, 'encerra sua mão de blackjack'],
+            ],
+          },
+          {
+            title: 'Mini-Bolsa',
+            items: [
+              [`${p}bolsa`, 'cotações, notícias e tempo para atualizar'],
+              [`${p}comprar`, 'compra cotas de TES, LAN, FUT ou PSC'],
+              [`${p}vender`, 'vende cotas ao preço atual'],
+            ],
+          },
+          {
+            title: 'Loja e temas',
+            items: [
               [`${p}loja`, 'lista os itens à venda'],
               [`${p}comprar`, 'compra um tema ou ficha'],
               [`${p}ver`, 'pré-visualiza um tema'],
               [`${p}inventario`, 'mostra suas fichas de dica e pulo'],
-              [`${p}ranking`, 'usuários com mais moedas'],
             ],
           },
         ],
         notes: [
-          `Cada nível conquistado rende 🪙 ${LEVEL_UP_COIN_REWARD} moedas de bônus.`,
-          'Moedas também vêm do daily, das vitórias em Forca/Termo e das respostas certas do Show do Milhão.',
+          `Cada nível cruzado rende 🪙 500 + (nível × 100) moedas de bônus.`,
+          'Temas custam de 1.000 a 2.500 moedas; fichas de dica custam 30 e de pulo 40.',
+          'Gartic/Bandeira pagam 15 moedas por acerto; Forca/Termo 75–100; Show do Milhão 20–300.',
         ],
       },
       {
@@ -2348,7 +2424,7 @@ export function createRouter({
           {
             title: 'Social',
             items: [
-              [`${p}casar`, 'pede em casamento (grátis para VIP)'],
+              [`${p}casar`, `pede em casamento (${MARRIAGE_COST} moedas cada; VIP grátis)`],
               [`${p}aceitar`, 'aceita um pedido de casamento'],
               [`${p}divorcio`, 'desfaz o casamento (grátis para VIP)'],
               [`${p}ship`, 'testa a compatibilidade do casal'],
@@ -2367,6 +2443,10 @@ export function createRouter({
               [`${p}gastos`, 'gastos de IA do dia'],
             ],
           },
+        ],
+        notes: [
+          `Casamento custa 🪙 ${MARRIAGE_COST} moedas de cada um; VIP tem casamento e divórcio grátis.`,
+          'Temas de perfil custam de 1.000 a 2.500 moedas (VIP tem todos liberados).',
         ],
       },
       {
@@ -3047,6 +3127,197 @@ export function createRouter({
     );
   }
 
+  // ---- Helpers da nova economia ----
+  const parsePositiveIntToken = (raw) => {
+    const token = String(raw ?? '').trim().toLowerCase();
+    if (!/^\d+$/.test(token)) return null;
+    const value = Number(token);
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  };
+  const findAmountToken = (args = []) => {
+    for (let i = args.length - 1; i >= 0; i -= 1) {
+      const token = String(args[i] ?? '').trim().toLowerCase();
+      if (token === 'tudo' || /^\d+$/.test(token)) return token;
+    }
+    return null;
+  };
+  const formatRemainingMs = (ms) => {
+    const totalSeconds = Math.max(1, Math.ceil(ms / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    return [
+      hours && `${hours}h`,
+      minutes && `${minutes}min`,
+      !hours && !minutes && seconds && `${seconds}s`,
+    ].filter(Boolean).join(' ') || '1s';
+  };
+  const remainingCooldownFromIso = (lastAt, cooldownMs, nowMs = Date.now()) => {
+    if (!lastAt) return 0;
+    const parsed = Date.parse(lastAt);
+    if (!Number.isFinite(parsed)) return 0;
+    const elapsed = nowMs - parsed;
+    return elapsed >= cooldownMs ? 0 : cooldownMs - Math.max(0, elapsed);
+  };
+  const parseBet = (raw) => {
+    const amount = parsePositiveIntToken(raw);
+    if (!amount) return { ok: false, message: `⚠️ Informe um valor inteiro positivo. Limite máximo: *${MAX_BET} moedas*.` };
+    if (amount > MAX_BET) {
+      return { ok: false, message: `⚠️ A aposta máxima é de *${MAX_BET} moedas* por segurança.` };
+    }
+    return { ok: true, amount };
+  };
+  const pickRandom = (list) => list[Math.floor(Math.random() * list.length)] ?? list[0];
+  const CARD_RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  const CARD_SUITS = ['♠', '♥', '♦', '♣'];
+  const createBlackjackDeck = () => {
+    const deck = [];
+    for (const suit of CARD_SUITS) {
+      for (const rank of CARD_RANKS) deck.push({ rank, suit });
+    }
+    for (let i = deck.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    return deck;
+  };
+  const cardLabel = (card) => `${card.rank}${card.suit}`;
+  const handTotal = (cards) => {
+    let total = 0;
+    let aces = 0;
+    for (const card of cards) {
+      if (card.rank === 'A') {
+        total += 11;
+        aces += 1;
+      } else if (['J', 'Q', 'K', '10'].includes(card.rank)) {
+        total += 10;
+      } else {
+        total += Number(card.rank);
+      }
+    }
+    while (total > 21 && aces > 0) {
+      total -= 10;
+      aces -= 1;
+    }
+    return total;
+  };
+  const isNaturalBlackjack = (cards) => cards.length === 2 && handTotal(cards) === 21;
+  const formatBlackjackCards = (cards, hideSecond = false) =>
+    cards.map((card, index) => (hideSecond && index === 1 ? '🂠' : cardLabel(card))).join(' · ');
+  const blackjackKey = (ctx) => resolveCanonicalId(ctx.senderJid) ?? ctx.senderJid;
+  const blackjackPayout = (bet, result) => {
+    if (result === 'blackjack') return Math.round(bet * 2.5);
+    if (result === 'win') return bet * 2;
+    if (result === 'tie') return bet;
+    return 0;
+  };
+  const describeBlackjackResult = (result) => {
+    if (result === 'blackjack') return '🃏 *BLACKJACK NATURAL!*';
+    if (result === 'win') return '✅ *Você venceu!*';
+    if (result === 'tie') return '🤝 *Empate!* Sua aposta voltou.';
+    return '❌ *Você perdeu!*';
+  };
+  const settleBlackjack = async (ctx, game, result, extra = '') => {
+    blackjackGames.delete(game.key);
+    const payout = blackjackPayout(game.bet, result);
+    if (payout > 0) db.creditCoins(ctx.groupJid, game.userId, payout);
+    const balance = db.getProfile(ctx.groupJid, game.userId).coins;
+    const profitLine = result === 'tie'
+      ? `🪙 Aposta devolvida: *${payout} moedas*`
+      : payout > 0
+        ? `🪙 Recebeu *${payout} moedas* (aposta de ${game.bet})`
+        : `💸 Perdeu a aposta de *${game.bet} moedas*`;
+    await say(
+      ctx,
+      `${describeBlackjackResult(result)}\n\n` +
+        `🃏 Sua mão: ${formatBlackjackCards(game.player)} (${handTotal(game.player)})\n` +
+        `🏦 Banca: ${formatBlackjackCards(game.dealer)} (${handTotal(game.dealer)})` +
+        `${extra ? `\n${extra}` : ''}\n` +
+        `${profitLine}\n👛 Carteira: *${balance} moedas*`,
+    );
+  };
+  const finishBlackjackForPlayer = async (ctx, game) => {
+    const playerTotal = handTotal(game.player);
+    if (playerTotal > 21) {
+      await settleBlackjack(ctx, game, 'lose', '💥 Sua mão estourou!');
+      return;
+    }
+    if (isNaturalBlackjack(game.dealer) && !isNaturalBlackjack(game.player)) {
+      await settleBlackjack(ctx, game, 'lose', '🃏 A banca tirou blackjack natural!');
+      return;
+    }
+    while (handTotal(game.dealer) < 17) {
+      game.dealer.push(game.deck.pop());
+    }
+    const finalDealer = handTotal(game.dealer);
+    if (finalDealer > 21 || playerTotal > finalDealer) {
+      await settleBlackjack(ctx, game, 'win');
+    } else if (playerTotal === finalDealer) {
+      await settleBlackjack(ctx, game, 'tie');
+    } else {
+      await settleBlackjack(ctx, game, 'lose');
+    }
+  };
+  const playCoinflipCommand = async (ctx, args = [], chosen = 'cara') => {
+    const bet = parseBet(findAmountToken(args));
+    if (!bet.ok) {
+      await say(ctx, bet.message);
+      return;
+    }
+    const flipped = Math.random() < 0.5 ? 'cara' : 'coroa';
+    const won = flipped === chosen;
+    const result = db.resolveBet(ctx.groupJid, ctx.senderJid, bet.amount, won ? bet.amount * 2 : 0);
+    if (!result.ok) {
+      const balance = result.balance ?? db.getProfile(ctx.groupJid, ctx.senderJid).coins;
+      await say(ctx, `🪙 Você não tem moedas suficientes para apostar *${bet.amount}*. Seu saldo: *${balance}*.`);
+      return;
+    }
+    await say(
+      ctx,
+      `🪙 *Cara ou coroa*\n` +
+        `Você apostou *${bet.amount} moedas* em *${chosen}*.\n` +
+        `Deu *${flipped}*! ${won ? `🎉 Você ganhou *${bet.amount * 2} moedas*!` : '💸 Você perdeu a aposta.'}\n` +
+        `👛 Carteira: *${result.balance} moedas*`,
+    );
+  };
+  const acceptPendingDuel = async (ctx, duel) => {
+    clearTimeout(duel.timer);
+    pendingDuels.delete(duel.key);
+    const winnerId = Math.random() < 0.5 ? duel.challengerJid : duel.targetJid;
+    const result = db.resolveDuel(
+      ctx.groupJid,
+      duel.challengerJid,
+      duel.targetJid,
+      duel.amount,
+      winnerId,
+    );
+    if (!result.ok) {
+      if (result.reason === 'insufficient_funds') {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `💸 X1 cancelado: um dos participantes não tem *${duel.amount} moedas* na carteira.`,
+          [duel.challengerJid, duel.targetJid],
+        );
+        return;
+      }
+      await say(ctx, '⚠️ Não foi possível realizar o x1 agora.');
+      return;
+    }
+    const loserId = winnerId === duel.challengerJid ? duel.targetJid : duel.challengerJid;
+    const narration = pickRandom([
+      'A moeda girou, girou e caiu do lado do vencedor!',
+      'O Pisholau soprou a moeda e deu vitória para quem tinha fé.',
+      'Foi no cara ou coroa e o destino não perdoou o perdedor.',
+    ]);
+    await ctx.transport.sendText(
+      ctx.groupJid,
+      `⚔️ *X1 RESOLVIDO!*\n\n` +
+        `${narration}\n` +
+        `🏆 @${jidToNumber(winnerId)} venceu @${jidToNumber(loserId)} e levou *${result.prize} moedas* (aposta de ${duel.amount} de cada um).`,
+      [winnerId, loserId],
+    );
+  };
+
   // ---- Comandos globais ----
   const REWARD_COIN_KEYWORDS = new Set(['moeda', 'moedas', 'coin', 'coins', 'dinheiro']);
   const parseRewardCommand = (rawArgs = []) => {
@@ -3491,7 +3762,7 @@ export function createRouter({
         return say(
           ctx,
           `✨ *Sistema de XP por mensagem*\n${status}\n` +
-            `Cada mensagem válida rende 1 XP a cada 7s; subir de nível dá 🪙 ${LEVEL_UP_COIN_REWARD} moedas de bônus.\n` +
+            `Cada mensagem válida rende 1 XP a cada 7s; subir de nível dá 🪙 500 + (nível × 100) moedas de bônus por nível cruzado.\n` +
             `Use *${ctx.prefix}xp on* ou *${ctx.prefix}xp off* para configurar (admins).\n` +
             `Rankings: *${ctx.prefix}ranking xp* (grupo) e *${ctx.prefix}ranking xp geral*.`,
         );
@@ -3714,6 +3985,16 @@ export function createRouter({
     },
     async aceitar(ctx) {
       const targetCanonical = resolveCanonicalId(ctx.senderJid);
+      const duel = pendingDuels.get(`${ctx.groupJid}|${targetCanonical}`);
+      if (duel) {
+        const mentioned = ctx.mentionedJids?.[0] ?? null;
+        if (mentioned && resolveCanonicalId(mentioned) !== resolveCanonicalId(duel.challengerJid)) {
+          await say(ctx, `⚔️ Seu desafio x1 pendente atual é de @${jidToNumber(duel.challengerJid)}.`);
+          return;
+        }
+        await acceptPendingDuel(ctx, duel);
+        return;
+      }
       const proposal = pendingProposals.get(`${ctx.groupJid}|${targetCanonical}`);
       if (!proposal) {
         await say(ctx, '💍 Não há nenhum pedido de casamento pendente para você neste grupo.');
@@ -4525,7 +4806,7 @@ export function createRouter({
           const item = shopItems.find(({ id, type }) => id === themeId && type === 'theme');
           const status = vip
             ? '💎 Liberado (VIP)'
-            : ownedItems.has(themeId) ? '✅ Comprado' : `🪙 ${THEME_PRICE} moedas`;
+            : ownedItems.has(themeId) ? '✅ Comprado' : `🪙 ${themePrice(themeId)} moedas`;
           return `• *${themeId}* — ${item?.name ?? themeId} · ${status}`;
         })
         .join('\n');
@@ -4538,7 +4819,7 @@ export function createRouter({
       const message =
         `🛍️ *Loja do Pisholau*\n@${jidToNumber(ctx.senderJid)}\n\n` +
         `🪙 Seu saldo: ${profile.coins} moedas\n\n` +
-        `🔥 PROMOÇÃO: todos os temas por 100 moedas! VIP tem todos liberados.\n\n` +
+        `🎨 Temas de perfil custam de 🪙 1.000 a 2.500 moedas; VIP tem todos liberados.\n\n` +
         `*🎨 Temas de perfil*\n${themes}\n\n` +
         `*🎮 Itens para jogos*\n${consumables}\n\n` +
         `*Ajuda*\n` +
@@ -4548,7 +4829,54 @@ export function createRouter({
       await ctx.transport.sendText(ctx.groupJid, message, [ctx.senderJid]);
     },
     async comprar(ctx, args = []) {
-      const itemId = args[0]?.toLowerCase();
+      const rawFirst = String(args[0] ?? '').trim();
+      const assetCode = rawFirst.toUpperCase();
+      if (marketAssetByCode(assetCode)) {
+        const rawAmount = String(args[1] ?? '').trim().toLowerCase();
+        if (!rawAmount) {
+          await say(
+            ctx,
+            `⚠️ Uso: *${ctx.prefix}comprar ${assetCode} <valor|tudo>* (valor em moedas a investir).\n` +
+              `Veja os preços com *${ctx.prefix}bolsa*.`,
+          );
+          return;
+        }
+        const amountArg = rawAmount === 'tudo' ? 'tudo' : parsePositiveIntToken(rawAmount);
+        if (!amountArg) {
+          await say(ctx, `⚠️ Informe um valor inteiro positivo em moedas ou *tudo*: *${ctx.prefix}comprar ${assetCode} <valor|tudo>*.`);
+          return;
+        }
+        const result = db.buyAsset(ctx.groupJid, ctx.senderJid, assetCode, amountArg, Date.now(), Math.random);
+        if (!result.ok) {
+          if (result.reason === 'insufficient_funds') {
+            await say(
+              ctx,
+              `🪙 Saldo insuficiente para investir *${typeof amountArg === 'number' ? amountArg : 'tudo'}*. ` +
+                `Carteira: *${result.balance}* · Banco: *${result.bank}*.`,
+            );
+            return;
+          }
+          if (result.reason === 'insufficient_for_share') {
+            await say(
+              ctx,
+              `📈 O valor informado não dá para comprar nem 1 cota de *${assetCode}*. ` +
+                `Preço atual: 🪙 ${result.price} · Seu saldo total: *${result.balance + result.bank}*.`,
+            );
+            return;
+          }
+          await say(ctx, '⚠️ Não foi possível comprar essa cota agora.');
+          return;
+        }
+        await say(
+          ctx,
+          `📈 Você comprou *${result.quantity}* ${result.quantity === 1 ? 'cota' : 'cotas'} de *${result.code}* ` +
+            `(${result.name}) a 🪙 ${result.price} cada.\n` +
+            `💸 Total investido: *${result.spent} moedas* · Total em carteira: *${result.totalQuantity}*\n` +
+            `👛 Carteira: *${result.balance}* · 🏦 Banco: *${result.bank}*`,
+        );
+        return;
+      }
+      const itemId = rawFirst.toLowerCase();
       if (!itemId) {
         await say(ctx, `⚠️ Uso correto: *${ctx.prefix}comprar <id>*.\nConsulte os itens com *${ctx.prefix}loja*.`);
         return;
@@ -4663,7 +4991,7 @@ export function createRouter({
       const owned = hasThemeAccess(ctx, db, themeId);
       const price = themeId === DEFAULT_THEME_ID
         ? 'Grátis (padrão)'
-        : isVip(ctx, db) ? 'Liberado (VIP)' : owned ? 'Comprado' : `${THEME_PRICE} moedas`;
+        : isVip(ctx, db) ? 'Liberado (VIP)' : owned ? 'Comprado' : `${themePrice(themeId)} moedas`;
       const ownership = isVip(ctx, db) && themeId !== DEFAULT_THEME_ID
         ? `💎 Liberado para equipar com *${ctx.prefix}tema ${themeId}*`
         : owned
@@ -4689,7 +5017,7 @@ export function createRouter({
               ? '✅ Grátis / liberado (padrão)'
               : db.hasUserItem(ctx.groupJid, ctx.senderJid, themeId)
                 ? '✅ Já possui'
-                : `🪙 ${THEME_PRICE} moedas`;
+                : `🪙 ${themePrice(themeId)} moedas`;
           return `• ${themeId}${themeId === equippedTheme ? ' — equipado' : ''} · ${status}`;
         })
         .join('\n');
@@ -4715,7 +5043,7 @@ export function createRouter({
       ) {
         await say(
           ctx,
-          `🔒 Você ainda não possui esse tema. Compre por ${THEME_PRICE} moedas usando *${ctx.prefix}comprar ${themeId}*.`,
+          `🔒 Você ainda não possui esse tema. Compre por ${themePrice(themeId)} moedas usando *${ctx.prefix}comprar ${themeId}*.`,
         );
         return;
       }
@@ -4794,6 +5122,541 @@ export function createRouter({
         [recipient],
       );
     },
+    async saldo(ctx) {
+      const profile = db.getProfile(ctx.groupJid, ctx.senderJid);
+      const job = db.getJob(ctx.senderJid);
+      const level = getXpProgress(profile.xp).level;
+      const investments = db.getInvestments(ctx.senderJid);
+      const investmentText = investments.length
+        ? investments.map((item) =>
+          `   • *${item.code}* — ${item.quantity} ${item.quantity === 1 ? 'cota' : 'cotas'} · estimado 🪙 ${item.value}`).join('\n')
+        : '   • Nenhuma posição na Mini-Bolsa';
+      const investmentValue = investments.reduce((total, item) => total + item.value, 0);
+      const now = Date.now();
+      const workLeft = remainingCooldownFromIso(profile.last_work_at, 30 * 60 * 1000, now);
+      const crimeLeft = remainingCooldownFromIso(profile.last_crime_at, 60 * 60 * 1000, now);
+      await say(
+        ctx,
+        `💰 *Seu saldo*\n` +
+          `👛 Carteira: *${profile.coins} moedas*\n` +
+          `🏦 Banco: *${profile.bank_balance} moedas* (protegido contra roubo)\n` +
+          `💼 Emprego: *${job.name}* (nível ${level})\n` +
+          `📈 Mini-Bolsa (estimado): *${investmentValue} moedas*\n${investmentText}\n` +
+          `⏱️ Trabalhar: ${workLeft > 0 ? `em ${formatRemainingMs(workLeft)}` : 'pronto'}\n` +
+          `🚓 Crime: ${crimeLeft > 0 ? `em ${formatRemainingMs(crimeLeft)}` : 'pronto'}`,
+      );
+    },
+    async empregos(ctx) {
+      const profile = db.getProfile(ctx.groupJid, ctx.senderJid);
+      const level = getXpProgress(profile.xp).level;
+      const currentJob = jobByIdOrNumber(profile.job_id || DEFAULT_JOB_ID)?.id ?? DEFAULT_JOB_ID;
+      const lines = JOBS.map((job) => {
+        const status = job.id === currentJob ? ' ✅' : '';
+        const cost = job.cost > 0 ? `🪙 ${job.cost}` : 'Grátis';
+        const lock = level < job.minLevel ? ` 🔒 exige nível ${job.minLevel}` : '';
+        return (
+          `${job.number}. *${job.name}* (L${job.minLevel}) — ${cost}${status}${lock}\n` +
+          `   💼 Trabalhar: ${job.work[0]}–${job.work[1]} moedas · 🚓 Crime: ${job.crime[0]}–${job.crime[1]}`
+        );
+      });
+      await say(
+        ctx,
+        `💼 *Empregos do Pisholau*\nSeu nível: *${level}* · Emprego atual: *${JOBS.find((job) => job.id === currentJob)?.name ?? currentJob}*\n\n` +
+          `${lines.join('\n')}\n\n` +
+          `Use *${ctx.prefix}emprego <nome|numero>* para escolher seu emprego.`,
+      );
+    },
+    async emprego(ctx, args = []) {
+      const query = args.join(' ').trim();
+      const job = jobByIdOrNumber(query);
+      if (!job) {
+        await say(ctx, `⚠️ Uso: *${ctx.prefix}emprego <nome|numero>*. Veja a lista com *${ctx.prefix}empregos*.`);
+        return;
+      }
+      const profile = db.getProfile(ctx.groupJid, ctx.senderJid);
+      const level = getXpProgress(profile.xp).level;
+      if (level < job.minLevel) {
+        await say(ctx, `🔒 O emprego *${job.name}* exige nível *${job.minLevel}*. Seu nível atual é *${level}*.`);
+        return;
+      }
+      const result = db.buyJob(ctx.groupJid, ctx.senderJid, job.id, job.cost);
+      if (!result.ok) {
+        if (result.reason === 'insufficient_funds') {
+          await say(
+            ctx,
+            `🪙 Você precisa de *${job.cost} moedas* para assumir *${job.name}*. ` +
+              `Seu saldo na carteira: *${result.balance}*.`,
+          );
+          return;
+        }
+        await say(ctx, '⚠️ Não foi possível trocar de emprego agora.');
+        return;
+      }
+      if (result.already) {
+        await say(ctx, `💼 Você já trabalha como *${job.name}*.`);
+        return;
+      }
+      const paid = job.cost > 0 ? ` por *${job.cost} moedas*` : ' de graça';
+      await say(
+        ctx,
+        `✅ Agora você é *${job.name}*${paid}!\n` +
+          `💼 Trabalhar: ${job.work[0]}–${job.work[1]} moedas · 🚓 Crime: ${job.crime[0]}–${job.crime[1]}\n` +
+          `👛 Carteira: *${result.balance} moedas*`,
+      );
+    },
+    async trabalhar(ctx) {
+      const job = db.getJob(ctx.senderJid);
+      const result = db.work(ctx.groupJid, ctx.senderJid, job.work, Date.now(), Math.random);
+      if (!result.ok) {
+        if (result.reason === 'cooldown') {
+          await say(
+            ctx,
+            `⏳ Você já trabalhou como *${job.name}*. Descanse um pouco e tente de novo em *${formatRemainingMs(result.remainingMs)}*.`,
+          );
+          return;
+        }
+        await say(ctx, '⚠️ Não foi possível trabalhar agora.');
+        return;
+      }
+      await say(
+        ctx,
+        `💼 *Trabalho concluído!*\n${pickRandom(WORK_PHRASES)}\n` +
+          `💵 Você recebeu *${result.amount} moedas* como *${job.name}*.\n` +
+          `👛 Carteira: *${result.balance} moedas* · ⏱️ Próximo trabalho em 30min`,
+      );
+    },
+    async crime(ctx) {
+      const job = db.getJob(ctx.senderJid);
+      const result = db.crime(ctx.groupJid, ctx.senderJid, job.crime, Date.now(), Math.random);
+      if (!result.ok) {
+        if (result.reason === 'cooldown') {
+          await say(
+            ctx,
+            `⏳ A polícia do Pisholau ainda está de olho. Tente o crime de novo em *${formatRemainingMs(result.remainingMs)}*.`,
+          );
+          return;
+        }
+        await say(ctx, '⚠️ Não foi possível realizar o crime agora.');
+        return;
+      }
+      if (result.success) {
+        await say(
+          ctx,
+          `🦹 *Crime bem-sucedido!*\n${pickRandom(CRIME_WIN_PHRASES)}\n` +
+            `💰 Você embolsou *${result.amount} moedas*.\n` +
+            `👛 Carteira: *${result.balance} moedas* · ⏱️ Próximo crime em 1h`,
+        );
+        return;
+      }
+      await say(
+        ctx,
+        `🚨 *Deu ruim!*\n${pickRandom(CRIME_FAIL_PHRASES)}\n` +
+          `💸 Prejuízo: *${result.loss} moedas* (nunca fica negativo).\n` +
+          `👛 Carteira: *${result.balance} moedas* · ⏱️ Próximo crime em 1h`,
+      );
+    },
+    async depositar(ctx, args = []) {
+      const profile = db.getProfile(ctx.groupJid, ctx.senderJid);
+      const token = findAmountToken(args);
+      if (!token) {
+        await say(ctx, `⚠️ Uso: *${ctx.prefix}depositar <valor|tudo>*.`);
+        return;
+      }
+      const amount = token === 'tudo' ? profile.coins : parsePositiveIntToken(token);
+      if (!amount) {
+        await say(ctx, profile.coins > 0
+          ? `⚠️ Informe um valor inteiro positivo ou *tudo*. Sua carteira tem *${profile.coins} moedas*.`
+          : '🪙 Sua carteira está vazia; não há nada para depositar.');
+        return;
+      }
+      const result = db.deposit(ctx.groupJid, ctx.senderJid, amount);
+      if (!result.ok) {
+        await say(
+          ctx,
+          result.reason === 'insufficient_funds'
+            ? `🪙 Saldo insuficiente na carteira. Você tem *${result.balance} moedas*.`
+            : '⚠️ Valor inválido para depósito.',
+        );
+        return;
+      }
+      await say(
+        ctx,
+        `🏦 Depósito de *${result.amount} moedas* realizado!\n` +
+          `👛 Carteira: *${result.balance} moedas* · 🏦 Banco: *${result.bank} moedas*`,
+      );
+    },
+    async sacar(ctx, args = []) {
+      const profile = db.getProfile(ctx.groupJid, ctx.senderJid);
+      const token = findAmountToken(args);
+      if (!token) {
+        await say(ctx, `⚠️ Uso: *${ctx.prefix}sacar <valor|tudo>*.`);
+        return;
+      }
+      const amount = token === 'tudo' ? profile.bank_balance : parsePositiveIntToken(token);
+      if (!amount) {
+        await say(ctx, profile.bank_balance > 0
+          ? `⚠️ Informe um valor inteiro positivo ou *tudo*. Seu banco tem *${profile.bank_balance} moedas*.`
+          : '🏦 Seu banco está vazio; não há nada para sacar.');
+        return;
+      }
+      const result = db.withdraw(ctx.groupJid, ctx.senderJid, amount);
+      if (!result.ok) {
+        await say(
+          ctx,
+          result.reason === 'insufficient_funds'
+            ? `🏦 Saldo insuficiente no banco. Você tem *${result.bank} moedas* guardadas.`
+            : '⚠️ Valor inválido para saque.',
+        );
+        return;
+      }
+      await say(
+        ctx,
+        `🏦 Saque de *${result.amount} moedas* realizado!\n` +
+          `👛 Carteira: *${result.balance} moedas* · 🏦 Banco: *${result.bank} moedas*`,
+      );
+    },
+    async pix(ctx, args = []) {
+      const recipient = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? null;
+      if (!recipient) {
+        await say(ctx, `⚠️ Mencione alguém para enviar: *${ctx.prefix}pix @pessoa <valor>*.`);
+        return;
+      }
+      if (resolveCanonicalId(recipient) === resolveCanonicalId(ctx.senderJid)) {
+        await say(ctx, '⚠️ Você não pode fazer pix para si mesmo.');
+        return;
+      }
+      const token = findAmountToken(args);
+      const amount = parsePositiveIntToken(token);
+      if (!amount) {
+        await say(ctx, `⚠️ Informe um valor inteiro maior que zero: *${ctx.prefix}pix @pessoa <valor>*.`);
+        return;
+      }
+      const result = db.pix(ctx.groupJid, ctx.senderJid, recipient, amount);
+      if (!result.ok) {
+        if (result.reason === 'insufficient_funds') {
+          await say(ctx, `🪙 Saldo insuficiente na carteira. Você tem *${result.balance} moedas*.`);
+          return;
+        }
+        await say(ctx, '⚠️ Não foi possível enviar o pix.');
+        return;
+      }
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `💸 Pix de *${amount} moedas* enviado para @${jidToNumber(recipient)}!\n` +
+          `👛 Sua carteira: *${result.balance} moedas*`,
+        [recipient],
+      );
+    },
+    async roubar(ctx) {
+      const victim = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? null;
+      if (!victim) {
+        await say(ctx, `⚠️ Mencione quem você quer roubar: *${ctx.prefix}roubar @pessoa*.`);
+        return;
+      }
+      const victimCanonical = resolveCanonicalId(victim);
+      if (victimCanonical === resolveCanonicalId(ctx.senderJid)) {
+        await say(ctx, '⚠️ Você não pode roubar a si mesmo.');
+        return;
+      }
+      const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
+      if (isBotId(victim, botIds)) {
+        await say(ctx, '🤖 Não dá para roubar o Pisholau.');
+        return;
+      }
+      const result = db.rob(ctx.groupJid, ctx.senderJid, victim, Date.now(), Math.random);
+      if (!result.ok) {
+        if (result.reason === 'cooldown') {
+          await say(
+            ctx,
+            `⏳ Você já tentou roubar @${jidToNumber(victim)} recentemente. Tente de novo em *${formatRemainingMs(result.remainingMs)}*.`,
+          );
+          return;
+        }
+        if (result.reason === 'empty_wallet') {
+          await say(ctx, `🪙 @${jidToNumber(victim)} está sem moedas na carteira. O banco continua protegido.`);
+          return;
+        }
+        await say(ctx, '⚠️ Não foi possível roubar essa pessoa.');
+        return;
+      }
+      if (result.success) {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `🦹 *Roubo bem-sucedido!*\n` +
+            `Você levou *${result.amount} moedas* da carteira de @${jidToNumber(victim)}. ` +
+            `O banco dele(a) ficou intacto!\n👛 Sua carteira: *${result.balance} moedas*`,
+          [victim],
+        );
+        return;
+      }
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `🚔 *Roubo frustrado!*\n` +
+          `Você foi pego e pagou uma multa de *${result.fine} moedas* para @${jidToNumber(victim)}.\n` +
+          `👛 Sua carteira: *${result.balance} moedas*`,
+        [victim],
+      );
+    },
+    async ricos(ctx) {
+      const rows = db.getWealthRanking(ctx.groupJid, 10, Date.now());
+      if (!rows.length) {
+        await say(ctx, '🤑 *Mais ricos do grupo*\nAinda ninguém tem moedas, banco ou investimentos por aqui.');
+        return;
+      }
+      const medals = ['🥇', '🥈', '🥉'];
+      const lines = rows.map((row, index) => {
+        const pos = medals[index] ?? `${index + 1}.`;
+        const name = row.user_name || jidToNumber(row.user_id) || 'Jogador';
+        return (
+          `${pos} ${name} — *${row.total_wealth} moedas* ` +
+          `(👛 ${row.coins} + 🏦 ${row.bank_balance} + 📈 ${row.investments_value})`
+        );
+      });
+      await say(ctx, `🤑 *Mais ricos do grupo*\nCarteira + banco + Mini-Bolsa estimada:\n\n${lines.join('\n')}`);
+    },
+    async bolsa(ctx) {
+      const market = db.getMarket(Date.now(), Math.random);
+      const formatPrice = (value) => {
+        const rounded = Math.round(value * 100) / 100;
+        return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+      };
+      const lines = market.assets.map((asset) => {
+        const up = asset.variation >= 0;
+        const arrow = up ? '▲' : '▼';
+        const sign = up ? '+' : '';
+        return (
+          `*${asset.code}* — ${asset.name}\n` +
+          `   🪙 ${formatPrice(asset.price)} · ${arrow} ${sign}${asset.variation.toFixed(1)}%\n` +
+          `   📰 ${asset.news}`
+        );
+      });
+      await say(
+        ctx,
+        `📈 *Mini-Bolsa Pisholau*\n\n${lines.join('\n\n')}\n\n` +
+          `⏳ Próxima atualização em *${formatRemainingMs(market.nextUpdateMs)}* (1 ciclo por hora).\n` +
+          `🛒 Comprar: *${ctx.prefix}comprar <codigo> <valor|tudo>* · 💵 Vender: *${ctx.prefix}vender <codigo> <qtd|tudo>*\n` +
+          `_Ações ficam protegidas contra roubo e o valor é estimado pelo preço atual._`,
+      );
+    },
+    async vender(ctx, args = []) {
+      const code = String(args[0] ?? '').trim().toUpperCase();
+      if (!marketAssetByCode(code)) {
+        await say(ctx, `⚠️ Uso: *${ctx.prefix}vender <codigo> <qtd|tudo>* (ex.: ${ctx.prefix}vender TES tudo).`);
+        return;
+      }
+      const rawQuantity = String(args[1] ?? '').trim().toLowerCase();
+      if (!rawQuantity) {
+        await say(ctx, `⚠️ Informe a quantidade de cotas ou *tudo*: *${ctx.prefix}vender ${code} <qtd|tudo>*.`);
+        return;
+      }
+      const quantityArg = rawQuantity === 'tudo' ? 'tudo' : parsePositiveIntToken(rawQuantity);
+      if (!quantityArg) {
+        await say(ctx, `⚠️ Informe uma quantidade inteira positiva ou *tudo*: *${ctx.prefix}vender ${code} <qtd|tudo>*.`);
+        return;
+      }
+      const result = db.sellAsset(ctx.groupJid, ctx.senderJid, code, quantityArg, Date.now(), Math.random);
+      if (!result.ok) {
+        const messages = {
+          no_shares: `📉 Você não possui cotas de *${code}*.`,
+          insufficient_shares: `📉 Você só tem *${result.held}* cotas de *${code}*.`,
+          invalid_amount: `⚠️ Quantidade inválida. Você tem *${result.held}* cotas de *${code}*.`,
+        };
+        await say(ctx, messages[result.reason] ?? '⚠️ Não foi possível vender agora.');
+        return;
+      }
+      await say(
+        ctx,
+        `💵 Você vendeu *${result.quantity}* ${result.quantity === 1 ? 'cota' : 'cotas'} de *${result.code}* ` +
+          `(${result.name}) a 🪙 ${result.price} cada.\n` +
+          `💰 Crédito na carteira: *${result.credit} moedas* · Restam: *${result.remaining}*\n` +
+          `👛 Carteira: *${result.balance} moedas*`,
+      );
+    },
+    async cara(ctx, args = []) {
+      await playCoinflipCommand(ctx, args, 'cara');
+    },
+    async coroa(ctx, args = []) {
+      await playCoinflipCommand(ctx, args, 'coroa');
+    },
+    async slot(ctx, args = []) {
+      const bet = parseBet(findAmountToken(args));
+      if (!bet.ok) {
+        await say(ctx, bet.message);
+        return;
+      }
+      const symbols = ['🍒', '🍋', '🔔', '⭐', '💎', '🍀'];
+      const reels = [0, 1, 2].map(() => symbols[Math.floor(Math.random() * symbols.length)]);
+      const counts = new Map();
+      for (const symbol of reels) counts.set(symbol, (counts.get(symbol) ?? 0) + 1);
+      const maxCount = Math.max(...counts.values());
+      const payout = maxCount === 3 ? bet.amount * 5 : maxCount === 2 ? bet.amount * 2 : 0;
+      const result = db.resolveBet(ctx.groupJid, ctx.senderJid, bet.amount, payout);
+      if (!result.ok) {
+        const balance = result.balance ?? db.getProfile(ctx.groupJid, ctx.senderJid).coins;
+        await say(ctx, `🪙 Você não tem moedas suficientes para apostar *${bet.amount}*. Seu saldo: *${balance}*.`);
+        return;
+      }
+      const outcome = maxCount === 3
+        ? `🎉 Três iguais! Prêmio de *${payout} moedas* (5x)!`
+        : maxCount === 2
+          ? `✨ Dois iguais! Prêmio de *${payout} moedas* (2x)!`
+          : '💸 Nenhuma combinação! Tente de novo.';
+      await say(
+        ctx,
+        `🎰 *Slot Pisholau*\n` +
+          `[ ${reels.join(' | ')} ]\n${outcome}\n` +
+          `Aposta: *${bet.amount} moedas* · 👛 Carteira: *${result.balance} moedas*`,
+      );
+    },
+    async x1(ctx, args = []) {
+      const first = String(args[0] ?? '').toLowerCase();
+      if (first === 'aceitar') {
+        const targetCanonical = resolveCanonicalId(ctx.senderJid);
+        const duel = pendingDuels.get(`${ctx.groupJid}|${targetCanonical}`);
+        if (!duel) {
+          await say(ctx, '⚔️ Não há nenhum desafio x1 pendente para você neste grupo.');
+          return;
+        }
+        await acceptPendingDuel(ctx, duel);
+        return;
+      }
+      const targetJid = ctx.mentionedJids?.[0] ?? ctx.repliedJid ?? null;
+      if (!targetJid) {
+        await say(ctx, `⚔️ Use: *${ctx.prefix}x1 @pessoa <valor>* (máximo ${MAX_BET} moedas).`);
+        return;
+      }
+      if (resolveCanonicalId(targetJid) === resolveCanonicalId(ctx.senderJid)) {
+        await say(ctx, '⚔️ Você não pode desafiar a si mesmo para um x1.');
+        return;
+      }
+      const botIds = new Set(ctx.transport?.getBotIds?.() ?? []);
+      if (isBotId(targetJid, botIds)) {
+        await say(ctx, '🤖 O Pisholau não entra em x1 valendo moedas.');
+        return;
+      }
+      const bet = parseBet(findAmountToken(args));
+      if (!bet.ok) {
+        await say(ctx, bet.message);
+        return;
+      }
+      const challengerBalance = db.getProfile(ctx.groupJid, ctx.senderJid).coins;
+      if (challengerBalance < bet.amount) {
+        await say(ctx, `🪙 Você não tem *${bet.amount} moedas* na carteira para esse x1.`);
+        return;
+      }
+      const targetBalance = db.getProfile(ctx.groupJid, targetJid).coins;
+      if (targetBalance < bet.amount) {
+        await ctx.transport.sendText(
+          ctx.groupJid,
+          `💸 @${jidToNumber(targetJid)} precisa de *${bet.amount} moedas* na carteira para aceitar o x1.`,
+          [targetJid],
+        );
+        return;
+      }
+      const targetCanonical = resolveCanonicalId(targetJid);
+      const key = `${ctx.groupJid}|${targetCanonical}`;
+      const previous = pendingDuels.get(key);
+      if (previous) {
+        clearTimeout(previous.timer);
+        pendingDuels.delete(key);
+      }
+      const duel = {
+        key,
+        groupJid: ctx.groupJid,
+        challengerJid: ctx.senderJid,
+        targetJid,
+        amount: bet.amount,
+        timer: null,
+      };
+      duel.timer = setTimeout(() => {
+        if (pendingDuels.get(key) !== duel) return;
+        pendingDuels.delete(key);
+        Promise.resolve(ctx.transport.sendText(
+          ctx.groupJid,
+          `⏱️ O desafio x1 de @${jidToNumber(duel.challengerJid)} para @${jidToNumber(duel.targetJid)} expirou.`,
+          [duel.challengerJid, duel.targetJid],
+        )).catch(() => {});
+      }, 60_000);
+      duel.timer.unref?.();
+      pendingDuels.set(key, duel);
+      await ctx.transport.sendText(
+        ctx.groupJid,
+        `⚔️ *DESAFIO X1!* ⚔️\n\n` +
+          `@${jidToNumber(ctx.senderJid)} desafiou @${jidToNumber(targetJid)} valendo *${bet.amount} moedas* cada um!\n` +
+          `@${jidToNumber(targetJid)}, aceite com *${ctx.prefix}aceitar @${jidToNumber(ctx.senderJid)}* (ou *${ctx.prefix}x1 aceitar*).\n` +
+          `⏱️ Vale por 60 segundos.`,
+        [ctx.senderJid, targetJid],
+      );
+    },
+    async blackjack(ctx, args = []) {
+      const key = blackjackKey(ctx);
+      if (blackjackGames.has(key)) {
+        await say(ctx, `🃏 Você já tem uma partida de blackjack ativa. Use *${ctx.prefix}pedir* ou *${ctx.prefix}parar*.`);
+        return;
+      }
+      const bet = parseBet(findAmountToken(args));
+      if (!bet.ok) {
+        await say(ctx, bet.message);
+        return;
+      }
+      const hold = db.holdBet(ctx.groupJid, ctx.senderJid, bet.amount);
+      if (!hold.ok) {
+        const balance = hold.balance ?? db.getProfile(ctx.groupJid, ctx.senderJid).coins;
+        await say(ctx, `🪙 Você não tem moedas suficientes para apostar *${bet.amount}*. Seu saldo: *${balance}*.`);
+        return;
+      }
+      const deck = createBlackjackDeck();
+      const player = [deck.pop(), deck.pop()];
+      const dealer = [deck.pop(), deck.pop()];
+      const game = {
+        key,
+        groupJid: ctx.groupJid,
+        userId: ctx.senderJid,
+        bet: bet.amount,
+        deck,
+        player,
+        dealer,
+      };
+      blackjackGames.set(key, game);
+      if (isNaturalBlackjack(player)) {
+        if (isNaturalBlackjack(dealer)) {
+          await settleBlackjack(ctx, game, 'tie', '🃏 Os dois tiraram blackjack natural!');
+        } else {
+          await settleBlackjack(ctx, game, 'blackjack');
+        }
+        return;
+      }
+      await say(
+        ctx,
+        `🃏 *Blackjack Pisholau* — aposta de *${bet.amount} moedas*\n\n` +
+          `👤 Sua mão: ${formatBlackjackCards(player)} (${handTotal(player)})\n` +
+          `🏦 Banca: ${formatBlackjackCards(dealer, true)}\n\n` +
+          `Use *${ctx.prefix}pedir* para comprar carta ou *${ctx.prefix}parar* para encerrar.\n` +
+          `_Vitória paga 2x · Blackjack natural paga 2,5x · Empate devolve a aposta._`,
+      );
+    },
+    async pedir(ctx) {
+      const key = blackjackKey(ctx);
+      const game = blackjackGames.get(key);
+      if (!game) {
+        await say(ctx, `🃏 Você não tem uma partida de blackjack ativa. Use *${ctx.prefix}blackjack <valor>* para começar.`);
+        return;
+      }
+      const card = game.deck.pop();
+      game.player.push(card);
+      const total = handTotal(game.player);
+      if (total > 21) {
+        await settleBlackjack(ctx, game, 'lose', `💥 Você puxou *${cardLabel(card)}* e estourou!`);
+        return;
+      }
+      await say(
+        ctx,
+        `🃏 Você pediu e recebeu *${cardLabel(card)}*.\n` +
+          `👤 Sua mão: ${formatBlackjackCards(game.player)} (${total})\n` +
+          `🏦 Banca: ${formatBlackjackCards(game.dealer, true)}\n\n` +
+          `Use *${ctx.prefix}pedir* para continuar ou *${ctx.prefix}parar* para encerrar.`,
+      );
+    },
     async recorde(ctx, args = []) {
       const requestedGame = args.join(' ').trim();
       if (!recordGames.length) {
@@ -4817,6 +5680,11 @@ export function createRouter({
     },
     // Com partida ativa, o !parar é tratado em handleCommand.
     async parar(ctx) {
+      const game = blackjackGames.get(blackjackKey(ctx));
+      if (game) {
+        await finishBlackjackForPlayer(ctx, game);
+        return;
+      }
       await say(ctx, 'Não há nenhuma partida em andamento. 🙂');
     },
     async prefixo(ctx, args = []) {
@@ -5266,7 +6134,38 @@ export function createRouter({
       await say(ctx, helpCategoryText(ctx.prefix, 'figurinhas', isOwner(ctx)));
     },
     async economia(ctx) {
-      await say(ctx, helpCategoryText(ctx.prefix, 'economia', isOwner(ctx)));
+      const p = ctx.prefix;
+      await say(
+        ctx,
+        `💚 *Guia da Economia Pisholau*\n\n` +
+          `💰 *Como ganhar moedas*\n` +
+          `• *${p}daily*: 150–250 moedas + bônus de sequência (+25/dia, até 500).\n` +
+          `• *${p}moedas*: consulta rápida do saldo (e *${p}saldo* mostra tudo).\n` +
+          `• *${p}empregos* / *${p}emprego <nome|número>*: escolha sua carreira (Panfleteiro ao Magnata).\n` +
+          `• *${p}trabalhar*: renda do emprego a cada 30min.\n` +
+          `• *${p}crime*: 55% de chance de lucro; 45% de multa (nunca negativa), a cada 1h.\n` +
+          `• Jogos: Gartic/Bandeira +15 moedas por acerto; Forca/Termo 75–100 por vitória; Show do Milhão 20–300 conforme o progresso.\n` +
+          `• Subir de nível rende *500 + (nível × 100)* moedas por nível cruzado.\n\n` +
+          `📈 *Progressão e banco*\n` +
+          `• *${p}saldo*: carteira, banco, emprego, bolsa e cooldowns.\n` +
+          `• *${p}depositar <valor|tudo>* e *${p}sacar <valor|tudo>*: mova moedas para o banco, que é 100% seguro contra roubo.\n` +
+          `• *${p}pix @pessoa <valor>*: transferência carteira → carteira.\n` +
+          `• *${p}roubar @pessoa*: tenta levar 20% da carteira (nunca do banco), 1h de intervalo; se falhar, paga multa.\n` +
+          `• *${p}ricos*: ranking somando carteira + banco + Mini-Bolsa.\n` +
+          `• ${p}ranking — usuários com mais moedas (grupo/global).\n\n` +
+          `🎲 *Diversão e apostas (máx. ${MAX_BET} moedas)*\n` +
+          `• *${p}cara <valor>* / *${p}coroa <valor>*: moeda 50/50.\n` +
+          `• *${p}slot <valor>*: 3 iguais = 5x · 2 iguais = 2x.\n` +
+          `• *${p}x1 @pessoa <valor>*: duelo; a pessoa aceita com *${p}aceitar*.\n` +
+          `• *${p}blackjack <valor>*: *${p}pedir* compra carta, *${p}parar* encerra; vitória 2x, blackjack natural 2,5x, empate devolve.\n\n` +
+          `📊 *Mini-Bolsa*\n` +
+          `• *${p}bolsa*: cotações, notícias e tempo para atualizar (1 ciclo por hora).\n` +
+          `• *${p}comprar <código> <valor|tudo>*: investe carteira/banco em TES, LAN, FUT ou PSC.\n` +
+          `• *${p}vender <código> <qtd|tudo>*: vende ao preço atual e credita na carteira.\n` +
+          `• TES nunca cai; LAN, FUT e PSC oscilam mais. Ações não podem ser roubadas.\n\n` +
+          `🏦 *Custos*: casamento *${MARRIAGE_COST} moedas* de cada um (VIP grátis) · temas de perfil *1.000–2.500 moedas*.\n` +
+          `📚 Detalhes extras: *${p}ajuda economia* e *${p}ajuda social*.`,
+      );
     },
     async social(ctx) {
       await say(ctx, helpCategoryText(ctx.prefix, 'social', isOwner(ctx)));

@@ -72,14 +72,14 @@ test('dono concede VIP e moedas, e o status aparece como ativo', async () => {
   assert.equal(db.isVip(RECIPIENT), true);
   assert.equal(db.getProfile(GROUP, RECIPIENT).coins, 50);
   assert.equal(db.getProfile(GROUP, RECIPIENT).xp, 10);
-  assert.match(sent[0].message, /VIP ativado/);
+  assert.match(sent[0].message, /VIP vitalício ativado/);
   assert.match(sent[2].message, /Seu VIP: \*ativo ✅\*/);
   db.close();
 });
 
 test('VIP equipa temas diretamente, não grava compras grátis e perde acesso ao deixar de ser VIP', async () => {
   const { db, sent, send } = createHarness();
-  db.addRewards(GROUP, SENDER, { coins: 100 });
+  db.addRewards(GROUP, SENDER, { coins: 1500 });
   await send('!comprar blue');
   db.addVip(SENDER);
   db.addRewards(GROUP, SENDER, { coins: 150 });
@@ -113,8 +113,8 @@ test('VIP equipa temas diretamente, não grava compras grátis e perde acesso ao
   await send('!perfil');
 
   assert.match(sent[6].message, /• padrao — equipado · ✅ Grátis \/ liberado \(padrão\)/);
-  assert.match(sent[6].message, /• vinho.*100 moedas/);
-  assert.match(sent[7].message, /Compre por 100 moedas/);
+  assert.match(sent[6].message, /• vinho.*2200 moedas/);
+  assert.match(sent[7].message, /Compre por 2200 moedas/);
   assert.equal(sent[8].type, 'image');
   const image = await loadImage(sent[8].image);
   const card = createCanvas(image.width, image.height);

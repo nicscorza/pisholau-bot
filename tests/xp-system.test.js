@@ -126,8 +126,8 @@ test('level-up ao atingir 100 XP envia card com fallback de avatar sem foto', as
   assert.ok(imageMessage, 'deveria enviar card de level up');
   assert.match(imageMessage.caption, /nível 2/);
   assert.match(imageMessage.caption, /@5511999999999/);
-  assert.match(imageMessage.caption, /\+50 moedas/);
-  assert.equal(t.db.getProfile(GROUP, USER).coins, 50);
+  assert.match(imageMessage.caption, /\+700 moedas/);
+  assert.equal(t.db.getProfile(GROUP, USER).coins, 700);
   assert.deepEqual([...imageMessage.image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
   const decoded = await loadImage(imageMessage.image);
   assert.equal(decoded.width, 900);
@@ -197,7 +197,7 @@ test('rankings de XP separam grupo e geral e destacam recorde de Gartic entre gr
 });
 
 
-test('subir de nível via !dar também paga 50 moedas por nível e informa', async () => {
+test('subir de nível via !dar também paga a recompensa por nível e informa', async () => {
   const t = createHarness({ xpCooldownMs: 0 });
   const owner = process.env.OWNER_JID || '5511999990000@s.whatsapp.net';
   process.env.OWNER_JID = owner;
@@ -223,9 +223,9 @@ test('subir de nível via !dar também paga 50 moedas por nível e informa', asy
     isGroup: true,
   });
   assert.equal(db.getProfile(GROUP, USER).xp, 150);
-  assert.equal(db.getProfile(GROUP, USER).coins, 100);
+  assert.equal(db.getProfile(GROUP, USER).coins, 750);
   assert.match(sent.at(-1).text, /Subiu de nível/);
-  assert.match(sent.at(-1).text, /\+50 moedas/);
+  assert.match(sent.at(-1).text, /\+700 moedas/);
   db.close();
   t.db.close();
 });

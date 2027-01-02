@@ -98,8 +98,8 @@ async function createHarness(routerOptions = {}) {
   };
 }
 
-test('custos de casamento/divórcio são 300/150 e casamento real do dono com o bot é protegido', async () => {
-  assert.equal(MARRIAGE_COST, 300);
+test('custos de casamento/divórcio são 1000/150 e casamento real do dono com o bot é protegido', async () => {
+  assert.equal(MARRIAGE_COST, 1000);
   assert.equal(DIVORCE_COST, 150);
 
   const t = await createHarness();

@@ -99,7 +99,7 @@ test('reportar exige responder à imagem e só aceita report depois que a rodada
     t.sent[imageIndex + 1],
     `🎨 *GARTIC — Rodada ${round.id}* | 🔥 0\n` +
       '⏱️ 1s · 💡 Dicas: 3/3 · ⏭️ Pulos: 3/3\n' +
-      '🪙 +1 moeda por acerto — digite a resposta!\n\n' +
+      '🪙 +15 moedas por acerto — digite a resposta!\n\n' +
       '⚠️ _Desenho/resposta sem sentido? Depois que a rodada acabar, responda esta imagem com *!reportar*_',
   );
 

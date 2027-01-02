@@ -34,6 +34,7 @@ test('parar paga somente o que já foi garantido', async () => {
   assert.match(sent.at(-1), /Parar: R\$ 1\.000 {2}· {2}❌ Errar: R\$ 500/);
   await milhaoGame.onStop(ctx, session);
   assert.match(sent.at(-1), /conquistado:\* R\$ 1\.000/);
+  assert.match(sent.at(-1), /Recompensa em moedas:\* 38 moedas/);
   assert.match(sent.at(-1), /fictícios/i);
 });
 
@@ -46,7 +47,7 @@ test('parar durante a pausa após acertar paga o valor recém-garantido', async 
   assert.match(sent.at(-1), /conquistado:\* R\$ 1\.000/);
 });
 
-test('Show do Milhão paga 1 moeda por pergunta certa e +10 de bônus ao ganhar o milhão', async () => {
+test('Show do Milhão escala a recompensa em moedas de 20 a 300 conforme o progresso', async () => {
   const db = createDatabase(':memory:');
   const { ctx, session, sent } = match(null, db);
   const originalTimeout = globalThis.setTimeout;
@@ -61,20 +62,17 @@ test('Show do Milhão paga 1 moeda por pergunta certa e +10 de bônus ao ganhar 
     const startMsg = sent.find((text) => text.includes('SHOW DO MILHÃO'));
     assert.match(startMsg, /R\$.*fictícios/i);
     assert.match(startMsg, /não entram no saldo real/i);
-    assert.match(startMsg, /1 moeda/);
-    assert.match(startMsg, /\+10 moedas/);
+    assert.match(startMsg, /20 a 300 moedas/);
 
-    let expectedBalance = 0;
     for (let question = 0; question < 16; question++) {
-      const reward = question === 15 ? 1 + 10 : 1;
-      expectedBalance += reward;
+      const expectedBalance = Math.round(20 + ((question + 1) / 16) * 280);
       await milhaoGame.onMessage({ ...ctx, text: answer(session) }, session);
       assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).coins, expectedBalance);
     }
-    assert.equal(expectedBalance, 26);
+    assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).coins, 300);
     assert.equal(db.getProfile(ctx.groupJid, ctx.senderJid).xp, 0);
     assert.match(sent.at(-1), /GANHAR O MILHÃO/i);
-    assert.match(sent.at(-1), /\+11 moedas/);
+    assert.match(sent.at(-1), /\+300 moedas/);
     assert.match(sent.at(-1), /fictícios/i);
     assert.match(sent.at(-1), /não entram no saldo real/i);
   } finally {

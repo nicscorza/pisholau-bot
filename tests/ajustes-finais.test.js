@@ -98,10 +98,10 @@ test('!dar sem menção aplica no próprio dono e aceita moedas/xp por palavra-c
     assert.deepEqual(t.sent.at(-1).mentions, [OWNER]);
 
     await t.handle('!dar xp 200', { senderJid: OWNER });
-    // 0 -> 200 XP sobe para o nível 2 e paga a recompensa de 50 moedas.
+    // 0 -> 200 XP sobe para o nível 2 e paga a recompensa de 700 moedas.
     assert.equal(t.db.getProfile(GROUP, OWNER).xp, 200);
-    assert.equal(t.db.getProfile(GROUP, OWNER).coins, 550);
-    assert.match(lastText(t), /\+50 moedas/);
+    assert.equal(t.db.getProfile(GROUP, OWNER).coins, 1200);
+    assert.match(lastText(t), /\+700 moedas/);
 
     await t.handle('!dar @alice moedas 300 xp 0', {
       senderJid: OWNER,
@@ -120,7 +120,7 @@ test('!dar sem menção aplica no próprio dono e aceita moedas/xp por palavra-c
 
     await t.handle('!dar moedas 10', { senderJid: ALICE });
     assert.match(lastText(t), /Apenas o dono/);
-    assert.equal(t.db.getProfile(GROUP, OWNER).coins, 550);
+    assert.equal(t.db.getProfile(GROUP, OWNER).coins, 1200);
   } finally {
     await t.cleanup();
   }

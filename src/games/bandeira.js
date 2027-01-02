@@ -1,6 +1,6 @@
 // Adivinhe a Bandeira — MODO SOBREVIVÊNCIA (mesma mecânica do Gartic).
 // A partida só termina quando o tempo de uma rodada esgota sem acerto ou um admin usa !parar.
-// Recursos compartilhados pelo grupo: 3 dicas e 3 pulos. 1 moeda por acerto.
+// Recursos compartilhados pelo grupo: 3 dicas e 3 pulos. 15 moedas por acerto.
 //
 // Concorrência (tudo síncrono antes do primeiro `await`):
 //   • round.closed  -> trava da RODADA (acerto / pulo / timeout)
@@ -25,7 +25,7 @@ const PAUSE_MS = 800 * SCALE;
 const MAX_HINTS = 3; // por partida (grupo todo)
 const MAX_SKIPS = 3; // por partida (grupo todo)
 const MAX_HINT_LEVEL = 2; // por rodada: 1 = máscara + nº de letras, 2 = + 2 letras reveladas
-const COINS_PER_CORRECT = 1;
+const COINS_PER_CORRECT = 15;
 const NEAR_COOLDOWN_MS = 3_000; // 1 reação "perto" por jogador a cada 3s
 const MAX_NEAR_REACTIONS = 20; // teto de reações "perto" por rodada
 const LOAD_TRIES = 3; // se o arquivo local de uma bandeira faltar, tenta outro país
@@ -169,7 +169,7 @@ function sendRound(ctx, session, round) {
   const caption =
     `🚩 *BANDEIRA — Rodada ${round.id}* · 🔥 Sequência: *${m.solved}*\n` +
     `⏱️ Vocês têm *${Math.round(ROUND_MS / 1000)} segundos*. Se o tempo acabar, a partida termina!\n` +
-    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 1 moeda · digitem o nome do país no chat!`;
+    `${resourcesLine(m)}\n⭐ Cada acerto vale 🪙 15 moedas · digitem o nome do país no chat!`;
   if (round.buffer) return ctx.transport.sendImage(session.groupJid, round.buffer, caption);
   // Fallback: nenhum arquivo local pôde ser lido -> usa o emoji da bandeira.
   return say(ctx, `😕 Não consegui carregar a imagem, então vai em emoji:\n\n${emojiFlag(round.entry.code)}\n\n${caption}`);

@@ -4,6 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getOwnerJids } from '../config.js';
 import { createIdentityStore } from './identity.js';
+import {
+  DEFAULT_JOB_ID,
+  JOBS,
+  MARKET_ASSETS,
+  MARKET_INTERVAL_MS,
+  jobByIdOrNumber,
+  marketAssetByCode,
+  randomInt,
+  rollMarketVariation,
+} from '../data/economy.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS game_wins (
@@ -37,7 +47,35 @@ CREATE TABLE IF NOT EXISTS user_profiles (
   bio TEXT NOT NULL DEFAULT '',
   equipped_bg TEXT NOT NULL DEFAULT 'default',
   equipped_frame TEXT DEFAULT NULL,
-  equipped_theme TEXT NOT NULL DEFAULT 'padrao'
+  equipped_theme TEXT NOT NULL DEFAULT 'padrao',
+  bank_balance INTEGER NOT NULL DEFAULT 0,
+  job_id TEXT NOT NULL DEFAULT 'panfleteiro',
+  last_work_at TEXT DEFAULT NULL,
+  last_crime_at TEXT DEFAULT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rob_cooldowns (
+  robber_id TEXT NOT NULL,
+  victim_id TEXT NOT NULL,
+  last_rob_at TEXT NOT NULL,
+  PRIMARY KEY (robber_id, victim_id)
+);
+
+CREATE TABLE IF NOT EXISTS market_assets (
+  code TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  price REAL NOT NULL,
+  variation REAL NOT NULL DEFAULT 0,
+  news TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_investments (
+  user_id TEXT NOT NULL,
+  asset_code TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 0,
+  avg_cost REAL NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, asset_code)
 );
 
 CREATE TABLE IF NOT EXISTS user_items (
@@ -235,6 +273,10 @@ export function createDatabase(dbPath) {
       ['equipped_bg', "TEXT NOT NULL DEFAULT 'default'"],
       ['equipped_frame', 'TEXT DEFAULT NULL'],
       ['equipped_theme', "TEXT NOT NULL DEFAULT 'padrao'"],
+      ['bank_balance', 'INTEGER NOT NULL DEFAULT 0'],
+      ['job_id', "TEXT NOT NULL DEFAULT 'panfleteiro'"],
+      ['last_work_at', 'TEXT DEFAULT NULL'],
+      ['last_crime_at', 'TEXT DEFAULT NULL'],
     ];
     for (const [column, definition] of missingColumns) {
       if (!profileColumns.has(column)) {
@@ -259,7 +301,8 @@ export function createDatabase(dbPath) {
 
     const rows = db.prepare(`
       SELECT ${userColumn} AS user_jid, user_name, coins, hints, skips, last_daily_at,
-        daily_streak, xp, bio, equipped_bg, equipped_frame, equipped_theme
+        daily_streak, xp, bio, equipped_bg, equipped_frame, equipped_theme,
+        bank_balance, job_id, last_work_at, last_crime_at
       FROM user_profiles
       WHERE ${userColumn} IS NOT NULL
     `).all();
@@ -280,11 +323,19 @@ export function createDatabase(dbPath) {
           equipped_bg: 'default',
           equipped_frame: null,
           equipped_theme: 'padrao',
+          bank_balance: 0,
+          job_id: DEFAULT_JOB_ID,
+          last_work_at: null,
+          last_crime_at: null,
         };
         profiles.set(row.user_jid, profile);
       }
-      for (const field of ['coins', 'hints', 'skips', 'xp']) {
+      for (const field of ['coins', 'hints', 'skips', 'xp', 'bank_balance']) {
         profile[field] += Number(row[field] ?? 0);
+      }
+      if (row.job_id) profile.job_id = row.job_id;
+      for (const field of ['last_work_at', 'last_crime_at']) {
+        if (row[field] && (!profile[field] || row[field] > profile[field])) profile[field] = row[field];
       }
       profile.daily_streak = Math.max(profile.daily_streak, Number(row.daily_streak ?? 0));
       if (row.last_daily_at) {
@@ -308,6 +359,33 @@ export function createDatabase(dbPath) {
       if (row.equipped_theme && row.equipped_theme !== 'padrao') profile.equipped_theme = row.equipped_theme;
     }
 
+    // Preserva o XP legado quando ele ainda não existe em group_message_xp.
+    if (groupColumn) {
+      const legacyXpRows = db.prepare(`
+        SELECT ${groupColumn} AS group_id, ${userColumn} AS user_id, user_name, xp
+        FROM user_profiles
+        WHERE xp > 0 AND ${groupColumn} IS NOT NULL
+      `).all();
+      const nowIso = new Date().toISOString();
+      const preserveLegacyXp = db.prepare(`
+        INSERT INTO group_message_xp (group_id, user_id, user_name, xp, updated_at)
+        VALUES (@groupId, @userId, @userName, @xp, @now)
+        ON CONFLICT(group_id, user_id) DO UPDATE SET
+          xp = CASE WHEN group_message_xp.xp = 0 THEN excluded.xp ELSE group_message_xp.xp END,
+          user_name = COALESCE(group_message_xp.user_name, excluded.user_name)
+      `);
+      for (const row of legacyXpRows) {
+        if (!row.group_id || !row.user_id) continue;
+        preserveLegacyXp.run({
+          groupId: row.group_id,
+          userId: row.user_id,
+          userName: row.user_name ?? null,
+          xp: Number(row.xp) || 0,
+          now: nowIso,
+        });
+      }
+    }
+
     db.exec(`
       CREATE TABLE user_profiles_global (
         user_jid TEXT PRIMARY KEY NOT NULL,
@@ -321,16 +399,22 @@ export function createDatabase(dbPath) {
         bio TEXT NOT NULL DEFAULT '',
         equipped_bg TEXT NOT NULL DEFAULT 'default',
         equipped_frame TEXT DEFAULT NULL,
-        equipped_theme TEXT NOT NULL DEFAULT 'padrao'
+        equipped_theme TEXT NOT NULL DEFAULT 'padrao',
+        bank_balance INTEGER NOT NULL DEFAULT 0,
+        job_id TEXT NOT NULL DEFAULT 'panfleteiro',
+        last_work_at TEXT DEFAULT NULL,
+        last_crime_at TEXT DEFAULT NULL
       )
     `);
     const insertProfile = db.prepare(`
       INSERT INTO user_profiles_global (
         user_jid, user_name, coins, hints, skips, last_daily_at, daily_streak, xp,
-        bio, equipped_bg, equipped_frame, equipped_theme
+        bio, equipped_bg, equipped_frame, equipped_theme,
+        bank_balance, job_id, last_work_at, last_crime_at
       ) VALUES (
         @user_jid, @user_name, @coins, @hints, @skips, @last_daily_at, @daily_streak, @xp,
-        @bio, @equipped_bg, @equipped_frame, @equipped_theme
+        @bio, @equipped_bg, @equipped_frame, @equipped_theme,
+        @bank_balance, @job_id, @last_work_at, @last_crime_at
       )
     `);
     for (const profile of profiles.values()) insertProfile.run(profile);
@@ -471,7 +555,8 @@ export function createDatabase(dbPath) {
   `);
   const getUserProfileStmt = db.prepare(`
     SELECT user_name, coins, hints, skips, last_daily_at, daily_streak, xp, bio,
-      equipped_bg, equipped_frame, equipped_theme
+      equipped_bg, equipped_frame, equipped_theme,
+      bank_balance, job_id, last_work_at, last_crime_at
     FROM user_profiles
     WHERE user_jid = ?
   `);
@@ -570,7 +655,7 @@ export function createDatabase(dbPath) {
     debitCoinsStmt.run(cost, userB);
     return null;
   };
-  const marryUsers = db.transaction((userA, userB, cost = 300, nowMs = Date.now()) => {
+  const marryUsers = db.transaction((userA, userB, cost = 1000, nowMs = Date.now()) => {
     if (!userA || !userB || userA === userB) {
       return { ok: false, reason: 'invalid_pair' };
     }
@@ -784,15 +869,488 @@ export function createDatabase(dbPath) {
     const dailyStreak = elapsedMs !== null && elapsedMs <= 48 * 60 * 60 * 1000
       ? profile.daily_streak + 1
       : 1;
-    const reward = 20 + Math.min((dailyStreak - 1) * 5, 30);
+    const base = randomInt(150, 250);
+    const streakBonus = Math.min((dailyStreak - 1) * 25, 500);
+    const reward = base + streakBonus;
     claimDailyStmt.run({
       userId,
       reward,
       lastDailyAt: new Date(nowMs).toISOString(),
       dailyStreak,
     });
-    return { claimed: true, reward, dailyStreak };
+    return { claimed: true, reward, base, streakBonus, dailyStreak };
   });
+
+  // ===== Economia: banco, pix, empregos, crimes, roubo, apostas e Mini-Bolsa =====
+  const getBankStmt = db.prepare(
+    'SELECT coins, bank_balance, job_id, last_work_at, last_crime_at FROM user_profiles WHERE user_jid = ?',
+  );
+  const depositCoinsTx = db.transaction((userId, amount) => {
+    const row = getBankStmt.get(userId);
+    const wallet = row?.coins ?? 0;
+    if (amount <= 0) return { ok: false, reason: 'invalid_amount' };
+    if (wallet < amount) {
+      return { ok: false, reason: 'insufficient_funds', balance: wallet, bank: row?.bank_balance ?? 0 };
+    }
+    db.prepare('UPDATE user_profiles SET coins = coins - ?, bank_balance = bank_balance + ? WHERE user_jid = ?')
+      .run(amount, amount, userId);
+    return {
+      ok: true,
+      amount,
+      balance: wallet - amount,
+      bank: (row?.bank_balance ?? 0) + amount,
+    };
+  });
+  const withdrawCoinsTx = db.transaction((userId, amount) => {
+    const row = getBankStmt.get(userId);
+    const bank = row?.bank_balance ?? 0;
+    if (amount <= 0) return { ok: false, reason: 'invalid_amount' };
+    if (bank < amount) {
+      return { ok: false, reason: 'insufficient_funds', balance: row?.coins ?? 0, bank };
+    }
+    db.prepare('UPDATE user_profiles SET coins = coins + ?, bank_balance = bank_balance - ? WHERE user_jid = ?')
+      .run(amount, amount, userId);
+    return {
+      ok: true,
+      amount,
+      balance: (row?.coins ?? 0) + amount,
+      bank: bank - amount,
+    };
+  });
+  const pixCoinsTx = db.transaction((fromJid, toJid, amount) => {
+    if (!fromJid || !toJid || fromJid === toJid) return { ok: false, reason: 'self_pix' };
+    if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, reason: 'invalid_amount' };
+    const balance = getCoinsStmt.get(fromJid)?.coins ?? 0;
+    if (balance < amount) {
+      return { ok: false, reason: 'insufficient_funds', balance };
+    }
+    debitCoinsStmt.run(amount, fromJid);
+    creditCoinsStmt.run(toJid, amount);
+    return { ok: true, amount, balance: balance - amount };
+  });
+  const buyJobTx = db.transaction((userId, jobId, cost) => {
+    const job = JOBS.find((item) => item.id === jobId)
+      ?? jobByIdOrNumber(jobId);
+    if (!job) return { ok: false, reason: 'invalid_job' };
+    const row = getBankStmt.get(userId);
+    const current = row?.job_id || DEFAULT_JOB_ID;
+    if (current === job.id) {
+      return { ok: true, already: true, jobId: job.id, balance: row?.coins ?? 0 };
+    }
+    const balance = row?.coins ?? 0;
+    if (balance < cost) {
+      return { ok: false, reason: 'insufficient_funds', balance, cost };
+    }
+    if (cost > 0) debitCoinsStmt.run(cost, userId);
+    db.prepare('UPDATE user_profiles SET job_id = ? WHERE user_jid = ?').run(job.id, userId);
+    return { ok: true, already: false, jobId: job.id, job, cost, balance: balance - cost };
+  });
+  const getWorkCooldownRemaining = (lastAt, nowMs, cooldownMs) => {
+    if (!lastAt) return 0;
+    const parsed = Number.isFinite(Number(lastAt)) && !String(lastAt).includes('-')
+      ? Number(lastAt)
+      : Date.parse(lastAt);
+    if (!Number.isFinite(parsed)) return 0;
+    const elapsed = nowMs - parsed;
+    return elapsed >= cooldownMs ? 0 : cooldownMs - Math.max(0, elapsed);
+  };
+  const workTx = db.transaction((userId, range, nowMs, random) => {
+    const row = getBankStmt.get(userId);
+    const jobId = row?.job_id || DEFAULT_JOB_ID;
+    const remainingMs = getWorkCooldownRemaining(row?.last_work_at, nowMs, 30 * 60 * 1000);
+    if (remainingMs > 0) {
+      return { ok: false, reason: 'cooldown', remainingMs, jobId, balance: row?.coins ?? 0 };
+    }
+    const [min, max] = range;
+    const amount = randomInt(min, max, random);
+    creditCoinsStmt.run(userId, amount);
+    db.prepare('UPDATE user_profiles SET last_work_at = ? WHERE user_jid = ?')
+      .run(new Date(nowMs).toISOString(), userId);
+    return { ok: true, amount, jobId, balance: (row?.coins ?? 0) + amount };
+  });
+  const crimeTx = db.transaction((userId, range, nowMs, random) => {
+    const row = getBankStmt.get(userId);
+    const jobId = row?.job_id || DEFAULT_JOB_ID;
+    const remainingMs = getWorkCooldownRemaining(row?.last_crime_at, nowMs, 60 * 60 * 1000);
+    if (remainingMs > 0) {
+      return { ok: false, reason: 'cooldown', remainingMs, jobId, balance: row?.coins ?? 0 };
+    }
+    const [min, max] = range;
+    const prize = randomInt(min, max, random);
+    const success = random() < 0.55;
+    const balance = row?.coins ?? 0;
+    let amount = 0;
+    let loss = 0;
+    if (success) {
+      amount = prize;
+      creditCoinsStmt.run(userId, amount);
+    } else {
+      const rolledLoss = Math.round(prize * 0.4);
+      loss = Math.min(balance, rolledLoss);
+      if (loss > 0) debitCoinsStmt.run(loss, userId);
+    }
+    db.prepare('UPDATE user_profiles SET last_crime_at = ? WHERE user_jid = ?')
+      .run(new Date(nowMs).toISOString(), userId);
+    return {
+      ok: true,
+      success,
+      prize,
+      amount,
+      loss,
+      jobId,
+      balance: success ? balance + amount : balance - loss,
+    };
+  });
+  const robCooldownStmt = db.prepare(
+    'SELECT last_rob_at FROM rob_cooldowns WHERE robber_id = ? AND victim_id = ?',
+  );
+  const upsertRobCooldownStmt = db.prepare(`
+    INSERT INTO rob_cooldowns (robber_id, victim_id, last_rob_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(robber_id, victim_id) DO UPDATE SET last_rob_at = excluded.last_rob_at
+  `);
+  const robTx = db.transaction((robberId, victimId, nowMs, random) => {
+    if (!robberId || !victimId || robberId === victimId) {
+      return { ok: false, reason: 'invalid_target' };
+    }
+    const cooldownRow = robCooldownStmt.get(robberId, victimId);
+    const remainingMs = getWorkCooldownRemaining(cooldownRow?.last_rob_at, nowMs, 60 * 60 * 1000);
+    if (remainingMs > 0) {
+      return { ok: false, reason: 'cooldown', remainingMs };
+    }
+    const robberRow = getBankStmt.get(robberId);
+    const victimRow = getBankStmt.get(victimId);
+    const victimWallet = victimRow?.coins ?? 0;
+    const robberWallet = robberRow?.coins ?? 0;
+    if (victimWallet <= 0) {
+      return { ok: false, reason: 'empty_wallet', balance: robberWallet, victimBalance: victimWallet };
+    }
+    const success = random() < 0.5;
+    let amount = 0;
+    let fine = 0;
+    if (success) {
+      amount = Math.max(1, Math.floor(victimWallet * 0.2));
+      amount = Math.min(amount, victimWallet);
+      debitCoinsStmt.run(amount, victimId);
+      creditCoinsStmt.run(robberId, amount);
+    } else {
+      fine = Math.min(robberWallet, 100);
+      if (fine > 0) {
+        debitCoinsStmt.run(fine, robberId);
+        creditCoinsStmt.run(victimId, fine);
+      }
+    }
+    upsertRobCooldownStmt.run(robberId, victimId, new Date(nowMs).toISOString());
+    return {
+      ok: true,
+      success,
+      amount,
+      fine,
+      balance: success ? robberWallet + amount : robberWallet - fine,
+      victimBalance: success ? victimWallet - amount : victimWallet + fine,
+    };
+  });
+  const resolveBetTx = db.transaction((userId, amount, payout = 0) => {
+    if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, reason: 'invalid_amount' };
+    const balance = getCoinsStmt.get(userId)?.coins ?? 0;
+    if (balance < amount) {
+      return { ok: false, reason: 'insufficient_funds', balance, cost: amount };
+    }
+    debitCoinsStmt.run(amount, userId);
+    if (payout > 0) creditCoinsStmt.run(userId, payout);
+    return { ok: true, balance: balance - amount + Math.max(0, payout), payout };
+  });
+  const holdBetTx = db.transaction((userId, amount) => {
+    if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, reason: 'invalid_amount' };
+    const balance = getCoinsStmt.get(userId)?.coins ?? 0;
+    if (balance < amount) {
+      return { ok: false, reason: 'insufficient_funds', balance, cost: amount };
+    }
+    debitCoinsStmt.run(amount, userId);
+    return { ok: true, balance: balance - amount };
+  });
+  const creditCoinsTx = db.transaction((userId, amount) => {
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return { ok: false, reason: 'invalid_amount' };
+    }
+    creditCoinsStmt.run(userId, amount);
+    return { ok: true, balance: (getCoinsStmt.get(userId)?.coins ?? 0) };
+  });
+  const resolveDuelTx = db.transaction((challengerId, targetId, amount, winnerId) => {
+    if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, reason: 'invalid_amount' };
+    if (!challengerId || !targetId || challengerId === targetId) {
+      return { ok: false, reason: 'invalid_target' };
+    }
+    if (winnerId !== challengerId && winnerId !== targetId) {
+      return { ok: false, reason: 'invalid_winner' };
+    }
+    const balanceA = getCoinsStmt.get(challengerId)?.coins ?? 0;
+    const balanceB = getCoinsStmt.get(targetId)?.coins ?? 0;
+    if (balanceA < amount || balanceB < amount) {
+      return {
+        ok: false,
+        reason: 'insufficient_funds',
+        balance: balanceA,
+        targetBalance: balanceB,
+        cost: amount,
+      };
+    }
+    debitCoinsStmt.run(amount, challengerId);
+    debitCoinsStmt.run(amount, targetId);
+    creditCoinsStmt.run(winnerId, amount * 2);
+    return {
+      ok: true,
+      winnerId,
+      amount,
+      prize: amount * 2,
+      balanceA: challengerId === winnerId ? balanceA + amount : balanceA - amount,
+      balanceB: targetId === winnerId ? balanceB + amount : balanceB - amount,
+    };
+  });
+  const setJobStmt = db.prepare('UPDATE user_profiles SET job_id = ? WHERE user_jid = ?');
+
+  // Mini-Bolsa: atualização preguiçosa por timestamp (1 ciclo por hora).
+  const marketColumns = new Set(db.pragma('table_info(market_assets)').map((column) => column.name));
+  if (marketColumns.size > 0) {
+    const insertMissingAsset = db.prepare(`
+      INSERT OR IGNORE INTO market_assets (code, name, price, variation, news, updated_at)
+      VALUES (?, ?, ?, 0, ?, ?)
+    `);
+    const nowIso = new Date().toISOString();
+    for (const asset of MARKET_ASSETS) {
+      insertMissingAsset.run(asset.code, asset.name, asset.initialPrice, asset.news[0]?.text ?? '', nowIso);
+    }
+  }
+  const listAssetsStmt = db.prepare(
+    'SELECT code, name, price, variation, news, updated_at FROM market_assets',
+  );
+  const getAssetStmt = db.prepare(
+    'SELECT code, name, price, variation, news, updated_at FROM market_assets WHERE code = ?',
+  );
+  const updateAssetStmt = db.prepare(
+    'UPDATE market_assets SET price = ?, variation = ?, news = ?, updated_at = ? WHERE code = ?',
+  );
+  const parseTimestamp = (value) => {
+    if (typeof value === 'number') return value;
+    if (!value) return NaN;
+    const asNumber = Number(value);
+    if (Number.isFinite(asNumber) && !String(value).includes('-')) return asNumber;
+    return Date.parse(String(value));
+  };
+  const refreshMarketTx = db.transaction((nowMs, random) => {
+    const rows = listAssetsStmt.all();
+    let updatedCount = 0;
+    for (const row of rows) {
+      const def = marketAssetByCode(row.code);
+      if (!def) continue;
+      let lastMs = parseTimestamp(row.updated_at);
+      if (!Number.isFinite(lastMs)) lastMs = nowMs;
+      let cycles = Math.floor((nowMs - lastMs) / MARKET_INTERVAL_MS);
+      if (cycles <= 0) continue;
+      const capped = cycles > 48;
+      if (capped) cycles = 48;
+      let price = Number(row.price) || def.initialPrice;
+      let variation = Number(row.variation) || 0;
+      let news = row.news || def.news[0]?.text || '';
+      for (let i = 0; i < cycles; i += 1) {
+        const picked = def.news[Math.floor(random() * def.news.length)] ?? def.news[0];
+        news = picked?.text ?? news;
+        variation = rollMarketVariation(def, picked?.bias ?? 0, random);
+        price = Math.max(1, Math.round(price * (1 + variation / 100) * 100) / 100);
+      }
+      const nextMs = capped ? nowMs : lastMs + cycles * MARKET_INTERVAL_MS;
+      updateAssetStmt.run(
+        price,
+        variation,
+        news,
+        new Date(nextMs).toISOString(),
+        row.code,
+      );
+      updatedCount += cycles;
+    }
+    return updatedCount;
+  });
+  const getMarketRows = (nowMs, random = Math.random) => {
+    refreshMarketTx(nowMs, random);
+    const rows = listAssetsStmt.all();
+    const order = new Map(MARKET_ASSETS.map((asset, index) => [asset.code, index]));
+    rows.sort((a, b) => (order.get(a.code) ?? 999) - (order.get(b.code) ?? 999));
+    let nextUpdateMs = MARKET_INTERVAL_MS;
+    for (const row of rows) {
+      const lastMs = parseTimestamp(row.updated_at);
+      if (Number.isFinite(lastMs)) {
+        nextUpdateMs = Math.min(nextUpdateMs, Math.max(0, lastMs + MARKET_INTERVAL_MS - nowMs));
+      }
+    }
+    return {
+      assets: rows.map((row) => ({
+        ...row,
+        price: Math.round(Number(row.price) * 100) / 100,
+        variation: Math.round(Number(row.variation) * 100) / 100,
+      })),
+      nextUpdateMs,
+    };
+  };
+  const buyAssetTx = db.transaction((userId, code, amountArg, nowMs, random) => {
+    const def = marketAssetByCode(code);
+    if (!def) return { ok: false, reason: 'invalid_asset' };
+    refreshMarketTx(nowMs, random);
+    const asset = getAssetStmt.get(def.code);
+    if (!asset) return { ok: false, reason: 'invalid_asset' };
+    const price = Number(asset.price);
+    const row = getBankStmt.get(userId);
+    const wallet = row?.coins ?? 0;
+    const bank = row?.bank_balance ?? 0;
+    const available = wallet + bank;
+    const wantsAll = String(amountArg).toLowerCase() === 'tudo';
+    const spend = wantsAll ? available : Number(amountArg);
+    if (!Number.isFinite(spend) || spend <= 0 || !Number.isFinite(price) || price <= 0) {
+      return { ok: false, reason: 'invalid_amount' };
+    }
+    if (spend > available) {
+      return { ok: false, reason: 'insufficient_funds', balance: wallet, bank };
+    }
+    const quantity = Math.floor(spend / price);
+    if (quantity < 1) {
+      return { ok: false, reason: 'insufficient_for_share', price, minCost: price, balance: wallet, bank };
+    }
+    const actualCost = Math.round(quantity * price);
+    if (actualCost > available) {
+      return { ok: false, reason: 'insufficient_funds', balance: wallet, bank };
+    }
+    const fromWallet = Math.min(wallet, actualCost);
+    const fromBank = actualCost - fromWallet;
+    db.prepare('UPDATE user_profiles SET coins = coins - ?, bank_balance = bank_balance - ? WHERE user_jid = ?')
+      .run(fromWallet, fromBank, userId);
+    const existing = db.prepare(
+      'SELECT quantity, avg_cost FROM user_investments WHERE user_id = ? AND asset_code = ?',
+    ).get(userId, def.code);
+    const previousQty = existing?.quantity ?? 0;
+    const previousAvg = existing?.avg_cost ?? 0;
+    const newQty = previousQty + quantity;
+    const newAvg = (previousQty * previousAvg + actualCost) / newQty;
+    db.prepare(`
+      INSERT INTO user_investments (user_id, asset_code, quantity, avg_cost)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id, asset_code) DO UPDATE SET
+        quantity = excluded.quantity,
+        avg_cost = excluded.avg_cost
+    `).run(userId, def.code, newQty, newAvg);
+    return {
+      ok: true,
+      code: def.code,
+      name: asset.name,
+      quantity,
+      price,
+      spent: actualCost,
+      balance: wallet - fromWallet,
+      bank: bank - fromBank,
+      totalQuantity: newQty,
+    };
+  });
+  const sellAssetTx = db.transaction((userId, code, quantityArg, nowMs, random) => {
+    const def = marketAssetByCode(code);
+    if (!def) return { ok: false, reason: 'invalid_asset' };
+    refreshMarketTx(nowMs, random);
+    const asset = getAssetStmt.get(def.code);
+    if (!asset) return { ok: false, reason: 'invalid_asset' };
+    const price = Number(asset.price);
+    const holding = db.prepare(
+      'SELECT quantity, avg_cost FROM user_investments WHERE user_id = ? AND asset_code = ?',
+    ).get(userId, def.code);
+    const held = holding?.quantity ?? 0;
+    if (held <= 0) return { ok: false, reason: 'no_shares', code: def.code };
+    const wantsAll = ['tudo', 'all'].includes(String(quantityArg).toLowerCase());
+    const quantity = wantsAll ? held : Number(quantityArg);
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      return { ok: false, reason: 'invalid_amount', held };
+    }
+    if (quantity > held) {
+      return { ok: false, reason: 'insufficient_shares', held, requested: quantity };
+    }
+    const credit = Math.round(quantity * price);
+    const remaining = held - quantity;
+    if (remaining <= 0) {
+      db.prepare('DELETE FROM user_investments WHERE user_id = ? AND asset_code = ?')
+        .run(userId, def.code);
+    } else {
+      db.prepare('UPDATE user_investments SET quantity = ? WHERE user_id = ? AND asset_code = ?')
+        .run(remaining, userId, def.code);
+    }
+    creditCoinsStmt.run(userId, credit);
+    return {
+      ok: true,
+      code: def.code,
+      name: asset.name,
+      quantity,
+      price,
+      credit,
+      remaining,
+      balance: (getCoinsStmt.get(userId)?.coins ?? 0),
+    };
+  });
+  const getInvestments = (userId, nowMs = Date.now(), random = Math.random) => {
+    refreshMarketTx(nowMs, random);
+    const rows = db.prepare(`
+      SELECT ui.asset_code AS code, ma.name, ui.quantity, ui.avg_cost, ma.price, ma.variation, ma.news
+      FROM user_investments ui
+      INNER JOIN market_assets ma ON ma.code = ui.asset_code
+      WHERE ui.user_id = ? AND ui.quantity > 0
+      ORDER BY ui.asset_code
+    `).all(userId);
+    return rows.map((row) => ({
+      ...row,
+      price: Math.round(Number(row.price) * 100) / 100,
+      value: Math.round(Number(row.quantity) * Number(row.price)),
+    }));
+  };
+  const groupWealthRanking = db.prepare(`
+    SELECT
+      p.user_jid AS user_id,
+      COALESCE(p.user_name, g.user_name) AS user_name,
+      p.coins AS coins,
+      p.bank_balance AS bank_balance,
+      COALESCE(i.value, 0) AS investments_value,
+      p.coins + p.bank_balance + COALESCE(i.value, 0) AS total_wealth
+    FROM user_profiles p
+    INNER JOIN (
+      SELECT user_id, MAX(user_name) AS user_name
+      FROM (
+        SELECT user_id, user_name FROM group_message_xp WHERE group_id = ?
+        UNION
+        SELECT user_id, user_name FROM game_wins WHERE group_id = ?
+      )
+      GROUP BY user_id
+    ) g ON g.user_id = p.user_jid
+    LEFT JOIN (
+      SELECT ui.user_id, SUM(ui.quantity * ma.price) AS value
+      FROM user_investments ui
+      INNER JOIN market_assets ma ON ma.code = ui.asset_code
+      GROUP BY ui.user_id
+    ) i ON i.user_id = p.user_jid
+    WHERE p.coins + p.bank_balance + COALESCE(i.value, 0) > 0
+    ORDER BY total_wealth DESC, user_name ASC
+    LIMIT ?
+  `);
+  const globalWealthRanking = db.prepare(`
+    SELECT
+      p.user_jid AS user_id,
+      p.user_name AS user_name,
+      p.coins AS coins,
+      p.bank_balance AS bank_balance,
+      COALESCE(i.value, 0) AS investments_value,
+      p.coins + p.bank_balance + COALESCE(i.value, 0) AS total_wealth
+    FROM user_profiles p
+    LEFT JOIN (
+      SELECT ui.user_id, SUM(ui.quantity * ma.price) AS value
+      FROM user_investments ui
+      INNER JOIN market_assets ma ON ma.code = ui.asset_code
+      GROUP BY ui.user_id
+    ) i ON i.user_id = p.user_jid
+    WHERE p.coins + p.bank_balance + COALESCE(i.value, 0) > 0
+    ORDER BY total_wealth DESC, user_name ASC
+    LIMIT ?
+  `);
   const setBioStmt = db.prepare(`
     INSERT INTO user_profiles (user_jid, bio, equipped_theme)
     VALUES (@userId, @value, 'padrao')
@@ -1582,6 +2140,94 @@ export function createDatabase(dbPath) {
       }
       return claimDaily(userId, nowMs);
     },
+    deposit(_groupId, userId, amount) {
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        throw new RangeError('o valor do depósito deve ser um inteiro positivo');
+      }
+      return depositCoinsTx(userId, amount);
+    },
+    withdraw(_groupId, userId, amount) {
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        throw new RangeError('o valor do saque deve ser um inteiro positivo');
+      }
+      return withdrawCoinsTx(userId, amount);
+    },
+    pix(_groupId, fromJid, toJid, amount) {
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        throw new RangeError('o valor do pix deve ser um inteiro positivo');
+      }
+      return pixCoinsTx(fromJid, toJid, amount);
+    },
+    buyJob(_groupId, userId, jobId, cost = 0) {
+      if (!Number.isSafeInteger(cost) || cost < 0) {
+        throw new RangeError('o custo do emprego deve ser um inteiro não negativo');
+      }
+      return buyJobTx(userId, jobId, cost);
+    },
+    getJob(userId) {
+      const row = getUserProfileStmt.get(userId);
+      const jobId = row?.job_id || DEFAULT_JOB_ID;
+      return JOBS.find((job) => job.id === jobId) ?? JOBS[0];
+    },
+    work(_groupId, userId, range = [50, 100], nowMs = Date.now(), random = Math.random) {
+      if (!Number.isSafeInteger(nowMs)) throw new TypeError('nowMs deve ser um timestamp inteiro');
+      return workTx(userId, range, nowMs, random);
+    },
+    crime(_groupId, userId, range = [200, 300], nowMs = Date.now(), random = Math.random) {
+      if (!Number.isSafeInteger(nowMs)) throw new TypeError('nowMs deve ser um timestamp inteiro');
+      return crimeTx(userId, range, nowMs, random);
+    },
+    rob(_groupId, robberId, victimId, nowMs = Date.now(), random = Math.random) {
+      if (!Number.isSafeInteger(nowMs)) throw new TypeError('nowMs deve ser um timestamp inteiro');
+      return robTx(robberId, victimId, nowMs, random);
+    },
+    resolveBet(_groupId, userId, amount, payout = 0) {
+      return resolveBetTx(userId, amount, payout);
+    },
+    holdBet(_groupId, userId, amount) {
+      return holdBetTx(userId, amount);
+    },
+    creditCoins(_groupId, userId, amount) {
+      return creditCoinsTx(userId, amount);
+    },
+    resolveDuel(_groupId, challengerId, targetId, amount, winnerId) {
+      return resolveDuelTx(challengerId, targetId, amount, winnerId);
+    },
+    getMarket(nowMs = Date.now(), random = Math.random) {
+      return getMarketRows(nowMs, random);
+    },
+    getMarketAssets(nowMs = Date.now(), random = Math.random) {
+      return getMarketRows(nowMs, random).assets;
+    },
+    buyAsset(_groupId, userId, code, amountArg, nowMs = Date.now(), random = Math.random) {
+      return buyAssetTx(userId, code, amountArg, nowMs, random);
+    },
+    sellAsset(_groupId, userId, code, quantityArg, nowMs = Date.now(), random = Math.random) {
+      return sellAssetTx(userId, code, quantityArg, nowMs, random);
+    },
+    getInvestments(userId, nowMs = Date.now(), random = Math.random) {
+      return getInvestments(userId, nowMs, random);
+    },
+    getPortfolioValue(userId, nowMs = Date.now(), random = Math.random) {
+      return getInvestments(userId, nowMs, random)
+        .reduce((total, row) => total + row.value, 0);
+    },
+    getWealthRanking(groupId, limit = 10, nowMs = Date.now()) {
+      refreshMarketTx(nowMs, Math.random);
+      return groupWealthRanking.all(groupId, groupId, limit).map((row) => ({
+        ...row,
+        investments_value: Math.round(Number(row.investments_value) || 0),
+        total_wealth: Math.round(Number(row.total_wealth) || 0),
+      }));
+    },
+    getWealthRankingGlobal(limit = 10, nowMs = Date.now()) {
+      refreshMarketTx(nowMs, Math.random);
+      return globalWealthRanking.all(limit).map((row) => ({
+        ...row,
+        investments_value: Math.round(Number(row.investments_value) || 0),
+        total_wealth: Math.round(Number(row.total_wealth) || 0),
+      }));
+    },
     getProfile(groupId, userId) {
       const profile = getUserProfileStmt.get(userId);
       const rows = getProfileStmt.all(userId);
@@ -1614,6 +2260,10 @@ export function createDatabase(dbPath) {
         equipped_bg: profile?.equipped_bg ?? 'default',
         equipped_frame: profile?.equipped_frame ?? null,
         equipped_theme: profile?.equipped_theme ?? 'padrao',
+        bank_balance: profile?.bank_balance ?? 0,
+        job_id: profile?.job_id || DEFAULT_JOB_ID,
+        last_work_at: profile?.last_work_at ?? null,
+        last_crime_at: profile?.last_crime_at ?? null,
         married_to: marriage?.partner_jid ?? null,
         married_at: marriage?.married_at ?? null,
         wins,
@@ -1630,7 +2280,7 @@ export function createDatabase(dbPath) {
       const marriage = getMarriage(userA);
       return Boolean(marriage && marriage.partner_jid === userB);
     },
-    marryUsers(userA, userB, cost = 300, nowMs = Date.now()) {
+    marryUsers(userA, userB, cost = 1000, nowMs = Date.now()) {
       if (!Number.isSafeInteger(cost) || cost < 0) {
         throw new RangeError('o custo do casamento deve ser um inteiro não negativo');
       }
@@ -1987,6 +2637,10 @@ export function createDatabase(dbPath) {
     isVipSlotMember: [0], getVipSlotMembership: [1], addVipSlot: [1], removeVipSlot: [1],
     getMarriage: [0], getExtraMarriage: [0], getDisplayMarriage: [0],
     areMarried: [0, 1], marryUsers: [0, 1], divorceUser: [0],
+    deposit: [1], withdraw: [1], pix: [1, 2], buyJob: [1], getJob: [0],
+    work: [1], crime: [1], rob: [1, 2], resolveBet: [1], holdBet: [1],
+    creditCoins: [1], resolveDuel: [1, 2, 4], buyAsset: [1], sellAsset: [1],
+    getInvestments: [0], getPortfolioValue: [0],
   };
   for (const [name, positions] of Object.entries(userArgs)) {
     const original = api[name];
