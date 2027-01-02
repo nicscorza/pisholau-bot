@@ -66,7 +66,13 @@ import {
   resolveStickerMediaFromUrl,
 } from '../utils/mediaDownloader.js';
 import { generateReply } from '../services/ai.js';
-import { maybeApplyTypo, resolveTypoDelayMs } from '../utils/aiTypo.js';
+import {
+  maybeApplyTypo,
+  resolveTypoDelayMs,
+  resolveTypoCorrectionDelayMs,
+  resolveReplyDelayMs,
+  resolveSplitDelayMs,
+} from '../utils/aiTypo.js';
 import { hasProviderCredentials } from '../services/aiProviders.js';
 import { createAiUsageAlerts } from '../services/aiUsageAlerts.js';
 import {
@@ -640,22 +646,53 @@ export function createRouter({
     });
   };
   async function sendAiReply(ctx, message, { memberMentions = [], commandHint = null } = {}) {
+    // 1. Fazer split da resposta em partes PRIMEIRO
     const lines = message.split('\n').map((line) => line.trim()).filter(Boolean)
       .slice(0, commandHint ? 2 : 3);
     if (commandHint) lines.push(commandHint);
-    // Erro de digitação só em conversa normal: o helper ignora links, @, números,
-    // comandos, listas, rankings e respostas de economia.
-    const typo = maybeApplyTypo(lines.join('\n'), Math.random, { prefix: ctx.prefix });
-    const outgoingLines = typo ? typo.text.split('\n') : lines;
-    for (const [index, line] of outgoingLines.entries()) {
-      if (index > 0) {
-        await new Promise((resolve) => setTimeout(resolve, AI_REPLY_LINE_DELAY_MS));
+
+    // 2. Aplicar typo em APENAS UMA parte (se sorteado)
+    //    O typo é aplicado no texto completo, mas vamos identificar em qual parte ele caiu
+    let typoPartIndex = -1;
+    let typoData = null;
+    if (lines.length > 0) {
+      typoData = maybeApplyTypo(lines.join('\n'), Math.random, { prefix: ctx.prefix });
+      if (typoData) {
+        // Descobrir em qual linha o typo foi aplicado comparando os textos
+        const originalLines = lines;
+        const typoLines = typoData.text.split('\n');
+        for (let i = 0; i < Math.min(originalLines.length, typoLines.length); i += 1) {
+          if (originalLines[i] !== typoLines[i]) {
+            typoPartIndex = i;
+            break;
+          }
+        }
+        // Se não encontrou diferença por linha, usa a primeira linha como fallback
+        if (typoPartIndex < 0) typoPartIndex = 0;
       }
-      // Só menciona quem realmente aparece como @número na linha (nada de marcar o remetente por padrão).
+    }
+
+    // 3. Delay inicial antes da primeira mensagem
+    const initialDelay = resolveReplyDelayMs(Math.random, process.env);
+    await new Promise((resolve) => setTimeout(resolve, initialDelay));
+
+    // 4. Enviar partes em sequência com a ordem correta do typo
+    for (let index = 0; index < lines.length; index += 1) {
+      // Delay entre splits (não aplica antes da primeira mensagem)
+      if (index > 0) {
+        const splitDelay = resolveSplitDelayMs(Math.random, process.env);
+        await new Promise((resolve) => setTimeout(resolve, splitDelay));
+      }
+
+      // Determinar o conteúdo desta parte (com ou sem typo)
+      const line = index === typoPartIndex && typoData ? typoData.text.split('\n')[index] : lines[index];
+
+      // Só menciona quem realmente aparece como @número na linha
       const lineMentions = [...new Set(
         memberMentions
           .filter((jid) => jid && new RegExp(`@${jidToNumber(jid)}(?!\\d)`).test(line)),
       )];
+
       let sent;
       try {
         sent = await ctx.transport.sendText(
@@ -670,16 +707,22 @@ export function createRouter({
         return true;
       }
       if (!sent) return index > 0;
-      // Grava já na primeira linha: uma queda no meio não pode gerar resposta repetida.
+
+      // Grava já na primeira linha: uma queda no meio não pode gerar resposta repetida
       if (index === 0) await markAiMessageCompleted(ctx.groupJid, ctx.key);
-    }
-    if (typo) {
-      await new Promise((resolve) => setTimeout(resolve, resolveTypoDelayMs()));
-      try {
-        const corrected = await ctx.transport.sendText(ctx.groupJid, typo.correction);
-        if (!corrected) log.warn(`[${ctx.groupJid}] não foi possível enviar a correção de digitação da IA.`);
-      } catch (error) {
-        log.warn(`[${ctx.groupJid}] falha ao enviar a correção de digitação da IA: ${errMsg(error)}`);
+
+      // 5. Se esta parte tem typo, enviar correção IMEDIATAMENTE após delay curto
+      if (index === typoPartIndex && typoData) {
+        const correctionDelay = resolveTypoCorrectionDelayMs(Math.random, process.env);
+        await new Promise((resolve) => setTimeout(resolve, correctionDelay));
+        try {
+          const corrected = await ctx.transport.sendText(ctx.groupJid, typoData.correction);
+          if (!corrected) {
+            log.warn(`[${ctx.groupJid}] não foi possível enviar a correção de digitação da IA.`);
+          }
+        } catch (error) {
+          log.warn(`[${ctx.groupJid}] falha ao enviar a correção de digitação da IA: ${errMsg(error)}`);
+        }
       }
     }
     return true;

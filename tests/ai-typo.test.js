@@ -5,6 +5,9 @@ import {
   QWERTY_NEIGHBORS,
   maybeApplyTypo,
   resolveTypoChance,
+  resolveTypoCorrectionDelayMs,
+  resolveReplyDelayMs,
+  resolveSplitDelayMs,
 } from '../src/utils/aiTypo.js';
 import { BASE_SYSTEM, formatAiPrompt } from '../src/services/ai.js';
 
@@ -97,4 +100,114 @@ test('formatAiPrompt mantém mensagem simples sem histórico ou citação', () =
     mentions: ['@João'],
   });
   assert.equal(withMention, 'Mensagem atual de Ana: ele é chato\n[menções na frase: @João]');
+});
+
+test('resolveTypoCorrectionDelayMs usa variáveis de ambiente', () => {
+  const env = { AI_TYPO_CORRECTION_DELAY_MIN_MS: '1000', AI_TYPO_CORRECTION_DELAY_MAX_MS: '2000' };
+  // Com rng=0, deve retornar o mínimo
+  assert.equal(resolveTypoCorrectionDelayMs(() => 0, env), 1000);
+  // Com rng=1 (normalizado para 0.999999), deve retornar próximo do máximo
+  assert.ok(resolveTypoCorrectionDelayMs(() => 0.999999, env) >= 1999);
+  // Sem env, usa defaults de AI_TYPO_DELAY
+  const defaultMin = resolveTypoCorrectionDelayMs(() => 0, {});
+  assert.ok(defaultMin >= 900);
+});
+
+test('resolveReplyDelayMs usa variáveis de ambiente', () => {
+  const env = { AI_REPLY_DELAY_MIN_MS: '1200', AI_REPLY_DELAY_MAX_MS: '2800' };
+  assert.equal(resolveReplyDelayMs(() => 0, env), 1200);
+  assert.ok(resolveReplyDelayMs(() => 0.999999, env) >= 2799);
+  // Defaults
+  assert.equal(resolveReplyDelayMs(() => 0, {}), 1200);
+});
+
+test('resolveSplitDelayMs usa variáveis de ambiente', () => {
+  const env = { AI_SPLIT_DELAY_MIN_MS: '1500', AI_SPLIT_DELAY_MAX_MS: '3200' };
+  assert.equal(resolveSplitDelayMs(() => 0, env), 1500);
+  assert.ok(resolveSplitDelayMs(() => 0.999999, env) >= 3199);
+  // Defaults
+  assert.equal(resolveSplitDelayMs(() => 0, {}), 1500);
+});
+
+test('ordem correta do typo com split: correção vem logo após a parte com erro', () => {
+  // Simula o comportamento do sendAiReply com split de 2 partes
+  const lines = ['vou chegar logo', 'espera um pouco'];
+  const typoData = maybeApplyTypo(lines.join('\n'), () => 0.05, { chance: 1, prefix: '!' });
+  
+  assert.ok(typoData, 'typo deve ser aplicado');
+  
+  // Descobrir em qual linha o typo caiu
+  const typoLines = typoData.text.split('\n');
+  let typoPartIndex = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i] !== typoLines[i]) {
+      typoPartIndex = i;
+      break;
+    }
+  }
+  
+  // A ordem de envio deve ser:
+  // [parte_sem_typo_ou_com_typo, (se_typo: correção*), parte_seguinte]
+  const sendOrder = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    sendOrder.push(i === typoPartIndex ? typoLines[i] : lines[i]);
+    if (i === typoPartIndex) {
+      sendOrder.push(typoData.correction);
+    }
+  }
+  
+  // Validação: a correção deve vir IMEDIATAMENTE após a parte com typo
+  // e ANTES da próxima parte
+  const correctionIndex = sendOrder.indexOf(typoData.correction);
+  const typoLineIndex = sendOrder.indexOf(typoLines[typoPartIndex]);
+  
+  assert.equal(correctionIndex, typoLineIndex + 1, 'correção deve vir logo após a parte com typo');
+  
+  // Se houver parte após o typo, ela deve vir DEPOIS da correção
+  if (typoPartIndex < lines.length - 1) {
+    const nextPartIndex = sendOrder.indexOf(lines[typoPartIndex + 1]);
+    assert.ok(nextPartIndex > correctionIndex, 'próxima parte deve vir após a correção');
+  }
+});
+
+test('typo com split de 3 partes: ordem [p1, correção*, p2, p3]', () => {
+  const lines = ['primeira parte', 'segunda parte', 'terceira parte'];
+  const typoData = maybeApplyTypo(lines.join('\n'), () => 0.05, { chance: 1, prefix: '!' });
+  
+  assert.ok(typoData);
+  
+  const typoLines = typoData.text.split('\n');
+  let typoPartIndex = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i] !== typoLines[i]) {
+      typoPartIndex = i;
+      break;
+    }
+  }
+  
+  // Construir ordem esperada
+  const sendOrder = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    sendOrder.push(i === typoPartIndex ? typoLines[i] : lines[i]);
+    if (i === typoPartIndex) {
+      sendOrder.push(typoData.correction);
+    }
+  }
+  
+  // A correção deve estar imediatamente após sua parte
+  const correctionIndex = sendOrder.indexOf(typoData.correction);
+  const typoLineIndex = sendOrder.indexOf(typoLines[typoPartIndex]);
+  assert.equal(correctionIndex, typoLineIndex + 1);
+  
+  // Total de mensagens: 3 partes + 1 correção = 4
+  assert.equal(sendOrder.length, 4);
+});
+
+test('typo não é aplicado em respostas com múltiplas linhas se nenhuma for elegível', () => {
+  const lines = [
+    'acesse https://exemplo.com',
+    'ranking de moedas',
+  ];
+  const typoData = maybeApplyTypo(lines.join('\n'), () => 0, { chance: 1, prefix: '!' });
+  assert.equal(typoData, null);
 });

@@ -495,3 +495,76 @@ test('ping mede o envio inicial e edita a mensagem com latência e uptime', asyn
     db.close();
   }
 });
+
+test('sendAiReply com typo: correção vem logo após a parte com erro, antes da próxima parte', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = snapshotAiEnv();
+  configureGroqEnv();
+  process.env.AI_TYPO_CHANCE = '1'; // Força typo sempre
+  process.env.AI_TYPO_CORRECTION_DELAY_MIN_MS = '10';
+  process.env.AI_TYPO_CORRECTION_DELAY_MAX_MS = '20';
+  process.env.AI_REPLY_DELAY_MIN_MS = '10';
+  process.env.AI_REPLY_DELAY_MAX_MS = '20';
+  process.env.AI_SPLIT_DELAY_MIN_MS = '10';
+  process.env.AI_SPLIT_DELAY_MAX_MS = '20';
+  
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'pisholau-typo-order-'));
+  const db = createDatabase(':memory:');
+  const gameManager = new GameManager();
+  const sent = [];
+  
+  // Mock fetch para retornar resposta com 2 linhas que seja elegível para typo
+  globalThis.fetch = async () => groqReply('vou chegar logo\nespera um pouco');
+  
+  const router = createRouter({
+    games: [],
+    gameManager,
+    db,
+    cooldownMs: 0,
+    pendingAiMentionsPath: path.join(directory, 'pending.json'),
+  });
+  
+  const quotedMessage = { key: { id: 'test-message' }, message: { conversation: 'oi' } };
+  
+  try {
+    await router.handle({
+      transport: {
+        sendText: async (_jid, text, _mentions, quoted) => {
+          sent.push({ text, quoted });
+          return true;
+        },
+      },
+      groupJid: GROUP,
+      senderJid: SENDER,
+      msg: quotedMessage,
+      text: 'teste',
+      isGroup: true,
+      isBotMentioned: true,
+      quotedText: 'oi',
+    });
+    
+    // Aguardar delays curtos
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    
+    // Validação: deve ter pelo menos 3 mensagens (parte1, correção*, parte2)
+    // ou 2 se o typo não foi aplicado (texto não elegível)
+    assert.ok(sent.length >= 2, `deve enviar pelo menos 2 mensagens, enviado ${sent.length}`);
+    
+    // Se tiver correção, ela deve vir IMEDIATAMENTE após a parte com typo
+    const correctionIndex = sent.findIndex((msg) => msg.text.endsWith('*') && !msg.text.startsWith('!'));
+    if (correctionIndex >= 0) {
+      // A correção não deve ser a última mensagem se houver mais partes após o typo
+      // Ou seja, se correctionIndex < sent.length - 1, há mensagens após a correção
+      assert.ok(
+        correctionIndex < sent.length - 1 || sent.length === 2,
+        'se houver correção e múltiplas partes, deve haver mensagens após a correção',
+      );
+    }
+  } finally {
+    gameManager.endAll();
+    db.close();
+    globalThis.fetch = originalFetch;
+    restoreAiEnv(originalEnv);
+    await rm(directory, { recursive: true, force: true });
+  }
+});

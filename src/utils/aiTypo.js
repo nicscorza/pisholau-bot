@@ -2,6 +2,7 @@
 // e devolve também a correção no formato `palavra*` para ser enviada logo depois.
 
 export const DEFAULT_AI_TYPO_CHANCE = 0.10;
+// Delay entre parte com erro e sua correção (usado dentro do split)
 export const AI_TYPO_DELAY_MIN_MS = 900;
 export const AI_TYPO_DELAY_MAX_MS = 1_800;
 
@@ -51,6 +52,33 @@ export function resolveTypoDelayMs(rng = Math.random) {
   return Math.round(
     AI_TYPO_DELAY_MIN_MS + normalized * (AI_TYPO_DELAY_MAX_MS - AI_TYPO_DELAY_MIN_MS),
   );
+}
+
+/** Delay entre parte com typo e sua correção (lê variáveis de ambiente). */
+export function resolveTypoCorrectionDelayMs(rng = Math.random, env = process.env) {
+  const minMs = Number(env?.AI_TYPO_CORRECTION_DELAY_MIN_MS) || AI_TYPO_DELAY_MIN_MS;
+  const maxMs = Number(env?.AI_TYPO_CORRECTION_DELAY_MAX_MS) || AI_TYPO_DELAY_MAX_MS;
+  const value = Number(typeof rng === 'function' ? rng() : 0.5);
+  const normalized = Number.isFinite(value) ? Math.min(0.999999, Math.max(0, value)) : 0.5;
+  return Math.round(minMs + normalized * (maxMs - minMs));
+}
+
+/** Delay inicial antes da primeira mensagem da IA (lê variáveis de ambiente). */
+export function resolveReplyDelayMs(rng = Math.random, env = process.env) {
+  const minMs = Number(env?.AI_REPLY_DELAY_MIN_MS) || 1200;
+  const maxMs = Number(env?.AI_REPLY_DELAY_MAX_MS) || 2800;
+  const value = Number(typeof rng === 'function' ? rng() : 0.5);
+  const normalized = Number.isFinite(value) ? Math.min(0.999999, Math.max(0, value)) : 0.5;
+  return Math.round(minMs + normalized * (maxMs - minMs));
+}
+
+/** Delay entre partes quando a resposta é dividida (lê variáveis de ambiente). */
+export function resolveSplitDelayMs(rng = Math.random, env = process.env) {
+  const minMs = Number(env?.AI_SPLIT_DELAY_MIN_MS) || 1500;
+  const maxMs = Number(env?.AI_SPLIT_DELAY_MAX_MS) || 3200;
+  const value = Number(typeof rng === 'function' ? rng() : 0.5);
+  const normalized = Number.isFinite(value) ? Math.min(0.999999, Math.max(0, value)) : 0.5;
+  return Math.round(minMs + normalized * (maxMs - minMs));
 }
 
 const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
