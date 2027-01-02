@@ -66,6 +66,7 @@ import {
   resolveStickerMediaFromUrl,
 } from '../utils/mediaDownloader.js';
 import { generateReply } from '../services/ai.js';
+import { maybeApplyTypo, resolveTypoDelayMs } from '../utils/aiTypo.js';
 import { hasProviderCredentials } from '../services/aiProviders.js';
 import { createAiUsageAlerts } from '../services/aiUsageAlerts.js';
 import {
@@ -642,7 +643,11 @@ export function createRouter({
     const lines = message.split('\n').map((line) => line.trim()).filter(Boolean)
       .slice(0, commandHint ? 2 : 3);
     if (commandHint) lines.push(commandHint);
-    for (const [index, line] of lines.entries()) {
+    // Erro de digitação só em conversa normal: o helper ignora links, @, números,
+    // comandos, listas, rankings e respostas de economia.
+    const typo = maybeApplyTypo(lines.join('\n'), Math.random, { prefix: ctx.prefix });
+    const outgoingLines = typo ? typo.text.split('\n') : lines;
+    for (const [index, line] of outgoingLines.entries()) {
       if (index > 0) {
         await new Promise((resolve) => setTimeout(resolve, AI_REPLY_LINE_DELAY_MS));
       }
@@ -667,6 +672,15 @@ export function createRouter({
       if (!sent) return index > 0;
       // Grava já na primeira linha: uma queda no meio não pode gerar resposta repetida.
       if (index === 0) await markAiMessageCompleted(ctx.groupJid, ctx.key);
+    }
+    if (typo) {
+      await new Promise((resolve) => setTimeout(resolve, resolveTypoDelayMs()));
+      try {
+        const corrected = await ctx.transport.sendText(ctx.groupJid, typo.correction);
+        if (!corrected) log.warn(`[${ctx.groupJid}] não foi possível enviar a correção de digitação da IA.`);
+      } catch (error) {
+        log.warn(`[${ctx.groupJid}] falha ao enviar a correção de digitação da IA: ${errMsg(error)}`);
+      }
     }
     return true;
   }
@@ -1902,9 +1916,7 @@ export function createRouter({
     };
     let cooledDown = false;
     try {
-      const text = ctx.quotedText
-        ? `Mensagem citada: ${ctx.quotedText}\nMensagem atual: ${ctx.text}`
-        : ctx.text;
+      const text = ctx.text;
       if (ctx.transport.isConnected?.() === false) {
         releaseGreetingOnFailure();
         await handleAiFailure(ctx, text, queueOnFailure);
@@ -1940,15 +1952,33 @@ export function createRouter({
       }
       const ownerName = await resolveOwnerName(ctx, groupContext);
       const ownerJid = ownerJids()[0] ?? '';
-      const contextInstruction = explicitMember
+      const mentionNames = mentionedTargets.map((jid) => {
+        const member = findMemberByJid(members, jid);
+        return member?.alias || member?.name || savedNameFor(ctx, jid) || displayNameFor(ctx, jid);
+      }).filter(Boolean);
+      const quotedMember = ctx.repliedJid ? findMemberByJid(members, ctx.repliedJid) : null;
+      const quotedSender = ctx.isReplyToBot
+        ? 'pisholau'
+        : (quotedMember?.alias || quotedMember?.name
+          || (ctx.repliedJid
+            ? (savedNameFor(ctx, ctx.repliedJid) || displayNameFor(ctx, ctx.repliedJid))
+            : 'outra pessoa'));
+      let contextInstruction = explicitMember
         ? ` a mensagem atual está respondendo/citando ${explicitMember.name} (id: ${explicitMember.jid}); ` +
           'se for marcar alguém, marque somente essa pessoa se fizer sentido no contexto, nunca outra aleatória.'
         : (ctx.quotedText
           ? ' há uma mensagem citada no contexto; respeite o assunto e as pessoas citadas e não marque ninguém aleatório.'
           : '');
+      if (ctx.quotedText && ctx.isReplyToBot) {
+        contextInstruction +=
+          ' a mensagem atual responde a você, mas isso não significa que o assunto seja sobre você: ' +
+          'se a pessoa falar de terceiros ou usar "ele"/"ela"/"esse cara", descubra o alvo real e não vista a carapuça.';
+      }
       const reply = await generateReply({
         text,
         quotedText: ctx.quotedText ?? '',
+        quotedSender,
+        mentions: mentionNames,
         userId: ctx.senderJid,
         chatId: ctx.groupJid,
         sender: displayNameFor(ctx, ctx.senderJid),
@@ -2088,9 +2118,21 @@ export function createRouter({
     let cooledDown = false;
     try {
       const ownerName = await resolveOwnerName(ctx);
+      const botIds = new Set(ctx.transport.getBotIds?.() ?? []);
+      const mentionNames = (ctx.mentionedJids ?? [])
+        .filter((jid) => jid && !botIds.has(jid))
+        .map((jid) => savedNameFor(ctx, jid) || displayNameFor(ctx, jid))
+        .filter(Boolean);
+      const quotedSender = ctx.isReplyToBot
+        ? 'pisholau'
+        : (ctx.repliedJid
+          ? (savedNameFor(ctx, ctx.repliedJid) || displayNameFor(ctx, ctx.repliedJid))
+          : 'outra pessoa');
       const reply = await generateReply({
         text: ctx.text,
         quotedText: ctx.quotedText ?? '',
+        quotedSender,
+        mentions: mentionNames,
         userId: ctx.senderJid,
         chatId: ctx.groupJid,
         sender: displayNameFor(ctx, ctx.senderJid),

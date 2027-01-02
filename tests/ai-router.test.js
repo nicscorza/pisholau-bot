@@ -27,6 +27,7 @@ const AI_ENV_KEYS = [
   'AI_HISTORY_LIMIT',
   'AI_MAX_TOKENS',
   'AI_MODEL_COOLDOWN_MS',
+  'AI_TYPO_CHANCE',
 ];
 const snapshotAiEnv = () => Object.fromEntries(
   AI_ENV_KEYS.map((key) => [key, process.env[key]]),
@@ -40,6 +41,7 @@ const restoreAiEnv = (snapshot) => {
 const configureGroqEnv = () => {
   for (const key of AI_ENV_KEYS) delete process.env[key];
   process.env.GROQ_API_KEY = 'test-key';
+  process.env.AI_TYPO_CHANCE = '0';
 };
 const groqReply = (content) => ({
   ok: true,
@@ -92,7 +94,10 @@ test('router envia menção/reply com contexto citado sem bloquear e ignora coma
       quotedText: 'Como você está?',
     });
     await new Promise(setImmediate);
-    assert.equal(requestBody.messages[1].content, 'Mensagem citada: Como você está?\nMensagem atual: E você?');
+    assert.equal(
+      requestBody.messages[1].content,
+      '[pisholau disse]: Como você está?\n[Pessoa respondeu a pisholau]: E você?',
+    );
     assert.deepEqual(sent, [{
       text: 'tudo certo — manda !ajuda pra ver os comandos e jogos',
       quoted: quotedMessage,

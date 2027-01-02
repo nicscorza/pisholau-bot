@@ -71,6 +71,56 @@ const cleanSender = (value) => {
 const jidNumber = (value) =>
   String(value ?? '').split('@')[0].split(':')[0].replace(/[^\d]/g, '');
 
+const cleanMentionLabel = (value) => {
+  const label = removeNumericMentions(value).replace(/^@+/, '').trim();
+  if (!label) return '';
+  return `@${label}`;
+};
+
+/** Monta o texto do usuário com histórico, citação e menções explícitas para a IA. */
+export function formatAiPrompt({
+  text = '',
+  sender = 'Pessoa',
+  quotedText = '',
+  quotedSender = '',
+  mentions = [],
+  history = [],
+  historyLimit = DEFAULT_AI_HISTORY_LIMIT,
+} = {}) {
+  const senderName = cleanSender(sender);
+  const currentText = removeNumericMentions(text);
+  const quoted = removeNumericMentions(quotedText).trim();
+  const historyLines = (historyLimit > 0 && Array.isArray(history) ? history : [])
+    .slice(-Math.max(0, historyLimit))
+    .map((entry) => `${cleanSender(entry?.sender)}: ${removeNumericMentions(entry?.text)}`);
+  const mentionLabels = [...new Set(
+    (Array.isArray(mentions) ? mentions : [])
+      .map((mention) => cleanMentionLabel(
+        typeof mention === 'string'
+          ? mention
+          : (mention?.name ?? mention?.label ?? mention?.alias ?? ''),
+      ))
+      .filter(Boolean),
+  )];
+  const mentionLine = mentionLabels.length
+    ? `[menções na frase: ${mentionLabels.join(', ')}]`
+    : '';
+  const quotedAuthor = quoted ? cleanSender(quotedSender || 'outra pessoa') : '';
+  const currentLines = [];
+  if (quoted) {
+    currentLines.push(`[${quotedAuthor} disse]: ${quoted}`);
+    currentLines.push(`[${senderName} respondeu a ${quotedAuthor}]: ${currentText}`);
+  } else if (historyLines.length || mentionLine) {
+    currentLines.push(`Mensagem atual de ${senderName}: ${currentText}`);
+  } else {
+    return currentText;
+  }
+  if (mentionLine) currentLines.push(mentionLine);
+  const currentBlock = currentLines.join('\n');
+  if (!historyLines.length) return currentBlock;
+  return `[Contexto recente da conversa]\n${historyLines.join('\n')}\n[Fim do contexto]\n\n${currentBlock}`;
+}
+
 /** Monta uma lista legível dos membros conhecidos do grupo para o prompt da IA. */
 export function formatGroupMembers(members = []) {
   if (!Array.isArray(members)) return '';
@@ -156,6 +206,8 @@ async function generateWithProvider(provider, model, text, systemInstruction, pr
 export async function generateReply({
   text,
   quotedText = '',
+  quotedSender = '',
+  mentions = [],
   userId,
   chatId = userId,
   sender = 'Pessoa',
@@ -378,12 +430,15 @@ export async function generateReply({
   const contextMessages = historyLimit > 0 && Array.isArray(history)
     ? history.slice(-historyLimit)
     : [];
-  const prompt = contextMessages.length
-    ? `[Contexto recente da conversa]\n${contextMessages
-        .map(({ sender: name, text: message }) =>
-          `${cleanSender(name)}: ${removeNumericMentions(message)}`)
-        .join('\n')}\n[Fim do contexto]\n\nMensagem atual de ${cleanSender(sender)}: ${currentText}`
-    : currentText;
+  const prompt = formatAiPrompt({
+    text: currentText,
+    sender,
+    quotedText,
+    quotedSender,
+    mentions,
+    history: contextMessages,
+    historyLimit,
+  });
   const groqLimit = maxGroqModels === null || maxGroqModels === undefined
     ? (preferDeepSeek ? null : FREE_GROQ_MODEL_COUNT)
     : maxGroqModels;
